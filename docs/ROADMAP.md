@@ -62,28 +62,40 @@
 
 ---
 
-## Milestone 5 — Additional Style Presets (`night`, `cyber`), Hero Landmarks, & City Expansion *(In Progress)*
-- **Visual Polish & Architectural Richness (Pilot)**: Golden-afternoon `ligne_claire` contrast, brick civic plazas, filled parking lots (muted pastel vehicles), scaled rooftop mechanical/skylight/garden clusters, architectural step-back crowns, Downtown hero silhouettes (Westin cylinder, 191 Peachtree lanterns, Truist crown, Hyatt Polaris dome, Georgia Aquarium, World of Coca-Cola, The Tabernacle, State Farm Arena), and micro-district details (Fountain of Rings, Atlanta Streetcars, MARTA canopies, overhead highway gantries, park fountains).
-- **City-Agnostic Pipeline, Speedups & Staged Chunked Cell Runner**:
-  - Removed city-specific hardcoding from `engine/` and `rendering/` into per-city YAML configs + optional `heroes.json` overrides (`projects/downtown_atlanta/`).
-  - Implemented O(1) single-car prototype stamping (`_build_car_proto`) with `max_total_cars <= 1000` (`max_parked_cars <= 850`) and excluded vehicles/plaza furniture from Freestyle contour tracing for faster renders.
-  - Added staged cell exporter/renderer/stitcher (`rendering/build_city_chunks.py`) supporting `--cells`, `--resume`, `--no-stitch`, and `--stitch-only` with shared world camera/elevation framing.
-- **Implemented — Needs Testing on Next Cities (Pensacola / Chattanooga)**:
-  - Elevated bridge decks over water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
-  - Coastal palm tree prototype and sandy terrain shader (`biome: "coastal"`).
-  - Waterfront pier geometry (`waterfront_pier`).
-  - Non-Georgia USGS 3DEP EPT LiDAR configs (`detail_guides` in city YAML).
-- **Future Add #3 — Pre-Rendered Dusk/Night Tile Pyramid**: Render a matching twilight/night `ligne_claire` tile twin on the exact same locked Downtown Atlanta camera for the **Day / Night / Live** switcher (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium).
-- Render **`cyber`** tile pyramid and expand coverage north toward Midtown/Atlanta proper using our cached NAIP + 3DEP LiDAR pipeline.
+## Milestone 5 *(Priority 1)* — Core Pipeline Speed, Multi-Level Bridges & Matching Base Styles *(Complete)*
+- [x] **Visual Polish & Architectural Richness**: Option A cooler street contrast, desaturated terracotta/copper & diversified `ligne_claire` rooftops, limestone facade/glass fix (no bright green buildings), bold `2.15 / 1.25 px` ink, contact AO, brick civic plazas, wall-aligned rotated rooftop kits + solar arrays, Downtown hero silhouettes, and 5-species spatially-hashed trees.
+- [x] **City-Agnostic Engine & Staged Chunked Cell Runner**: Config-driven `engine/` + `rendering/` (`heroes.json`, `detail_guides`, `render_limits`, `chunking`), O(1) single-car prototype stamping (`max_total_cars <= 1000`), and `rendering/build_city_chunks.py` (`--cells`, `--resume`, `--no-stitch`, `--stitch-only`).
+- [x] **Multi-Level Bridges, Ramps & Underground Tunnel Filtering**: Split `roads`, `rail`, and `pedestrian` via Overture `level_rules` + `road_flags`/`rail_flags`, removed underground tunnels (`113` spans in Downtown), lifted `L1–L4` overpass viaducts with smoothstep ramp transitions, solidified 3D decks, and added concrete `Bridge_Piers`.
+- [x] **Local Git Checkpoints**: Saved `db7f8c8` and `9ff962f` on `main`.
+- [x] **1A — Parallel Cell Workers (`--workers 2`)**: Added concurrent chunk execution (default `2` workers, clamped `1–3`, with thread-safe export lock and `minimap.png` safeguard) in `rendering/build_city_chunks.py` (`5m 14s` for 16-cell `ligne_claire` vs. `8m 51s` single-worker and `~27m` v1).
+- [x] **1B — Full 16-Cell `ligne_claire` ("Illustrated") Re-Bake & Cache Bump**: Baked and stitched all 16 Downtown cells (`4096×4096`, `341` PNGs, `z=0..4`, `314.1s`) with multi-level ramps, tunnel cleanup, and non-green buildings + bumped web cache (`?v=1.5`).
+- [x] **1C — Full 16-Cell `normal` ("Basic") Refresh**: Baked and stitched all 16 `normal` cells (`4096×4096`, `341` PNGs, `z=0..4`, `290.6s`) so both active styles match (`defaultStyle: "ligne_claire"` preserved).
 
 ---
 
-## Milestone 6 — Live Motion Layer, `Tiny World: Pensacola`, & Public Cloudflare Launch
-- **Future Add #4 — Living Motion Web Canvas**: Overlay lightweight animated traffic dots and real-time **MARTA GTFS-RT buses / Atlanta Streetcar** (plus optional **NWS weather** via `api.weather.gov` and **live aircraft** via `adsb.lol`) in Leaflet using our existing `_depth/` pass for true building occlusion.
-- Add **`Tiny World: Pensacola`** (`projects/pensacola/`) on the exact same engine and web viewer.
-- Deploy static `web/` to **Cloudflare Pages** and cached multi-style tiles to **Cloudflare R2** (\$0/month free tier).
+## Milestone 6 *(Priority 2)* — Living Motion Layer & Atlanta Midtown Expansion
+- [ ] **4A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/depth_full.png`) animated road traffic cars/dots on the Leaflet map using `city_meta.json` road/projection data.
+- [ ] **4B — Live Transit, Weather & Aircraft Overlays**:
+  - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar** rendered with Blender-matched isometric vehicle sprites.
+  - Optional live **NWS weather** (`api.weather.gov` precipitation/clouds + live daylight sync) and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).
+- [ ] **2C — Expand `Tiny World: Atlanta` to Midtown (`8×8` Cells, ~4 km × 4 km)**: Expand north from Downtown (`8192×8192` px, `z0–z5`) covering Georgia Tech, Fox Theatre, Colony Square, Piedmont Park, and Old Fourth Ward / BeltLine, with expanded `landmarks.json` and `heroes.json`.
+- [ ] **2D — Drop-In Custom Hero Landmark Models**: Sculpt/import signature buildings (e.g. Fox Theatre, Bank of America spire, High Museum) from photo references via `heroes.json` / `.glb` assets and re-render only the 1–2 touched cells (`--cells` + `--stitch-only`).
+
+---
+
+## Milestone 7 *(Priority 3)* — Public Cloudflare Launch
+- [ ] **4D — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked tile pyramids to **Cloudflare R2** (\$0/month free tier), connect custom domain, and deploy a lightweight Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
+
+---
+
+## Milestone 8 *(Priority 4 — Secondary)* — Extra Styles & Second City
+- [ ] **2A — Pre-Rendered Dusk/Night Tile Twin *(Future Add #3)***: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Day / Night switcher.
+- [ ] **2B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
+- [ ] **4C & 3A–3D — Second City (`Tiny World: Pensacola` / `Chattanooga`) & Live Feature Verification**:
+  - Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
+  - Live-test already-implemented coastal/river/EPT code: **3A** elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`), **3B** `biome: "coastal"` palm prototype & sandy ground shader, **3C** `waterfront_pier`, and **3D** non-Georgia USGS 3DEP EPT LiDAR configs.
 
 ---
 
 ## Far-Future Horizon *(Explicitly Deferred — Not a Current Focus)*
-- Geography-based game (explicitly shelved; not a current focus or design driver).
+- **5A** — Geography-based game (explicitly shelved; not a current focus or design driver).

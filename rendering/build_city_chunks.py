@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -163,7 +165,9 @@ def _stitch_cells(
     preview_detail = previews_dir / f"{city_id}_{style}_detail.png"
     detail_crop.save(preview_detail, format="PNG")
 
-    master.resize((512, 512), Image.Resampling.LANCZOS).save(city_tiles_root / "minimap.png", format="PNG", optimize=True)
+    minimap_path = city_tiles_root / "minimap.png"
+    if style == "ligne_claire" or not minimap_path.exists():
+        master.resize((512, 512), Image.Resampling.LANCZOS).save(minimap_path, format="PNG", optimize=True)
 
     max_zoom = int(math.log2(max(1, full_px // 256)))
     style_tiles_dir = city_tiles_root / style
@@ -258,6 +262,7 @@ def main() -> None:
     parser.add_argument("--cell-px", type=int, default=0)
     parser.add_argument("--halo-m", type=float, default=0.0)
     parser.add_argument("--samples", type=int, default=0)
+    parser.add_argument("--workers", type=int, default=2, help="Concurrent cell workers (default: 2; clamped 1-3)")
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
 
@@ -269,6 +274,7 @@ def main() -> None:
     cell_px = args.cell_px or int(chunk_cfg.get("cell_px", 1024))
     halo_m = args.halo_m or float(chunk_cfg.get("cell_halo_m", 220.0))
     samples = args.samples or int(chunk_cfg.get("samples", 24))
+    workers = max(1, min(3, int(args.workers)))
 
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")
@@ -282,29 +288,38 @@ def main() -> None:
             target_cells = [(tx, ty) for ty in range(grid_n) for tx in range(grid_n)]
 
         blender_script = resolve_path("rendering/blender/render_tiles.py")
-        for idx_c, (tx, ty) in enumerate(target_cells, 1):
+        export_lock = threading.Lock()
+        print_lock = threading.Lock()
+        total_cells = len(target_cells)
+
+        def _log(msg: str) -> None:
+            with print_lock:
+                print(msg, flush=True)
+
+        def _run_single_cell(idx_c: int, tx: int, ty: int) -> None:
             cell_png = cells_dir / f"cell_{tx}_{ty}.png"
             cell_depth_png = cells_dir / f"cell_{tx}_{ty}_depth.png"
             cell_log = cells_dir / f"cell_{tx}_{ty}_log.json"
             if args.resume and _verify_png(cell_png) and cell_log.exists():
-                print(f"[{idx_c}/{len(target_cells)}] Cell ({tx},{ty}) cached — skipping.")
-                continue
+                _log(f"[{idx_c}/{total_cells}] Cell ({tx},{ty}) cached — skipping.")
+                return
 
             t_cell = time.perf_counter()
             clip_bbox = _cell_clip_bbox_metric(
                 tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
             )
             tmp_scene = cells_dir / f"tmp_scene_{tx}_{ty}.json"
-            t_exp = time.perf_counter()
-            export_scene(
-                cfg,
-                clip_bbox_metric=clip_bbox,
-                origin_override=(global_cx, global_cy),
-                z_min_override=z_min_m,
-                z_mean_override=z_mean_rel,
-                out_path_override=tmp_scene,
-            )
-            exp_s = time.perf_counter() - t_exp
+            with export_lock:
+                t_exp = time.perf_counter()
+                export_scene(
+                    cfg,
+                    clip_bbox_metric=clip_bbox,
+                    origin_override=(global_cx, global_cy),
+                    z_min_override=z_min_m,
+                    z_mean_override=z_mean_rel,
+                    out_path_override=tmp_scene,
+                )
+                exp_s = time.perf_counter() - t_exp
 
             if cell_log.exists():
                 cell_log.unlink()
@@ -335,7 +350,7 @@ def main() -> None:
                 "--log-file",
                 str(cell_log),
             ]
-            print(f"[{idx_c}/{len(target_cells)}] Rendering cell ({tx},{ty}) [export={exp_s:.1f}s]...")
+            _log(f"[{idx_c}/{total_cells}] Rendering cell ({tx},{ty}) [export={exp_s:.1f}s]...")
             subprocess.run(cmd, check=True)
             deadline = time.perf_counter() + args.timeout
             while not cell_log.exists():
@@ -352,10 +367,20 @@ def main() -> None:
             if tmp_scene.exists():
                 tmp_scene.unlink()
 
-            print(
+            _log(
                 f"  [CELL OK] ({tx},{ty}) -> render={res['timings_s']['tiles']}s | "
                 f"depth={res['timings_s']['depth']}s | cell_wall={time.perf_counter() - t_cell:.1f}s"
             )
+
+        if workers == 1 or total_cells <= 1:
+            for idx_c, (tx, ty) in enumerate(target_cells, 1):
+                _run_single_cell(idx_c, tx, ty)
+        else:
+            print(f"Running {total_cells} cells with {workers} parallel workers...", flush=True)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(_run_single_cell, idx_c, tx, ty) for idx_c, (tx, ty) in enumerate(target_cells, 1)]
+                for fut in as_completed(futs):
+                    fut.result()
 
     if not args.no_stitch:
         _stitch_cells(

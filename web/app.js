@@ -51,8 +51,10 @@
     placesFilter: "all",
     showLandmarks: true,
     showParks: true,
+    showTraffic: true,
     showMajorRoads: false,
     showAllBuildings: false,
+    trafficController: null,
     minimapDragging: false,
     toastTimer: null
   };
@@ -67,8 +69,10 @@
     styleList: document.getElementById("style-list"),
     toggleLandmarks: document.getElementById("toggle-landmarks"),
     toggleParks: document.getElementById("toggle-parks"),
+    toggleTraffic: document.getElementById("toggle-traffic"),
     toggleRoads: document.getElementById("toggle-roads"),
     toggleBuildings: document.getElementById("toggle-buildings"),
+    trafficCount: document.getElementById("traffic-count"),
     majorRoadsCount: document.getElementById("major-roads-count"),
     namedBuildingsCount: document.getElementById("named-buildings-count"),
     selectedCard: document.getElementById("selected-card"),
@@ -230,7 +234,7 @@
       state.map.unproject([0, canvasPx], maxZ),
       state.map.unproject([canvasPx, 0], maxZ)
     );
-    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=1.6`;
+    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=1.7`;
     return L.tileLayer(tileUrl, {
       tileSize: tilePx,
       minZoom: state.cityMeta.min_zoom,
@@ -797,6 +801,14 @@
       state.showParks = dom.toggleParks.checked;
       rebuildLandmarkMarkers();
     });
+    if (dom.toggleTraffic) {
+      dom.toggleTraffic.addEventListener("change", () => {
+        state.showTraffic = dom.toggleTraffic.checked;
+        if (state.trafficController) {
+          state.trafficController.setEnabled(state.showTraffic);
+        }
+      });
+    }
     dom.toggleRoads.addEventListener("change", () => {
       state.showMajorRoads = dom.toggleRoads.checked;
       toggleMajorRoadsLayer();
@@ -927,6 +939,31 @@
       (stylesData.styles || []).find((s) => s.id === state.activeStyleId) ||
       stylesData.styles[0];
     state.tileLayer = buildTileLayer(initialStyle).addTo(map);
+
+    if (window.TinyWorldTraffic && dom.toggleTraffic) {
+      state.showTraffic = dom.toggleTraffic.checked;
+      state.trafficController = window.TinyWorldTraffic.create({
+        map,
+        cityMeta,
+        baseUrl: base,
+        enabled: state.showTraffic,
+        onReady(stats) {
+          state.showTraffic = stats.enabled;
+          dom.toggleTraffic.checked = stats.enabled;
+          if (dom.trafficCount) {
+            dom.trafficCount.textContent = `${stats.vehicleCount.toLocaleString()} vehicles · ${stats.laneCount.toLocaleString()} lanes`;
+          }
+        },
+        onUnavailable() {
+          state.showTraffic = false;
+          dom.toggleTraffic.checked = false;
+          dom.toggleTraffic.disabled = true;
+          if (dom.trafficCount) {
+            dom.trafficCount.textContent = "Not available for this city";
+          }
+        }
+      });
+    }
 
     map.on("click", () => closeAllPopovers(null));
     map.on("zoomend", () => {

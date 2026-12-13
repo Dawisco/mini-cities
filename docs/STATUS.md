@@ -3,14 +3,16 @@
 
 - **Last Updated:** 2026-12-13
 - **Active Priority:** Priority 2 (Milestone 6)
-- **Active Item:** `2A.3` — Living Motion Web Canvas Overlay (Next)
-- **Last Clean Commit:** `9317c46` (formerly labeled `4A.2`, now `2A.2` after sequential renumbering)
+- **Active Item:** `2B` — Live Transit, Weather & Aircraft Overlays (Next)
+- **Last Clean Commit:** `2A.3` (pending commit below)
 
 ---
 
 ## 1. Current State
-- **`[2A.1]` Complete (`01f2eba`):** Rendered & verified 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png`, `768×384` RGBA PNG, `8×16` cells) + `vehicles_meta.json`.
-- **`[2A.2]` Complete (`9317c46`):** Fixed Blender 5.3.1 linear 16-bit depth (`view_transform = "Raw"`, `look = "None"`), rendered `cam_depth_rg.png` (`1024×1024` RG16), and generated `traffic.json` (`292` lanes: `154` motorway, `136` arterial, `2` tram; `77.2%` visible / `22.8%` occluded, median depth diff `-0.721 m`).
+- **`[2A]` Complete (`2A.1`–`2A.3`):**
+  - `2A.1` (`01f2eba`): Rendered 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`).
+  - `2A.2` (`9317c46`): Built calibrated linear RG16 depth (`cam_depth_rg.png`) + vector `traffic.json` (`292` lanes).
+  - `2A.3`: Added `web/traffic.js` depth-occluded canvas overlay + **Live Traffic** toggle in `web/` (`?v=1.7`); browser QA verified `240 vehicles · 292 lanes`, live animation & occlusion at `z4`, `0` console errors, `0/50` failed requests.
 
 ---
 
@@ -26,17 +28,16 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[2A.3]`** Wire the depth-occluded animated traffic canvas overlay into `web/app.js`, `web/index.html`, and `web/style.css` (using `traffic.json`, `cam_depth_rg.png`, and `web/sprites/vehicles_sheet.png`), bump cache (`?v=1.7`), verify in browser, check off `2A.3` / `2A` in `docs/ROADMAP.md`, update `docs/STATUS.md`, and commit.
+1. **`[2B]`** Add live MARTA GTFS-RT buses/rail & Streetcar, optional NWS weather (`api.weather.gov`), and live aircraft (`adsb.lol`) via unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in prod).
+2. **`[2C]`** Expand `Tiny World: Atlanta` north to Midtown (`8×8` cells, ~4 km × 4 km).
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `9317c46` | 2026-12-13 | `2A.2` *(was `4A.2`)* | Calibrated linear depth pass (`cam_depth_rg.png`) and vector `traffic.json` (`292` lanes) |
-| `01f2eba` | 2026-12-13 | `2A.1` *(was `4A.1`)* | 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/`) |
-| `2e77851` | 2026-12-13 | Docs | Reset WIP to clean slate and initialized `docs/STATUS.md` |
-| `b91b598` | 2026-12-13 | Docs | Documented Blender 5.3.1 API quirks in `AGENTS.md` |
-| `8b2f784` | 2026-12-13 | Docs | Crash-recovery rules (`GEMINI.md`, `AGENTS.md`), `docs/STATUS.md`, ignore `.gemini/` |
-| `dc1c463` | 2026-12-13 | Post-P1 `v4` (`1B`) | Lighter Ligne-Claire cast shadows, 7 tower anchors, 6 occluded low-rises filtered, `places` audit (`?v=1.6`) |
-| `e36d730` | 2026-12-13 | Priority 1 (`1A–1C`) | 2-worker chunk runner; refreshed Downtown `ligne_claire` and `normal` tile pyramids (`?v=1.5`) |
+| `2A.3` | 2026-12-13 | `2A.3` | Depth-occluded Living Motion web traffic canvas + `Live Traffic` layer (`?v=1.7`) |
+| `5600eaf` | 2026-12-13 | Docs | Renumbered roadmap priorities sequentially (`1A–1C`, `2A–2D`, `3A`, `4A–4D`, `5A`) |
+| `9317c46` | 2026-12-13 | `2A.2` | Calibrated linear depth pass (`cam_depth_rg.png`) and vector `traffic.json` (`292` lanes) |
+| `01f2eba` | 2026-12-13 | `2A.1` | 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/`) |
+| `dc1c463` | 2026-12-13 | Post-P1 `v4` (`1B`) | Lighter cast shadows, 7 tower anchors, 6 occluded low-rises filtered, `places` audit (`?v=1.6`) |

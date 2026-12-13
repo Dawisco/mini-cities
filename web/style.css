@@ -927,3 +927,7 @@ kbd {
     max-width: calc(100vw - 150px);
   }
 }
+
+.tw-traffic-canvas {
+  pointer-events: none;
+}

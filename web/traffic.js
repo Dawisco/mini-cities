@@ -1,0 +1,455 @@
+(function () {
+  "use strict";
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+      img.src = url;
+    });
+  }
+
+  async function fetchJson(url) {
+    const res = await fetch(url, { cache: "no-cache" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} loading ${url}`);
+    }
+    return res.json();
+  }
+
+  function decodeDepthRg(img, depthRes, dMin, dMax) {
+    const off = document.createElement("canvas");
+    off.width = depthRes;
+    off.height = depthRes;
+    const octx = off.getContext("2d", { willReadFrequently: true });
+    octx.drawImage(img, 0, 0, depthRes, depthRes);
+    const data = octx.getImageData(0, 0, depthRes, depthRes).data;
+    const depths = new Float32Array(depthRes * depthRes);
+    const span = dMax - dMin;
+    for (let i = 0, p = 0; i < depths.length; i++, p += 4) {
+      const u16 = (data[p] << 8) | data[p + 1];
+      depths[i] = dMin + (u16 / 65535.0) * span;
+    }
+    return depths;
+  }
+
+  function sampleLane(lane, dist) {
+    const pts = lane.pts;
+    const n = pts.length;
+    if (dist <= 0) {
+      return pts[0];
+    }
+    if (dist >= lane.length_m) {
+      return pts[n - 1];
+    }
+    let lo = 0;
+    let hi = n - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][4] <= dist) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const a = pts[lo];
+    const b = pts[hi];
+    const segLen = b[4] - a[4];
+    const t = segLen > 1e-4 ? (dist - a[4]) / segLen : 0;
+    const px = a[0] + (b[0] - a[0]) * t;
+    const py = a[1] + (b[1] - a[1]) * t;
+    const camD = a[2] + (b[2] - a[2]) * t;
+
+    // Shortest angular interpolation on [0, 2pi)
+    let da = b[3] - a[3];
+    if (da > Math.PI) da -= Math.PI * 2;
+    if (da < -Math.PI) da += Math.PI * 2;
+    const ang = a[3] + da * t;
+    return [px, py, camD, ang];
+  }
+
+  function buildFleet(lanes, types, maxTotalVehicles) {
+    const rng = mulberry32(20261213);
+    const typeById = new Map(types.map((t) => [t.id, t]));
+    const carTypes = types.filter((t) => t.kind === "car");
+    const busType = typeById.get("bus") || carTypes[0];
+    const tramType = typeById.get("streetcar") || busType || carTypes[0];
+
+    const rawVehicles = [];
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const L = lane.length_m;
+      if (L < 35 || !lane.pts || lane.pts.length < 2) continue;
+
+      if (lane.kind === "tram") {
+        const count = 2;
+        for (let i = 0; i < count; i++) {
+          const dist = ((i + 0.15 + rng() * 0.25) / count) * L;
+          rawVehicles.push({
+            laneIdx: li,
+            type: tramType,
+            dist: dist % L,
+            speed: lane.speed_mps * 0.85
+          });
+        }
+        continue;
+      }
+
+      const isMotorway = lane.kind === "motorway";
+      const spacing = isMotorway ? 115 : 150;
+      const minLen = isMotorway ? 75 : 90;
+      let count = Math.floor(L / spacing);
+      if (count === 0 && L >= minLen && rng() < 0.72) {
+        count = 1;
+      }
+      for (let i = 0; i < count; i++) {
+        const slot = (i + 0.15 + rng() * 0.7) / count;
+        const isBus = rng() < (isMotorway ? 0.07 : 0.12);
+        const spType = isBus && busType ? busType : carTypes[Math.floor(rng() * carTypes.length)];
+        const speedFactor = isMotorway
+          ? 0.72 * (0.9 + rng() * 0.22)
+          : 0.78 * (0.88 + rng() * 0.24);
+        rawVehicles.push({
+          laneIdx: li,
+          type: spType,
+          dist: (slot * L) % L,
+          speed: lane.speed_mps * speedFactor
+        });
+      }
+    }
+
+    if (rawVehicles.length <= maxTotalVehicles) {
+      return rawVehicles;
+    }
+    // Keep all trams, then deterministically thin road vehicles down to cap.
+    const trams = rawVehicles.filter((v) => v.type && v.type.kind === "streetcar");
+    const road = rawVehicles.filter((v) => !v.type || v.type.kind !== "streetcar");
+    const keepBudget = Math.max(0, maxTotalVehicles - trams.length);
+    const step = road.length / Math.max(1, keepBudget);
+    const kept = [...trams];
+    for (let i = 0; i < keepBudget; i++) {
+      const idx = Math.min(road.length - 1, Math.floor(i * step));
+      kept.push(road[idx]);
+    }
+    return kept;
+  }
+
+  function create(options) {
+    const {
+      map,
+      cityMeta,
+      baseUrl,
+      enabled = true,
+      maxVehicles = 240,
+      onReady,
+      onUnavailable
+    } = options;
+
+    let destroyed = false;
+    let isEnabled = Boolean(enabled);
+    const reducedMotionQuery = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (reducedMotionQuery && reducedMotionQuery.matches) {
+      isEnabled = false;
+    }
+
+    let isZooming = false;
+    let rafId = 0;
+    let lastTs = 0;
+    let frameCount = 0;
+    let visibleLastFrame = 0;
+
+    let trafficData = null;
+    let spriteMeta = null;
+    let spriteSheet = null;
+    let depthArray = null;
+    let vehicles = [];
+
+    const pane = map.getPane("trafficPane") || map.createPane("trafficPane");
+    pane.style.zIndex = "360";
+    pane.style.pointerEvents = "none";
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "tw-traffic-canvas";
+    pane.appendChild(canvas);
+    const ctx = canvas.getContext("2d");
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let viewW = 0;
+    let viewH = 0;
+
+    function syncCanvasLayout() {
+      if (destroyed) return;
+      const size = map.getSize();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = size.x;
+      viewH = size.y;
+      const targetW = Math.max(1, Math.round(viewW * dpr));
+      const targetH = Math.max(1, Math.round(viewH * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      const topLeft = map.containerPointToLayerPoint([0, 0]);
+      L.DomUtil.setPosition(canvas, topLeft);
+    }
+
+    function clearCanvas() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function sampleDepth(px, py) {
+      const dRes = trafficData.depth_res;
+      const scale = dRes / trafficData.canvas_px;
+      const ix = Math.min(dRes - 1, Math.max(0, Math.round(px * scale)));
+      const iy = Math.min(dRes - 1, Math.max(0, Math.round(py * scale)));
+      return depthArray[iy * dRes + ix];
+    }
+
+    function getStats() {
+      return {
+        vehicleCount: vehicles.length,
+        laneCount: trafficData ? trafficData.lanes.length : 0,
+        visibleLastFrame,
+        frameCount,
+        enabled: isEnabled
+      };
+    }
+
+    function drawFrame(dtSec) {
+      if (!trafficData || !depthArray || !spriteSheet || !spriteMeta) return;
+
+      syncCanvasLayout();
+      clearCanvas();
+      if (!isEnabled || isZooming) {
+        visibleLastFrame = 0;
+        return;
+      }
+
+      const maxZ = cityMeta.max_zoom;
+      const z = map.getZoom();
+      const scaleZ = Math.pow(2, z - maxZ);
+      const originPt = map.latLngToContainerPoint(map.unproject([0, 0], maxZ));
+
+      const baseDraw =
+        spriteMeta.ortho_scale_m *
+        (trafficData.canvas_px / trafficData.world_span_m) *
+        scaleZ;
+      const zoomBoost = z <= 1 ? 1.45 : z <= 2 ? 1.22 : 1.08;
+      const drawPx = Math.max(10, baseDraw * zoomBoost);
+      const halfDraw = drawPx * 0.5;
+      const cullMargin = Math.max(48, drawPx);
+
+      const lanes = trafficData.lanes;
+      const dBias = trafficData.depth_bias_m;
+      const cols = spriteMeta.cols;
+      const cellPx = spriteMeta.cell_px;
+      const angleStep = spriteMeta.angle_step_rad || (Math.PI * 2) / cols;
+
+      const drawList = [];
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        const lane = lanes[v.laneIdx];
+        const L = lane.length_m;
+        v.dist = (v.dist + v.speed * dtSec) % L;
+
+        const center = sampleLane(lane, v.dist);
+        const sx = originPt.x + center[0] * scaleZ;
+        const sy = originPt.y + center[1] * scaleZ;
+        if (
+          sx < -cullMargin ||
+          sx > viewW + cullMargin ||
+          sy < -cullMargin ||
+          sy > viewH + cullMargin
+        ) {
+          continue;
+        }
+
+        // Smooth fade at lane entry/exit so vehicles never pop abruptly at canvas edges
+        const edgeFade = Math.min(1.0, Math.min(v.dist, L - v.dist) / 10.0);
+        if (edgeFade <= 0.02) continue;
+
+        const probeHalf = Math.max(1.2, (v.type.length_m || 4.2) * 0.45 * 0.5);
+        const dBack = Math.max(0, v.dist - probeHalf);
+        const dFront = Math.min(L, v.dist + probeHalf);
+        const p0 = sampleLane(lane, dBack);
+        const p2 = sampleLane(lane, dFront);
+
+        let visCount = 0;
+        if (p0[2] <= sampleDepth(p0[0], p0[1]) + dBias) visCount++;
+        if (center[2] <= sampleDepth(center[0], center[1]) + dBias) visCount++;
+        if (p2[2] <= sampleDepth(p2[0], p2[1]) + dBias) visCount++;
+
+        if (visCount === 0) continue;
+        const occAlpha = visCount === 3 ? 1.0 : visCount === 2 ? 0.72 : 0.35;
+        const alpha = occAlpha * edgeFade;
+
+        const normAng = ((center[3] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const col = ((Math.round(normAng / angleStep) % cols) + cols) % cols;
+
+        drawList.push({
+          sx,
+          sy,
+          camD: center[2],
+          row: v.type.row,
+          col,
+          alpha
+        });
+      }
+
+      drawList.sort((a, b) => b.camD - a.camD);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      for (let i = 0; i < drawList.length; i++) {
+        const d = drawList[i];
+        ctx.globalAlpha = d.alpha;
+        ctx.drawImage(
+          spriteSheet,
+          d.col * cellPx,
+          d.row * cellPx,
+          cellPx,
+          cellPx,
+          d.sx - halfDraw,
+          d.sy - halfDraw,
+          drawPx,
+          drawPx
+        );
+      }
+      ctx.globalAlpha = 1.0;
+
+      visibleLastFrame = drawList.length;
+      frameCount++;
+    }
+
+    function tick(now) {
+      if (destroyed) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (!isEnabled || document.hidden || isZooming) {
+        lastTs = now;
+        return;
+      }
+      const dtSec = lastTs > 0 ? Math.min(0.1, Math.max(0.0, (now - lastTs) / 1000.0)) : 0.016;
+      lastTs = now;
+      drawFrame(dtSec);
+    }
+
+    function onZoomStart() {
+      isZooming = true;
+      clearCanvas();
+    }
+
+    function onZoomEnd() {
+      isZooming = false;
+      lastTs = performance.now();
+      drawFrame(0);
+    }
+
+    function onMoveOrResize() {
+      if (!isZooming) {
+        drawFrame(0);
+      }
+    }
+
+    function onVisibilityChange() {
+      if (!document.hidden) {
+        lastTs = performance.now();
+      }
+    }
+
+    map.on("zoomstart", onZoomStart);
+    map.on("zoomend", onZoomEnd);
+    map.on("move", onMoveOrResize);
+    map.on("viewreset", onMoveOrResize);
+    map.on("resize", onMoveOrResize);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    window.__tinyWorldTrafficStats = getStats;
+
+    Promise.all([
+      fetchJson(`${baseUrl}/traffic.json?v=1.7`),
+      fetchJson("sprites/vehicles_meta.json?v=1.7"),
+      loadImage("sprites/vehicles_sheet.png?v=1.7")
+    ])
+      .then(async ([tData, sMeta, sheetImg]) => {
+        if (destroyed) return;
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.7`);
+        if (destroyed) return;
+
+        trafficData = tData;
+        spriteMeta = sMeta;
+        spriteSheet = sheetImg;
+        depthArray = decodeDepthRg(
+          depthImg,
+          tData.depth_res,
+          tData.depth_min_m,
+          tData.depth_max_m
+        );
+        vehicles = buildFleet(tData.lanes || [], sMeta.types || [], maxVehicles);
+        syncCanvasLayout();
+        if (isEnabled) {
+          drawFrame(0);
+        }
+        lastTs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+        if (typeof onReady === "function") {
+          onReady(getStats());
+        }
+      })
+      .catch(() => {
+        if (destroyed) return;
+        isEnabled = false;
+        clearCanvas();
+        if (typeof onUnavailable === "function") {
+          onUnavailable();
+        }
+      });
+
+    return {
+      setEnabled(flag) {
+        isEnabled = Boolean(flag);
+        if (!isEnabled) {
+          clearCanvas();
+          visibleLastFrame = 0;
+        } else {
+          lastTs = performance.now();
+          drawFrame(0);
+        }
+      },
+      isEnabled() {
+        return isEnabled;
+      },
+      getStats,
+      destroy() {
+        destroyed = true;
+        if (rafId) window.cancelAnimationFrame(rafId);
+        map.off("zoomstart", onZoomStart);
+        map.off("zoomend", onZoomEnd);
+        map.off("move", onMoveOrResize);
+        map.off("viewreset", onMoveOrResize);
+        map.off("resize", onMoveOrResize);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        if (canvas.parentNode) {
+          canvas.parentNode.removeChild(canvas);
+        }
+      }
+    };
+  }
+
+  window.TinyWorldTraffic = { create };
+})();

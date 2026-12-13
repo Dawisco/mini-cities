@@ -74,10 +74,10 @@
 ---
 
 ## Milestone 6 *(Priority 2)* — Living Motion Layer & Atlanta Midtown Expansion *(Active)*
-- [ ] **2A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/cam_depth_rg.png`) animated road traffic cars, buses, and streetcars on the Leaflet map using `traffic.json` and Blender-matched sprites.
+- [x] **2A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/cam_depth_rg.png`) animated road traffic cars, buses, and streetcars on the Leaflet map using `traffic.json` and Blender-matched sprites (`?v=1.7`).
   - [x] **2A.1** — 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`, commit `01f2eba`).
   - [x] **2A.2** — Calibrated linear depth map (`cam_depth_rg.png`) + vector `traffic.json` (`292` lanes, commit `9317c46`).
-  - [ ] **2A.3** — Wire depth-occluded animated traffic canvas into `web/` + browser QA.
+  - [x] **2A.3** — Wire depth-occluded animated traffic canvas into `web/` + browser QA (`web/traffic.js`, `Live Traffic` toggle, `240 vehicles · 292 lanes`, `0` console/HTTP errors).
 - [ ] **2B — Live Transit, Weather & Aircraft Overlays**:
   - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar** rendered with Blender-matched isometric vehicle sprites.
   - Optional live **NWS weather** (`api.weather.gov` precipitation/clouds + live daylight sync) and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).

@@ -12,3 +12,4 @@ rendering/geometry/*.json
 docs/import/style_refs/
 .DS_Store
 Thumbs.db
+.gemini/

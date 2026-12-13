@@ -54,6 +54,7 @@
     showTraffic: true,
     showMajorRoads: false,
     showAllBuildings: false,
+    geoProjector: null,
     trafficController: null,
     minimapDragging: false,
     toastTimer: null
@@ -874,6 +875,10 @@
     ]);
 
     state.cityMeta = cityMeta;
+    state.geoProjector = window.TinyWorldGeo ? window.TinyWorldGeo.createProjector(cityMeta) : null;
+    window.TinyWorldApp = {
+      getProjector: () => state.geoProjector
+    };
     state.stylesData = stylesData;
     state.places = placesData.landmarks || [];
     state.buildings = (placesData.buildings || [])

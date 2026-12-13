@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import mimetypes
 import posixpath
+import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +16,11 @@ from urllib.parse import unquote, urlsplit
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = (PROJECT_ROOT / "web").resolve()
 TILES_ROOT = (PROJECT_ROOT / "output" / "tiles").resolve()
+
+if str(WEB_ROOT) not in sys.path:
+    sys.path.insert(0, str(WEB_ROOT))
+
+from live_feeds import handle_api_request  # noqa: E402
 
 
 class TinyWorldHandler(SimpleHTTPRequestHandler):
@@ -32,7 +39,9 @@ class TinyWorldHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         req_path = urlsplit(self.path).path
-        if req_path.startswith("/tiles/"):
+        if req_path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        elif req_path.startswith("/tiles/"):
             self.send_header("Cache-Control", "public, max-age=300")
         else:
             self.send_header("Cache-Control", "no-cache")
@@ -68,6 +77,17 @@ class TinyWorldHandler(SimpleHTTPRequestHandler):
         return mime or "application/octet-stream"
 
     def do_GET(self) -> None:
+        split = urlsplit(self.path)
+        if split.path == "/api" or split.path.startswith("/api/"):
+            status_code, payload = handle_api_request(split.path, split.query)
+            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         target = Path(self.translate_path(self.path))
         if target.name == "__forbidden__":
             self.send_error(HTTPStatus.FORBIDDEN, "Access denied")

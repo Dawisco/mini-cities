@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ from pyproj import Transformer
 import rasterio
 from shapely import constrained_delaunay_triangles, contains_xy, dwithin, points, segmentize
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
-from shapely.ops import nearest_points, unary_union
+from shapely.ops import nearest_points, substring, unary_union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -152,6 +153,146 @@ def _elevate_water_crossings(
     return out_z
 
 
+def _parse_between(raw) -> tuple[float, float]:
+    """Parse Overture linear-reference 'between' bounds (null, list, or stringified array)."""
+    if raw is None or (isinstance(raw, float) and np.isnan(raw)):
+        return 0.0, 1.0
+    if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+        a, b = float(raw[0]), float(raw[1])
+    else:
+        nums = re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", str(raw))
+        if len(nums) < 2:
+            return 0.0, 1.0
+        a, b = float(nums[0]), float(nums[1])
+    a = max(0.0, min(1.0, a))
+    b = max(0.0, min(1.0, b))
+    return (a, b) if a <= b else (b, a)
+
+
+def _split_line_by_levels(
+    ln: LineString,
+    level_rules_val,
+    flags_val,
+) -> list[tuple[LineString, int, bool, bool, bool]]:
+    """Split a LineString by Overture level_rules & bridge/tunnel flags.
+
+    Returns [(segment, level_int, is_tunnel, ramp_start, ramp_end), ...].
+    """
+    lr_str = _clean_str(level_rules_val)
+    fl_str = _clean_str(flags_val)
+    if not lr_str and not fl_str:
+        return [(ln, 0, False, False, False)]
+
+    try:
+        l_rules = json.loads(lr_str) if (lr_str and lr_str.startswith("[")) else []
+    except Exception:
+        l_rules = []
+    try:
+        f_rules = json.loads(fl_str) if (fl_str and fl_str.startswith("[")) else []
+    except Exception:
+        f_rules = []
+
+    if not l_rules and not f_rules:
+        return [(ln, 0, False, False, False)]
+
+    bps = {0.0, 1.0}
+    parsed_lr: list[tuple[float, float, int]] = []
+    for r in l_rules:
+        if not isinstance(r, dict):
+            continue
+        a, b = _parse_between(r.get("between"))
+        if b - a <= 1e-5:
+            continue
+        try:
+            v = int(r.get("value") or 0)
+        except Exception:
+            v = 0
+        parsed_lr.append((a, b, v))
+        if 0.0 < a < 1.0:
+            bps.add(round(a, 6))
+        if 0.0 < b < 1.0:
+            bps.add(round(b, 6))
+
+    parsed_fl: list[tuple[float, float, str]] = []
+    for r in f_rules:
+        if not isinstance(r, dict):
+            continue
+        a, b = _parse_between(r.get("between"))
+        if b - a <= 1e-5:
+            continue
+        vals_s = str(r.get("values") or "").lower()
+        parsed_fl.append((a, b, vals_s))
+        if 0.0 < a < 1.0:
+            bps.add(round(a, 6))
+        if 0.0 < b < 1.0:
+            bps.add(round(b, 6))
+
+    sorted_bps = sorted(bps)
+    merged: list[list] = []
+    for i in range(len(sorted_bps) - 1):
+        a, b = sorted_bps[i], sorted_bps[i + 1]
+        if b - a <= 1e-4:
+            continue
+        mid = 0.5 * (a + b)
+        lvl = 0
+        for ra, rb, rv in parsed_lr:
+            if ra <= mid <= rb:
+                lvl = rv
+        is_tun = lvl < 0
+        is_br = False
+        for fa, fb, fvals in parsed_fl:
+            if fa <= mid <= fb:
+                if "is_tunnel" in fvals:
+                    is_tun = True
+                if "is_bridge" in fvals:
+                    is_br = True
+        if not is_tun and is_br and lvl == 0:
+            lvl = 1
+        lvl_eff = max(0, min(4, lvl)) if not is_tun else -1
+        if merged and merged[-1][2] == lvl_eff and merged[-1][3] == is_tun:
+            merged[-1][1] = b
+        else:
+            merged.append([a, b, lvl_eff, is_tun])
+
+    out: list[tuple[LineString, int, bool, bool, bool]] = []
+    for idx_m, (a, b, lvl_eff, is_tun) in enumerate(merged):
+        prev_lvl = merged[idx_m - 1][2] if idx_m > 0 else lvl_eff
+        next_lvl = merged[idx_m + 1][2] if idx_m + 1 < len(merged) else lvl_eff
+        ramp_start = lvl_eff > 0 and 0 <= prev_lvl < lvl_eff
+        ramp_end = lvl_eff > 0 and 0 <= next_lvl < lvl_eff
+        sub = ln if (a <= 1e-5 and b >= 1.0 - 1e-5) else substring(ln, a, b, normalized=True)
+        if isinstance(sub, LineString) and sub.length >= 0.8:
+            out.append((sub, lvl_eff, is_tun, ramp_start, ramp_end))
+    return out
+
+
+def _smoothstep_deck_lift(
+    xs: list[float] | np.ndarray,
+    ys: list[float] | np.ndarray,
+    lvl: int,
+    trans_xy_by_lvl: dict[int, tuple[np.ndarray, np.ndarray]],
+    deck_step_m: float = 4.6,
+    ramp_len_m: float = 24.0,
+) -> np.ndarray:
+    """Compute smooth vertical deck lift (m) for elevated tier lvl with ramp transitions."""
+    xs_arr = np.asarray(xs, dtype=float)
+    ys_arr = np.asarray(ys, dtype=float)
+    if lvl <= 0 or len(xs_arr) == 0:
+        return np.zeros(len(xs_arr), dtype=float)
+    base_hi = float(lvl) * deck_step_m
+    trans = trans_xy_by_lvl.get(lvl)
+    if trans is None or len(trans[0]) == 0:
+        return np.full(len(xs_arr), base_hi, dtype=float)
+    tx_arr, ty_arr = trans
+    dx = xs_arr[:, None] - tx_arr[None, :]
+    dy = ys_arr[:, None] - ty_arr[None, :]
+    d_min = np.sqrt(np.min(dx * dx + dy * dy, axis=1))
+    t = np.clip(d_min / ramp_len_m, 0.0, 1.0)
+    smooth = t * t * (3.0 - 2.0 * t)
+    base_lo = float(lvl - 1) * deck_step_m
+    return base_lo + deck_step_m * smooth
+
+
 def _poly_to_3d_tris(
     geom,
     sample_z_rel,
@@ -160,6 +301,7 @@ def _poly_to_3d_tris(
     max_seg_m: float = 5.0,
     bridge_water_geom=None,
     clearance_m: float = 3.2,
+    z_lift_fn=None,
 ) -> list[list[list[float]]]:
     """Segmentize, triangulate, and subdivide a unioned 2D surface so terrain never pokes through."""
     if geom is None or geom.is_empty:
@@ -185,6 +327,8 @@ def _poly_to_3d_tris(
     xs_arr = np.array([p[0] for p in all_pts], dtype=float)
     ys_arr = np.array([p[1] for p in all_pts], dtype=float)
     zs = sample_z_rel(xs_arr, ys_arr)
+    if z_lift_fn is not None:
+        zs = zs + z_lift_fn(xs_arr, ys_arr)
     if bridge_water_geom is not None:
         over = contains_xy(bridge_water_geom, xs_arr, ys_arr)
         if np.any(over):
@@ -1004,67 +1148,292 @@ def export_scene(
                 items.append({"coords": coords_3d, "group": grp, "road_class": r_cls})
         return items
 
-    roads_gdf = _read("roads", clip_geoms=True)
-    ped_gdf = _read("pedestrian", clip_geoms=True)
-    rail_gdf = _read("rail", clip_geoms=True)
-    # Keep major road centerlines for dashed lane markings
-    roads_major_gdf = roads_gdf[roads_gdf["network_group"] == "road_major"] if len(roads_gdf) > 0 else roads_gdf
-    has_road_cls = len(roads_gdf) > 0 and "class" in roads_gdf.columns
-    has_road_subcls = len(roads_gdf) > 0 and "subclass" in roads_gdf.columns
+    roads_gdf = _read("roads", clip_geoms=False)
+    ped_gdf = _read("pedestrian", clip_geoms=False)
+    rail_gdf = _read("rail", clip_geoms=False)
 
-    is_motorway = roads_gdf["class"].astype(str).str.lower() == "motorway" if has_road_cls else False
-    is_parking_aisle = roads_gdf["subclass"].astype(str).str.lower() == "parking_aisle" if has_road_subcls else False
+    tunnels_skipped = {"roads": 0, "rail": 0, "pedestrian": 0}
+    deck_step_m = 4.6
 
-    roads_for_sidewalks = roads_gdf[~(is_motorway | is_parking_aisle)] if len(roads_gdf) > 0 else roads_gdf
-    roads_parking_aisles = roads_gdf[is_parking_aisle] if (len(roads_gdf) > 0 and has_road_subcls) else roads_gdf.iloc[0:0]
-    roads_non_access = roads_gdf[roads_gdf["network_group"].isin(["road_major", "road_local"])] if len(roads_gdf) > 0 else roads_gdf
+    def _clip_line_parts(geom) -> list[LineString]:
+        clipped = geom.intersection(active_poly) if clip_bbox_metric is not None else geom
+        if clipped is None or clipped.is_empty:
+            return []
+        return [g for g in getattr(clipped, "geoms", [clipped]) if isinstance(g, LineString) and g.length >= 0.8]
+
+    # Split roads, pedestrian paths, and rail by Overture linear-referenced level_rules + bridge/tunnel flags
+    width_map_road = {"road_major": 5.4, "road_local": 3.6, "access": 2.2}
+    width_map_sidewalk = {"road_major": 7.5, "road_local": 5.0, "access": 3.0}
+    road_end_cells_by_lvl: dict[int, set[tuple[int, int]]] = {}
+    road_raw_splits: list[tuple[LineString, LineString, int, bool, bool, str, str, str, str]] = []
+    elev_road_lw: dict[int, list[tuple[LineString, float]]] = {}
+    surface_road_lw: list[tuple[LineString, float]] = []
+    surface_road_major_lw: list[tuple[LineString, float]] = []
+    surface_sidewalk_road_lw: list[tuple[LineString, float]] = []
+    surface_non_access_lw: list[tuple[LineString, float]] = []
+    surface_parking_aisle_lines: list[LineString] = []
+    surface_road_geoms: list[LineString] = []
+    surface_major_lines: list[tuple[LineString, str, str, int]] = []
+    elev_major_lines: list[tuple[LineString, str, str, int]] = []
+    visible_motorway_spines: list[tuple[LineString, int]] = []
+    trans_pts_raw: dict[int, list[tuple[float, float]]] = {}
+
+    for _, row in roads_gdf.iterrows():
+        grp = str(row.get("network_group") or "")
+        r_cls = (_clean_str(row.get("class")) or "").lower()
+        r_sub = (_clean_str(row.get("subclass")) or "").lower()
+        lr_val = row.get("level_rules")
+        rf_val = row.get("road_flags")
+        geom = row.geometry
+        for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
+            if not isinstance(ln, LineString) or ln.length < 0.8:
+                continue
+            for sub_raw, lvl, is_tun, r_start, r_end in _split_line_by_levels(ln, lr_val, rf_val):
+                if is_tun:
+                    tunnels_skipped["roads"] += 1
+                    continue
+                c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+                cells = road_end_cells_by_lvl.setdefault(lvl, set())
+                cells.add((int(round(c0[0] / 2.0)), int(round(c0[1] / 2.0))))
+                cells.add((int(round(c1[0] / 2.0)), int(round(c1[1] / 2.0))))
+                if lvl > 0:
+                    if r_start:
+                        trans_pts_raw.setdefault(lvl, []).append((float(c0[0]), float(c0[1])))
+                    if r_end:
+                        trans_pts_raw.setdefault(lvl, []).append((float(c1[0]), float(c1[1])))
+                for seg in _clip_line_parts(sub_raw):
+                    road_raw_splits.append((seg, sub_raw, lvl, r_start, r_end, grp, r_cls, r_sub))
+
+    def _touches_lower_level(pt_xy: tuple[float, float], lower_lvl: int) -> bool:
+        cells = road_end_cells_by_lvl.get(lower_lvl)
+        if not cells:
+            return False
+        gx, gy = int(round(pt_xy[0] / 2.0)), int(round(pt_xy[1] / 2.0))
+        return any((gx + dx, gy + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+    for seg, sub_raw, lvl, _, _, grp, r_cls, r_sub in road_raw_splits:
+        hw = width_map_road.get(grp, 3.0)
+        is_mway = r_cls == "motorway"
+        is_aisle = r_sub == "parking_aisle"
+        if lvl == 0:
+            surface_road_lw.append((seg, hw))
+            surface_road_geoms.append(seg)
+            if grp == "road_major":
+                surface_road_major_lw.append((seg, 5.4))
+                surface_major_lines.append((seg, grp, r_cls, 0))
+            if grp in ("road_major", "road_local"):
+                surface_non_access_lw.append((seg, 5.4 if grp == "road_major" else 3.6))
+            if not is_mway and not is_aisle:
+                surface_sidewalk_road_lw.append((seg, width_map_sidewalk.get(grp, 4.5)))
+            if is_aisle and seg.length >= 9.0:
+                surface_parking_aisle_lines.append(seg)
+        else:
+            elev_road_lw.setdefault(lvl, []).append((seg, hw))
+            c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+            if _touches_lower_level(c0, lvl - 1):
+                trans_pts_raw.setdefault(lvl, []).append((float(c0[0]), float(c0[1])))
+            if _touches_lower_level(c1, lvl - 1):
+                trans_pts_raw.setdefault(lvl, []).append((float(c1[0]), float(c1[1])))
+            if grp == "road_major":
+                elev_major_lines.append((seg, grp, r_cls, lvl))
+        if is_mway and r_sub != "link" and seg.length >= 45.0:
+            visible_motorway_spines.append((seg, lvl))
+
+    ped_lw: list[tuple[LineString, float]] = []
+    surface_ped_geoms: list[LineString] = []
+    for _, row in ped_gdf.iterrows():
+        lr_val = row.get("level_rules")
+        rf_val = row.get("road_flags")
+        geom = row.geometry
+        for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
+            if not isinstance(ln, LineString) or ln.length < 0.8:
+                continue
+            for sub_raw, lvl, is_tun, _, _ in _split_line_by_levels(ln, lr_val, rf_val):
+                if is_tun:
+                    tunnels_skipped["pedestrian"] += 1
+                    continue
+                if lvl == 0:
+                    for seg in _clip_line_parts(sub_raw):
+                        ped_lw.append((seg, 1.45))
+                        surface_ped_geoms.append(seg)
+
+    surface_rail_lw: list[tuple[LineString, float]] = []
+    elev_rail_lw: dict[int, list[tuple[LineString, float]]] = {}
+    tram_split_lines: list[tuple[LineString, int]] = []
+    rail_end_cells_0: set[tuple[int, int]] = set()
+    rail_raw_splits: list[tuple[LineString, LineString, int, bool, bool, str]] = []
+    for _, row in rail_gdf.iterrows():
+        r_cls = (_clean_str(row.get("class")) or "").lower()
+        lr_val = row.get("level_rules")
+        rl_val = row.get("rail_flags") if "rail_flags" in rail_gdf.columns else None
+        geom = row.geometry
+        for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
+            if not isinstance(ln, LineString) or ln.length < 0.8:
+                continue
+            for sub_raw, lvl, is_tun, r_start, r_end in _split_line_by_levels(ln, lr_val, rl_val):
+                if is_tun:
+                    tunnels_skipped["rail"] += 1
+                    continue
+                if lvl == 0:
+                    c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+                    rail_end_cells_0.add((int(round(c0[0] / 2.0)), int(round(c0[1] / 2.0))))
+                    rail_end_cells_0.add((int(round(c1[0] / 2.0)), int(round(c1[1] / 2.0))))
+                for seg in _clip_line_parts(sub_raw):
+                    rail_raw_splits.append((seg, sub_raw, lvl, r_start, r_end, r_cls))
+
+    rail_trans_pts: dict[int, list[tuple[float, float]]] = {}
+    for seg, sub_raw, lvl, r_start, r_end, r_cls in rail_raw_splits:
+        if lvl == 0:
+            surface_rail_lw.append((seg, 1.15))
+        else:
+            elev_rail_lw.setdefault(lvl, []).append((seg, 1.25))
+            c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+            if r_start or any((int(round(c0[0] / 2.0)) + dx, int(round(c0[1] / 2.0)) + dy) in rail_end_cells_0 for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                rail_trans_pts.setdefault(lvl, []).append((float(c0[0]), float(c0[1])))
+            if r_end or any((int(round(c1[0] / 2.0)) + dx, int(round(c1[1] / 2.0)) + dy) in rail_end_cells_0 for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                rail_trans_pts.setdefault(lvl, []).append((float(c1[0]), float(c1[1])))
+        if r_cls == "tram":
+            tram_split_lines.append((seg, lvl))
+
+    trans_xy_by_lvl: dict[int, tuple[np.ndarray, np.ndarray]] = {
+        lvl_k: (np.array([p[0] for p in pts_k], dtype=float), np.array([p[1] for p in pts_k], dtype=float))
+        for lvl_k, pts_k in trans_pts_raw.items()
+        if pts_k
+    }
+    rail_trans_xy: dict[int, tuple[np.ndarray, np.ndarray]] = {
+        lvl_k: (np.array([p[0] for p in pts_k], dtype=float), np.array([p[1] for p in pts_k], dtype=float))
+        for lvl_k, pts_k in rail_trans_pts.items()
+        if pts_k
+    }
+
+    def _export_split_lines(line_specs: list[tuple[LineString, str, str, int]], t_map) -> list[dict]:
+        items: list[dict] = []
+        for ln, grp, r_cls, lvl in line_specs:
+            if ln.length < 1.0:
+                continue
+            pts = _densify_line(ln, step_m=6.0)
+            pxs = [p[0] for p in pts]
+            pys = [p[1] for p in pts]
+            zs = sample_z_rel(pxs, pys)
+            if lvl > 0:
+                zs = zs + _smoothstep_deck_lift(pxs, pys, lvl, t_map, deck_step_m=deck_step_m)
+            zs = _elevate_water_crossings(pxs, pys, zs, water_union_large, clearance_m=3.2)
+            coords_3d = [
+                [round(p[0] - cx, 3), round(p[1] - cy, 3), round(float(z), 3)]
+                for p, z in zip(pts, zs)
+            ]
+            items.append({"coords": coords_3d, "group": grp, "road_class": r_cls, "level": lvl})
+        return items
 
     net_seg_m = 5.0
-    roads_out = _export_lines(roads_major_gdf, "network_group")
-    rail_trams_gdf = rail_gdf[rail_gdf["class"].astype(str).str.lower() == "tram"] if (len(rail_gdf) > 0 and "class" in rail_gdf.columns) else rail_gdf.iloc[0:0]
-    tram_lines_out = _export_lines(rail_trams_gdf, None)
+    roads_out = _export_split_lines(surface_major_lines + elev_major_lines, trans_xy_by_lvl)
+    tram_lines_out = _export_split_lines([(ln, "", "tram", lvl) for ln, lvl in tram_split_lines], rail_trans_xy)
 
-    def _collect_line_widths(gdf: gpd.GeoDataFrame, width_map: dict[str, float], default_w: float) -> list[tuple[LineString, float]]:
-        out_lw: list[tuple[LineString, float]] = []
-        for _, row in gdf.iterrows():
-            grp = str(row.get("network_group") or "")
-            hw = width_map.get(grp, default_w)
-            geom = row.geometry
-            for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
-                if isinstance(ln, LineString) and ln.length >= 0.5:
-                    out_lw.append((ln, hw))
-        return out_lw
-
-    road_lw = _collect_line_widths(roads_gdf, {"road_major": 5.4, "road_local": 3.6, "access": 2.2}, 3.0)
-    road_major_lw = _collect_line_widths(roads_major_gdf, {"road_major": 5.4}, 5.4)
-    sidewalk_road_lw = _collect_line_widths(roads_for_sidewalks, {"road_major": 7.5, "road_local": 5.0, "access": 3.0}, 4.5)
-    ped_lw = _collect_line_widths(ped_gdf, {}, 1.45)
-    rail_lw = _collect_line_widths(rail_gdf, {}, 1.15)
-
-    roads_poly = _union_lines_geom(road_lw)
-    roads_major_poly = _union_lines_geom(road_major_lw)
-    roads_non_access_poly = _union_lines_geom(_collect_line_widths(roads_non_access, {"road_major": 5.4, "road_local": 3.6}, 3.6))
-    sidewalks_raw = _union_lines_geom(sidewalk_road_lw + ped_lw)
-    # Subtract road surfaces with positive clearance so sidewalks never overlap under asphalt
+    roads_poly = _union_lines_geom(surface_road_lw)
+    roads_major_poly = _union_lines_geom(surface_road_major_lw)
+    roads_non_access_poly = _union_lines_geom(surface_non_access_lw)
+    sidewalks_raw = _union_lines_geom(surface_sidewalk_road_lw + ped_lw)
+    # Subtract surface road asphalt with positive clearance so sidewalks never overlap under asphalt
     if sidewalks_raw is not None and roads_poly is not None:
         sidewalks_poly = sidewalks_raw.difference(roads_poly.buffer(0.15, quad_segs=2)).buffer(0)
     else:
         sidewalks_poly = sidewalks_raw
-    rail_poly = _union_lines_geom(rail_lw)
+    rail_poly = _union_lines_geom(surface_rail_lw)
 
     sidewalks_tris = _poly_to_3d_tris(sidewalks_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
     roads_tris = _poly_to_3d_tris(roads_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
     roads_major_tris = _poly_to_3d_tris(roads_major_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
     rail_tris = _poly_to_3d_tris(rail_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
 
+    elevated_roads_by_level: dict[str, list] = {}
+    for lvl_e in sorted(elev_road_lw.keys()):
+        epoly = _union_lines_geom(elev_road_lw[lvl_e])
+        if epoly is None or epoly.is_empty:
+            continue
+        etris = _poly_to_3d_tris(
+            epoly,
+            sample_z_rel,
+            cx,
+            cy,
+            max_seg_m=net_seg_m,
+            bridge_water_geom=water_union_large,
+            z_lift_fn=lambda xs_a, ys_a, l_cur=lvl_e: _smoothstep_deck_lift(xs_a, ys_a, l_cur, trans_xy_by_lvl, deck_step_m=deck_step_m),
+        )
+        if etris:
+            elevated_roads_by_level[str(lvl_e)] = etris
+
+    elevated_rail_tris: list = []
+    for lvl_re in sorted(elev_rail_lw.keys()):
+        erpoly = _union_lines_geom(elev_rail_lw[lvl_re])
+        if erpoly is None or erpoly.is_empty:
+            continue
+        ertris = _poly_to_3d_tris(
+            erpoly,
+            sample_z_rel,
+            cx,
+            cy,
+            max_seg_m=net_seg_m,
+            bridge_water_geom=water_union_large,
+            z_lift_fn=lambda xs_a, ys_a, l_cur=lvl_re: _smoothstep_deck_lift(xs_a, ys_a, l_cur, rail_trans_xy, deck_step_m=deck_step_m),
+        )
+        elevated_rail_tris.extend(ertris)
+
+    all_visible_road_geoms = surface_road_geoms + [ln for lns in elev_road_lw.values() for ln, _ in lns]
     bldg_base_union = unary_union(building_polys_for_trees) if building_polys_for_trees else None
     bldg_union = bldg_base_union.buffer(3.5, quad_segs=3) if bldg_base_union is not None else None
     bldg_union_tight = bldg_base_union.buffer(0.5, quad_segs=2) if bldg_base_union is not None else None
     bldg_union_car = bldg_base_union.buffer(1.8, quad_segs=2) if bldg_base_union is not None else None
-    road_union = unary_union(roads_gdf.geometry.tolist()).buffer(5.5, quad_segs=3) if len(roads_gdf) > 0 else None
-    ped_union = unary_union(ped_gdf.geometry.tolist()).buffer(1.8, quad_segs=3) if len(ped_gdf) > 0 else None
+    road_union = unary_union(all_visible_road_geoms).buffer(5.5, quad_segs=3) if all_visible_road_geoms else None
+    ped_union = unary_union(surface_ped_geoms).buffer(1.8, quad_segs=3) if surface_ped_geoms else None
     park_union = unary_union(park_polys_raw) if park_polys_raw else None
     plaza_union = unary_union(plaza_polys_raw) if plaza_polys_raw else None
+
+    # Concrete bridge piers under elevated highway decks & rail viaducts (clear of surface streets & water)
+    bridge_piers_out: list[list[float]] = []
+    pier_cands: list[tuple[float, float, int, float, dict]] = []
+    for lvl_p, lw_list in elev_road_lw.items():
+        for ln, hw_p in lw_list:
+            if ln.length < 28.0:
+                continue
+            for dist in np.arange(14.0, ln.length - 12.0, 26.0):
+                pt_p = ln.interpolate(dist)
+                pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, float(hw_p), trans_xy_by_lvl))
+    for lvl_p, lw_list in elev_rail_lw.items():
+        for ln, hw_p in lw_list:
+            if ln.length < 28.0:
+                continue
+            for dist in np.arange(14.0, ln.length - 12.0, 26.0):
+                pt_p = ln.interpolate(dist)
+                pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, max(2.2, float(hw_p) * 1.8), rail_trans_xy))
+
+    if pier_cands:
+        pxs_p = np.array([c[0] for c in pier_cands], dtype=float)
+        pys_p = np.array([c[1] for c in pier_cands], dtype=float)
+        ok_p = contains_xy(active_poly, pxs_p, pys_p)
+        if roads_poly is not None:
+            ok_p &= ~contains_xy(roads_poly, pxs_p, pys_p)
+        if water_union is not None:
+            ok_p &= ~contains_xy(water_union, pxs_p, pys_p)
+        kept_piers: list[tuple[float, float]] = []
+        valid_cands = [c for c, flag in zip(pier_cands, ok_p) if flag]
+        if valid_cands:
+            vxs = [c[0] for c in valid_cands]
+            vys = [c[1] for c in valid_cands]
+            zgs = sample_z_rel(vxs, vys)
+            for (wx, wy, lvl_p, hw_p, t_map), zg in zip(valid_cands, zgs):
+                lift = float(_smoothstep_deck_lift([wx], [wy], lvl_p, t_map, deck_step_m=deck_step_m)[0])
+                if lift < 3.2:
+                    continue
+                if any((wx - ox) ** 2 + (wy - oy) ** 2 < (14.0 * 14.0) for ox, oy in kept_piers):
+                    continue
+                kept_piers.append((wx, wy))
+                bridge_piers_out.append([
+                    round(wx - cx, 3),
+                    round(wy - cy, 3),
+                    round(float(zg), 3),
+                    round(float(zg) + lift, 3),
+                    round(min(5.0, hw_p), 2),
+                ])
 
     # 4b. Surface parking lot pads & vectorized parked cars (capped at <= max_parked_cars)
     rng = np.random.default_rng(42)
@@ -1076,8 +1445,8 @@ def export_scene(
 
     parking_lots_tris: list[list[list[float]]] = []
     parked_cars_out: list[list] = []
-    if len(roads_parking_aisles) > 0:
-        aisle_lw = _collect_line_widths(roads_parking_aisles, {}, 6.8)
+    if surface_parking_aisle_lines:
+        aisle_lw = [(ln, 6.8) for ln in surface_parking_aisle_lines]
         lots_poly = _union_lines_geom(aisle_lw)
         if lots_poly is not None:
             for blocker in (bldg_union_tight, park_union, plaza_union, water_union):
@@ -1096,13 +1465,8 @@ def export_scene(
                 raw_py_list: list[float] = []
                 raw_ang_list: list[float] = []
 
-                for _, row in roads_parking_aisles.iterrows():
-                    geom = row.geometry
-                    lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
-                    for ln in lines:
-                        if not isinstance(ln, LineString) or ln.length < 9.0:
-                            continue
-                        for dist in np.arange(4.0, ln.length - 3.5, 4.4):
+                for ln in surface_parking_aisle_lines:
+                    for dist in np.arange(4.0, ln.length - 3.5, 4.4):
                             p0 = ln.interpolate(dist)
                             p1 = ln.interpolate(min(ln.length, dist + 0.8))
                             dx, dy = p1.x - p0.x, p1.y - p0.y
@@ -1241,39 +1605,34 @@ def export_scene(
             if pl_def.get("type") == "ring_fountain":
                 ring_fountain_world_pts.append((float(px_l), float(py_l)))
 
-    # Overhead highway signage gantries along main motorway spines
-    if len(roads_gdf) > 0 and "class" in roads_gdf.columns:
-        mway_mask = roads_gdf["class"].astype(str).str.lower() == "motorway"
-        if "subclass" in roads_gdf.columns:
-            mway_mask = mway_mask & (roads_gdf["subclass"].astype(str).str.lower() != "link")
+    # Overhead highway signage gantries along main non-tunnel motorway spines
+    if visible_motorway_spines:
         gantry_pts: list[tuple[float, float]] = []
-        for _, mrow in roads_gdf[mway_mask].iterrows():
-            geom = mrow.geometry
-            for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
-                if not isinstance(ln, LineString) or ln.length < 45.0:
+        for ln, lvl_m in visible_motorway_spines:
+            d_start = min(55.0, ln.length * 0.5)
+            for dist in np.arange(d_start, ln.length - 15.0, 180.0):
+                gp0 = ln.interpolate(dist)
+                gp1 = ln.interpolate(min(ln.length, dist + 1.0))
+                gx, gy = float(gp0.x), float(gp0.y)
+                if not active_poly.contains(Point(gx, gy)):
                     continue
-                d_start = min(55.0, ln.length * 0.5)
-                for dist in np.arange(d_start, ln.length - 15.0, 180.0):
-                    gp0 = ln.interpolate(dist)
-                    gp1 = ln.interpolate(min(ln.length, dist + 1.0))
-                    gx, gy = float(gp0.x), float(gp0.y)
-                    if not active_poly.contains(Point(gx, gy)):
-                        continue
-                    if any((gx - ox) ** 2 + (gy - oy) ** 2 < (110.0 * 110.0) for ox, oy in gantry_pts):
-                        continue
-                    gantry_pts.append((gx, gy))
-                    g_ang = float(np.arctan2(gp1.y - gp0.y, gp1.x - gp0.x))
-                    gz_gantry = float(sample_z_rel([gx], [gy])[0])
-                    special_landmarks.append(
-                        {
-                            "type": "highway_gantry",
-                            "x": round(gx - cx, 3),
-                            "y": round(gy - cy, 3),
-                            "z_base": round(gz_gantry, 3),
-                            "angle_rad": round(g_ang, 4),
-                            "width_m": 15.0,
-                        }
-                    )
+                if any((gx - ox) ** 2 + (gy - oy) ** 2 < (110.0 * 110.0) for ox, oy in gantry_pts):
+                    continue
+                gantry_pts.append((gx, gy))
+                g_ang = float(np.arctan2(gp1.y - gp0.y, gp1.x - gp0.x))
+                gz_gantry = float(sample_z_rel([gx], [gy])[0])
+                if lvl_m > 0:
+                    gz_gantry += float(_smoothstep_deck_lift([gx], [gy], lvl_m, trans_xy_by_lvl, deck_step_m=deck_step_m)[0])
+                special_landmarks.append(
+                    {
+                        "type": "highway_gantry",
+                        "x": round(gx - cx, 3),
+                        "y": round(gy - cy, 3),
+                        "z_base": round(gz_gantry, 3),
+                        "angle_rad": round(g_ang, 4),
+                        "width_m": 15.0,
+                    }
+                )
 
     # Decorative park water fountains in larger parks away from any ring fountain
     park_fountain_pts: list[tuple[float, float]] = list(ring_fountain_world_pts)
@@ -1468,8 +1827,11 @@ def export_scene(
         "tram_lines": tram_lines_out,
         "roads_tris": roads_tris,
         "roads_major_tris": roads_major_tris,
+        "elevated_roads_by_level": elevated_roads_by_level,
         "sidewalks_tris": sidewalks_tris,
         "rail_tris": rail_tris,
+        "elevated_rail_tris": elevated_rail_tris,
+        "bridge_piers": bridge_piers_out,
         "parks": parks_out,
         "plazas": plazas_out,
         "plaza_props": plaza_props_out,
@@ -1499,6 +1861,12 @@ def export_scene(
     print(
         f"Hero & micro-district metrics -> hero_tags={hero_tag_counts}, "
         f"special_landmarks={len(special_landmarks)}, tram_lines={len(tram_lines_out)}"
+    )
+    elev_tri_counts = {k: len(v) for k, v in elevated_roads_by_level.items()}
+    print(
+        f"Multi-level & tunnels -> tunnels_skipped={tunnels_skipped}, "
+        f"elevated_road_tris={elev_tri_counts}, elevated_rail_tris={len(elevated_rail_tris)}, "
+        f"bridge_piers={len(bridge_piers_out)}"
     )
     return out_path
 

@@ -36,7 +36,7 @@ FACADE_HEXES = [
     "#D9BC98",  # 4: Warm sandstone putty (horizontal ribbon)
     "#E6925A",  # 5: Sunset apricot sandstone (punched masonry)
     "#B87A56",  # 6: Roasted caramel masonry (punched masonry)
-    "#7BB289",  # 7: Historic mint sage (horizontal ribbon)
+    "#B8AFA2",  # 7: Weathered limestone gray (horizontal ribbon)
     "#D0AF6C",  # 8: Warm golden biscuit (punched masonry)
     "#7393BA",  # 9: Slate coastal blue (horizontal ribbon)
 ]
@@ -46,7 +46,7 @@ GLASS_HEXES = [
     "#BA8C59",  # Champagne-bronze glass
     "#C97157",  # Terracotta/brick high-rise
     "#5E6C84",  # Deep charcoal-slate steel
-    "#609C94",  # Deep sage-glass
+    "#6C849A",  # Cool silver-slate glass
     "#4B8FC4",  # Deep sky-blue glass accent
 ]
 

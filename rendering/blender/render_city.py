@@ -236,10 +236,69 @@ def _build_tris_mesh(
     bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, mesh))
 
 
-def _build_networks(scene_data: dict, mats: dict) -> None:
-    """Build seamless unioned sidewalks, roads, dashed centerlines, and rail meshes."""
+def _build_bridge_deck_mesh(
+    name: str,
+    tris_3d: list[list[list[float]]],
+    z_offset: float,
+    top_mat: bpy.types.Material,
+    side_mat: bpy.types.Material,
+    thickness: float = 0.90,
+    ink_collection: bpy.types.Collection | None = None,
+) -> None:
+    """Build a solid 3D elevated bridge/viaduct deck with underside & concrete rim thickness."""
+    if not tris_3d:
+        return
+    bm = bmesh.new()
+    for tri in tris_3d:
+        vs = [bm.verts.new((float(x), float(y), float(z) + z_offset)) for x, y, z in tri]
+        try:
+            bm.faces.new(vs)
+        except ValueError:
+            pass
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.05)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        if f.normal.z < 0.0:
+            f.normal_flip()
+    mesh = bpy.data.meshes.new(f"{name}_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(top_mat)
+    mesh.materials.append(side_mat)
+    obj = bpy.data.objects.new(name, mesh)
+    sol = obj.modifiers.new(name="DeckSolidify", type="SOLIDIFY")
+    sol.thickness = float(thickness)
+    sol.offset = -1.0
+    sol.use_rim = True
+    sol.material_offset = 1
+    sol.material_offset_rim = 1
+    target_coll = ink_collection if ink_collection is not None else bpy.context.scene.collection
+    target_coll.objects.link(obj)
+
+
+def _build_networks(
+    scene_data: dict,
+    mats: dict,
+    ink_collection: bpy.types.Collection | None = None,
+) -> None:
+    """Build seamless unioned sidewalks, roads, dashed centerlines, rail, elevated decks, and bridge piers."""
     _build_tris_mesh("Sidewalks", scene_data.get("sidewalks_tris", []), 0.55, mats["sidewalk"])
     _build_tris_mesh("Roads", scene_data.get("roads_tris", []), 0.80, mats["road_major"])
+
+    concrete_mat = mats.get("hvac", mats["parapet"])
+    for lvl_s, etris in sorted(
+        (scene_data.get("elevated_roads_by_level") or {}).items(),
+        key=lambda kv: int(kv[0]),
+    ):
+        _build_bridge_deck_mesh(
+            f"Elevated_Roads_L{lvl_s}",
+            etris,
+            0.80,
+            mats["road_major"],
+            concrete_mat,
+            thickness=0.90,
+            ink_collection=ink_collection,
+        )
 
     bm_dash = bmesh.new()
     for r in scene_data.get("roads", []):
@@ -254,6 +313,40 @@ def _build_networks(scene_data: dict, mats: dict) -> None:
     bm_dash.free()
 
     _build_tris_mesh("Rail", scene_data.get("rail_tris", []), 0.96, mats["rail"])
+    rail_elev = scene_data.get("elevated_rail_tris") or []
+    if rail_elev:
+        _build_bridge_deck_mesh(
+            "Elevated_Rail",
+            rail_elev,
+            0.96,
+            mats["rail"],
+            concrete_mat,
+            thickness=0.95,
+            ink_collection=ink_collection,
+        )
+
+    piers = scene_data.get("bridge_piers") or []
+    if piers:
+        bm_p = bmesh.new()
+        col_v, col_f, _ = _box_part(0.0, 0.0, 0.0, 1.5, 1.5, 1.0, 0)
+        cap_v, cap_f, _ = _box_part(0.0, 0.0, 0.0, 1.0, 1.4, 0.70, 0)
+        for px_p, py_p, zg_p, zd_p, hw_p in piers:
+            z_bot = float(zg_p) - 1.5
+            z_cap_bot = (float(zd_p) + 0.80) - 0.90 - 0.70
+            h_col = z_cap_bot - z_bot
+            if h_col <= 1.2:
+                continue
+            _stamp_proto_parts(bm_p, [(col_v, col_f, 0)], px_p, py_p, z_bot, sx=1.0, sy=1.0, sz=h_col)
+            cap_w = max(2.2, min(5.4, float(hw_p) * 1.35))
+            _stamp_proto_parts(bm_p, [(cap_v, cap_f, 0)], px_p, py_p, z_cap_bot, sx=cap_w, sy=1.0, sz=1.0)
+        if len(bm_p.faces) > 0:
+            bmesh.ops.recalc_face_normals(bm_p, faces=bm_p.faces)
+            mp = bpy.data.meshes.new("Bridge_Piers_Mesh")
+            bm_p.to_mesh(mp)
+            mp.materials.append(concrete_mat)
+            target_coll = ink_collection if ink_collection is not None else bpy.context.scene.collection
+            target_coll.objects.link(bpy.data.objects.new("Bridge_Piers", mp))
+        bm_p.free()
 
 
 def _extrude_ring_into_bm(
@@ -2235,7 +2328,7 @@ def build_full_scene(scene_data: dict, style_mod, scene: bpy.types.Scene) -> dic
     _build_batched_polys("Plazas", scene_data.get("plazas", []), scene_data["terrain_grid"], 0.40, mats.get("plaza", mats["sidewalk"]))
     _build_batched_polys("Water", scene_data.get("water", []), scene_data["terrain_grid"], 0.45, mats["water"])
     _build_tris_mesh("Parking_Lots", scene_data.get("parking_lots_tris", []), 0.50, mats.get("parking_lot", mats["road_local"]))
-    _build_networks(scene_data, mats)
+    _build_networks(scene_data, mats, ink_collection=ink_coll)
     b_cnt, bp_cnt = _build_buildings(
         scene_data,
         mats,

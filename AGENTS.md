@@ -49,3 +49,11 @@ Always read these before designing or editing code in `Tiny World`:
    1. Read `docs/STATUS.md` and run `git status` + `git log -n 5 --oneline`.
    2. If `git status` shows uncommitted changes from a prior crash, run `git diff` (and a quick syntax/build check) to verify whether partial edits are safe to keep or need rollback.
    3. Output a concise 3-part brief: **Safe on Disk / Git**, **Where We Stopped**, and **Exact Next Step**, then wait for confirmation or proceed with the single next sub-item.
+
+## 6. Blender 5.3.1 Quirks & API Notes
+1. **Windows launch:** Invoke Microsoft Store Blender via `blender-launcher.exe --background --python ...` and poll an atomic JSON `--log-file` (the launcher returns before Blender finishes).
+2. **Render engine & VRAM:** Use `BLENDER_EEVEE` (not legacy `BLENDER_EEVEE_NEXT`) and cap parallel chunk workers at `--workers 2` to stay under the RTX 4060's 6 GB VRAM budget.
+3. **Compositor (5.x):** Use `scene.compositing_node_group` with `bpy.data.node_groups.new(..., "CompositorNodeTree")` and `ng.interface.new_socket(...)` (not legacy `scene.node_tree`).
+4. **Linear/raw data passes (5.x):** `display_device = "None"` was removed in 5.3.1; keep `display_device = "sRGB"` and use linear/raw view-transform settings (`view_transform = "Raw"`, `look = "None"`) for depth maps.
+5. **Procedural shaders:** Use `FRACT` instead of `MODULO` for repeating facade grids so negative world coordinates don't artifact.
+6. **Probe new APIs first:** Before wiring any unfamiliar `bpy` property or enum into a long render script, run a 2-second headless `--python-expr` sanity check first.

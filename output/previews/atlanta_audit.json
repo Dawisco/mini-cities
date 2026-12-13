@@ -1,0 +1,268 @@
+{
+  "project_id": "atlanta_downtown",
+  "landmarks": [
+    {
+      "name": "Centennial Olympic Park",
+      "radius_m": 180,
+      "buildings": 18,
+      "source_height_count": 18,
+      "source_height_pct": 100.0,
+      "building_parts": 4,
+      "road_segments": 30,
+      "pedestrian_segments": 141,
+      "rail_segments": 1,
+      "places": 37,
+      "sample_buildings": [
+        "Garden Pavilion #2",
+        "Garden Pavilion #1",
+        "American Cancer Society Center",
+        "Embassy Suites"
+      ]
+    },
+    {
+      "name": "Mercedes-Benz Stadium",
+      "radius_m": 180,
+      "buildings": 6,
+      "source_height_count": 4,
+      "source_height_pct": 66.7,
+      "building_parts": 0,
+      "road_segments": 13,
+      "pedestrian_segments": 54,
+      "rail_segments": 4,
+      "places": 23,
+      "sample_buildings": [
+        "Silver Deck",
+        "Mercedes-Benz Stadium"
+      ]
+    },
+    {
+      "name": "State Farm Arena",
+      "radius_m": 180,
+      "buildings": 11,
+      "source_height_count": 6,
+      "source_height_pct": 54.5,
+      "building_parts": 1,
+      "road_segments": 25,
+      "pedestrian_segments": 60,
+      "rail_segments": 11,
+      "places": 70,
+      "sample_buildings": [
+        "State Farm Arena",
+        "Georgia World Congress Center",
+        "The CTR"
+      ]
+    },
+    {
+      "name": "Georgia State University",
+      "radius_m": 180,
+      "buildings": 34,
+      "source_height_count": 21,
+      "source_height_pct": 61.8,
+      "building_parts": 0,
+      "road_segments": 28,
+      "pedestrian_segments": 109,
+      "rail_segments": 0,
+      "places": 166,
+      "sample_buildings": [
+        "90 Central Ave SW Garage",
+        "Courtland Building",
+        "G Deck",
+        "Library South"
+      ]
+    },
+    {
+      "name": "Peachtree Street Corridor",
+      "radius_m": 180,
+      "buildings": 43,
+      "source_height_count": 36,
+      "source_height_pct": 83.7,
+      "building_parts": 9,
+      "road_segments": 43,
+      "pedestrian_segments": 100,
+      "rail_segments": 3,
+      "places": 1020,
+      "sample_buildings": [
+        "Truist",
+        "AmericasMart Building 1",
+        "230 Peachtree Building",
+        "Peachtree Center North Tower"
+      ]
+    },
+    {
+      "name": "Five Points",
+      "radius_m": 180,
+      "buildings": 47,
+      "source_height_count": 42,
+      "source_height_pct": 89.4,
+      "building_parts": 4,
+      "road_segments": 45,
+      "pedestrian_segments": 159,
+      "rail_segments": 8,
+      "places": 386,
+      "sample_buildings": [
+        "Natural Science Center",
+        "College of Education",
+        "Subway",
+        "State of Georgia Building"
+      ]
+    },
+    {
+      "name": "Atlanta City Hall",
+      "radius_m": 180,
+      "buildings": 25,
+      "source_height_count": 25,
+      "source_height_pct": 100.0,
+      "building_parts": 5,
+      "road_segments": 29,
+      "pedestrian_segments": 83,
+      "rail_segments": 0,
+      "places": 238,
+      "sample_buildings": [
+        "Atlanta Public Schools - Headquarters",
+        "Former Atlanta Public Schools Administrative Building",
+        "Government Center Parking Deck",
+        "Hope House"
+      ]
+    }
+  ],
+  "height_gaps": {
+    "total_buildings": 1357,
+    "height_source_breakdown": {
+      "source_height": 1087,
+      "derived_from_floors": 149,
+      "estimated_default": 121
+    },
+    "top_estimated_default_footprints": [
+      {
+        "id": "e308f299-16e4-46ce-b9e3-a8902eaaf8f1",
+        "primary_name": "Nest on Four",
+        "class": null,
+        "area_m2": 6628.1,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "f816d78a-b466-4793-a9db-0fb468a37e6f",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 5842.6,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "3ade67a5-545f-4eaf-a0a4-e2b7119af585",
+        "primary_name": "Student Recreation Center",
+        "class": "university",
+        "area_m2": 5745.0,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "52a9539c-5fd1-4000-9f77-c0f799831867",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 4891.7,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "07a88774-f018-4c3a-aece-fe897a250f92",
+        "primary_name": "Student Center East",
+        "class": "university",
+        "area_m2": 4739.5,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "3dc5245a-f97e-45a3-b66d-cc46e2046646",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 4523.7,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "32967dad-20bf-42fe-b3ad-16a8b0379c5d",
+        "primary_name": "Sports Arena",
+        "class": "university",
+        "area_m2": 4007.7,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "4fd627c6-f43a-471a-9b0b-33076dfc345a",
+        "primary_name": "Natural Science Center",
+        "class": "university",
+        "area_m2": 3501.6,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "4c666302-26fb-49b5-b945-4158b9950a9e",
+        "primary_name": "Student Center West",
+        "class": "university",
+        "area_m2": 2699.2,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "1ad43d3d-6bcd-4e99-b7df-df9d9a46bc34",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 2646.3,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "261d0c02-8c54-4bb4-8094-91f866044f2d",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 2542.0,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "d989ba8d-5e51-4574-aa80-ec38a9945498",
+        "primary_name": null,
+        "class": null,
+        "area_m2": 2515.1,
+        "estimated_height_m": 7.0
+      },
+      {
+        "id": "e1dc7774-57ed-4df7-802f-b7827864037a",
+        "primary_name": "Arts & Humanities",
+        "class": "university",
+        "area_m2": 2467.6,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "41a107ed-1614-475b-8513-465617cbe657",
+        "primary_name": "58 Edgewood",
+        "class": "university",
+        "area_m2": 2408.4,
+        "estimated_height_m": 8.0
+      },
+      {
+        "id": "886ae976-02cd-4498-9096-28f5684049b0",
+        "primary_name": "Spa Signia Atlanta",
+        "class": null,
+        "area_m2": 1991.8,
+        "estimated_height_m": 7.0
+      }
+    ]
+  },
+  "municipal_portals": [
+    {
+      "portal_name": "City of Atlanta Department of City Planning GIS",
+      "base_web": "https://gis.atlantaga.gov/",
+      "status": "unreachable_or_changed",
+      "datasets": [],
+      "errors": [
+        "building: 404 Client Error: Not Found for url: https://gis.atlantaga.gov/api/search/v1/collections/dataset/items?q=building&limit=5",
+        "sidewalk: 404 Client Error: Not Found for url: https://gis.atlantaga.gov/api/search/v1/collections/dataset/items?q=sidewalk&limit=5",
+        "trail: 404 Client Error: Not Found for url: https://gis.atlantaga.gov/api/search/v1/collections/dataset/items?q=trail&limit=5"
+      ]
+    },
+    {
+      "portal_name": "Atlanta Regional Commission (ARC) Open Data Hub",
+      "base_web": "https://opendata.atlantaregional.com/",
+      "status": "unreachable_or_changed",
+      "datasets": [],
+      "errors": [
+        "building: 400 Client Error: Bad Request for url: https://opendata.atlantaregional.com/api/search/v1/collections/dataset/items?q=building&limit=5",
+        "sidewalk: 400 Client Error: Bad Request for url: https://opendata.atlantaregional.com/api/search/v1/collections/dataset/items?q=sidewalk&limit=5",
+        "trail: 400 Client Error: Bad Request for url: https://opendata.atlantaregional.com/api/search/v1/collections/dataset/items?q=trail&limit=5"
+      ]
+    }
+  ],
+  "scaling_verdict": "SINGLE_GPKG_OPTIMAL \u2014 21.141 MB GeoPackage and 2.39s build fit effortlessly inside Ether's 64 GB RAM and 100\u2013150 GB project storage budget. No PostGIS or spatial chunking needed."
+}

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/original/
+data/processed/*.gpkg
+data/processed/*.tif
+output/tiles/
+output/previews/*.png
+output/previews/*.html
+rendering/geometry/
+*.blend1
+docs/import/style_refs/
+.DS_Store
+Thumbs.db

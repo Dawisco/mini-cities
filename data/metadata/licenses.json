@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "licenses": {
+    "ODbL-1.0": {
+      "name": "Open Database License v1.0",
+      "url": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "attribution_required": true,
+      "share_alike_on_derivative_db": true,
+      "notes": "Applies to OpenStreetMap and Overture Maps Buildings, Transportation, and Base themes. Safe for rendered Produced Works (map tiles) with attribution."
+    },
+    "CDLA-Permissive-2.0": {
+      "name": "Community Data License Agreement – Permissive v2.0",
+      "url": "https://cdla.dev/permissive-2-0/",
+      "attribution_required": false,
+      "share_alike_on_derivative_db": false,
+      "notes": "Applies to Overture Maps Places theme and GERS IDs."
+    },
+    "US-Public-Domain-USGS": {
+      "name": "USGS Public Domain",
+      "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+      "attribution_required": false,
+      "credit_recommended": "U.S. Geological Survey (USGS 3DEP)",
+      "share_alike_on_derivative_db": false,
+      "notes": "Public domain federal elevation data; no use restrictions."
+    }
+  }
+}

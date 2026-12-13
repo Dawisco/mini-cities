@@ -1,0 +1,67 @@
+project_id: atlanta_downtown
+city: Downtown Atlanta
+description: "Full Downtown Atlanta 7-landmark study area"
+
+bbox:
+  west: -84.4045
+  south: 33.7465
+  east: -84.3815
+  north: 33.7665
+  buffer_deg: 0.0015
+
+crs_storage: "EPSG:4326"
+crs_metric: "EPSG:32616"
+
+overture:
+  release: null
+  types:
+    - building
+    - building_part
+    - segment
+    - land_use
+    - land_cover
+    - water
+    - place
+
+elevation:
+  source: usgs_3dep
+  pixel_resolution_m: 3.0
+
+outputs:
+  gpkg: "data/processed/atlanta.gpkg"
+  dem: "data/processed/atlanta_dem.tif"
+  inspector_html: "output/previews/atlanta_inspector.html"
+  preview_png: "output/previews/atlanta_overview.png"
+  report_json: "output/previews/atlanta_benchmark.json"
+  audit_json: "output/previews/atlanta_audit.json"
+  audit_md: "docs/ATLANTA_DATA_AUDIT.md"
+
+landmarks:
+  - name: Centennial Olympic Park
+    lon: -84.3932
+    lat: 33.7600
+    radius_m: 180
+  - name: Mercedes-Benz Stadium
+    lon: -84.4000
+    lat: 33.7555
+    radius_m: 180
+  - name: State Farm Arena
+    lon: -84.3964
+    lat: 33.7572
+    radius_m: 180
+  - name: Georgia State University
+    lon: -84.3863
+    lat: 33.7528
+    radius_m: 180
+  - name: Peachtree Street Corridor
+    lon: -84.3878
+    lat: 33.7594
+    radius_m: 180
+  - name: Five Points
+    lon: -84.3897
+    lat: 33.7545
+    radius_m: 180
+  - name: Atlanta City Hall
+    lon: -84.3903
+    lat: 33.7489
+    radius_m: 180

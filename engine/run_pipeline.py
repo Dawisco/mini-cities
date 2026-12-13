@@ -1,0 +1,72 @@
+"""End-to-end Stage A pilot runner: acquisition -> GeoPackage -> HTML & PNG inspector."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from engine import load_config
+from engine.acquisition.fetch_pilot import run_acquisition
+from engine.export.build_inspector import run_export
+from engine.processing.build_gpkg import run_processing
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Tiny World Stage A GIS pipeline")
+    parser.add_argument(
+        "--config",
+        default="projects/downtown_atlanta/pilot.yaml",
+        help="Path to city/pilot YAML config",
+    )
+    parser.add_argument(
+        "--force-download",
+        action="store_true",
+        help="Re-download raw datasets even if already cached in data/original/",
+    )
+    args = parser.parse_args()
+
+    t_start = time.perf_counter()
+    cfg = load_config(args.config)
+
+    t0 = time.perf_counter()
+    run_acquisition(cfg, force_download=args.force_download)
+    t_acq = time.perf_counter() - t0
+
+    t1 = time.perf_counter()
+    benchmark = run_processing(cfg)
+    t_proc = time.perf_counter() - t1
+
+    t2 = time.perf_counter()
+    out_html, out_png = run_export(cfg, benchmark=benchmark)
+    t_exp = time.perf_counter() - t2
+
+    total_s = time.perf_counter() - t_start
+    bc = benchmark["buildings_coverage"]
+    dem = benchmark["dem"]
+    sizes = benchmark["disk_sizes_mb"]
+
+    print("\n=== Tiny World Pilot Summary ===")
+    print(f"Project:       {benchmark['project_id']} ({benchmark['city']})")
+    print(f"Buildings:     {bc['total']} ({bc['with_height_pct']}% w/ height, {bc['with_num_floors_pct']}% w/ floors, max {bc['max_height_m']} m)")
+    print(f"3D Parts:      {benchmark['layers'].get('building_parts', 0)}")
+    print(f"Roads:         {benchmark['layers'].get('roads', 0)} segments")
+    print(f"Walkways:      {benchmark['layers'].get('pedestrian', 0)} segments")
+    print(f"Rail:          {benchmark['layers'].get('rail', 0)} segments")
+    print(f"Parks/Land:    {benchmark['layers'].get('parks_land', 0)} polygons")
+    print(f"Places (POIs): {benchmark['layers'].get('places', 0)} points")
+    print(f"Elevation DEM: {dem['min_m']}–{dem['max_m']} m ({dem['min_ft']}–{dem['max_ft']} ft), {dem['width_px']}x{dem['height_px']} px")
+    print(f"Disk sizes:    raw={sizes['original_downloads_mb']} MB, gpkg={sizes['gpkg_mb']} MB, dem={sizes['dem_mb']} MB")
+    print(f"Peak RAM:      {benchmark['peak_rss_mb']} MB")
+    print(f"Timings:       acq={t_acq:.1f}s | proc={t_proc:.1f}s | exp={t_exp:.1f}s | total={total_s:.1f}s")
+    print(f"Inspector:     {out_html}")
+    print(f"PNG preview:   {out_png}")
+
+
+if __name__ == "__main__":
+    main()

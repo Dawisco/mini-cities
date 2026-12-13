@@ -1,0 +1,35 @@
+project_id: atlanta_pilot
+city: Downtown Atlanta
+description: "4-8 block pilot centered on Centennial Olympic Park"
+
+bbox:
+  west: -84.3975
+  south: 33.7565
+  east: -84.3875
+  north: 33.7635
+  buffer_deg: 0.0012
+
+crs_storage: "EPSG:4326"
+crs_metric: "EPSG:32616"
+
+overture:
+  release: null
+  types:
+    - building
+    - building_part
+    - segment
+    - land_use
+    - land_cover
+    - water
+    - place
+
+elevation:
+  source: usgs_3dep
+  pixel_resolution_m: 3.0
+
+outputs:
+  gpkg: "data/processed/atlanta_pilot.gpkg"
+  dem: "data/processed/atlanta_pilot_dem.tif"
+  inspector_html: "output/previews/pilot_inspector.html"
+  preview_png: "output/previews/pilot_overview.png"
+  report_json: "output/previews/pilot_benchmark.json"

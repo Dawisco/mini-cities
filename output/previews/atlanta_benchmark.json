@@ -1,0 +1,67 @@
+{
+  "project_id": "atlanta_downtown",
+  "city": "Downtown Atlanta",
+  "core_bbox": [
+    -84.4045,
+    33.7465,
+    -84.3815,
+    33.7665
+  ],
+  "buffered_bbox": [
+    -84.40599999999999,
+    33.745,
+    -84.38000000000001,
+    33.768
+  ],
+  "layers": {
+    "buildings": 1357,
+    "building_parts": 409,
+    "roads": 2355,
+    "pedestrian": 3016,
+    "rail": 58,
+    "parks_land": 314,
+    "water": 42,
+    "places": 6386,
+    "pilot_boundary": 2
+  },
+  "buildings_coverage": {
+    "total": 1357,
+    "with_height": 1087,
+    "with_height_pct": 80.1,
+    "with_num_floors": 538,
+    "with_num_floors_pct": 39.6,
+    "max_height_m": 265.0,
+    "height_source_breakdown": {
+      "source_height": 1087,
+      "derived_from_floors": 149,
+      "estimated_default": 121
+    }
+  },
+  "network_group_counts": {
+    "pedestrian": 2829,
+    "access": 1351,
+    "road_local": 613,
+    "road_major": 391,
+    "pedestrian_vertical": 156,
+    "rail": 58,
+    "recreational": 31
+  },
+  "dem": {
+    "width_px": 781,
+    "height_px": 871,
+    "crs": "EPSG:4326",
+    "valid_pixel_ratio": 1.0,
+    "min_m": 282.53,
+    "max_m": 331.1,
+    "mean_m": 306.92,
+    "min_ft": 927.0,
+    "max_ft": 1086.3
+  },
+  "disk_sizes_mb": {
+    "original_downloads_mb": 8.035,
+    "gpkg_mb": 21.141,
+    "dem_mb": 3.064
+  },
+  "processing_seconds": 2.39,
+  "peak_rss_mb": 459.0
+}

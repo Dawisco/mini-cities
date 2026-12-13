@@ -1,0 +1,309 @@
+{
+  "schema_version": "1.0",
+  "datasets": [
+    {
+      "dataset_id": "atlanta_downtown_overture_building",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "building",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:20:59+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_building.parquet",
+      "size_bytes": 357886,
+      "feature_count": 1357
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_building_part",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "building_part",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:00+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_building_part.parquet",
+      "size_bytes": 100835,
+      "feature_count": 409
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_land_cover",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "land_cover",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:09+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_land_cover.parquet",
+      "size_bytes": 1488574,
+      "feature_count": 4
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_land_use",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "land_use",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:06+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_land_use.parquet",
+      "size_bytes": 656134,
+      "feature_count": 415
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_place",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "place",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "CDLA-Permissive-2.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:14+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_place.parquet",
+      "size_bytes": 1223629,
+      "feature_count": 6386
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_segment",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "segment",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:03+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_segment.parquet",
+      "size_bytes": 1353399,
+      "feature_count": 5429
+    },
+    {
+      "dataset_id": "atlanta_downtown_overture_water",
+      "project_id": "atlanta_downtown",
+      "source": "Overture Maps Foundation",
+      "overture_type": "water",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:12+00:00",
+      "local_path": "data/original/overture/atlanta_downtown_water.parquet",
+      "size_bytes": 32075,
+      "feature_count": 42
+    },
+    {
+      "dataset_id": "atlanta_downtown_usgs_3dep",
+      "project_id": "atlanta_downtown",
+      "source": "USGS 3D Elevation Program (3DEP)",
+      "overture_type": null,
+      "release": "dynamic",
+      "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage",
+      "license_id": "US-Public-Domain-USGS",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T01:21:16+00:00",
+      "local_path": "data/original/elevation/atlanta_downtown_usgs_3dep.tif",
+      "size_bytes": 3212462,
+      "dimensions_px": "781x871"
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_building",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "building",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_building.parquet",
+      "size_bytes": 93355,
+      "feature_count": 250
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_building_part",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "building_part",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_building_part.parquet",
+      "size_bytes": 56808,
+      "feature_count": 197
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_land_cover",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "land_cover",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_land_cover.parquet",
+      "size_bytes": 1493732,
+      "feature_count": 3
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_land_use",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "land_use",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_land_use.parquet",
+      "size_bytes": 562746,
+      "feature_count": 122
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_place",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "place",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "CDLA-Permissive-2.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_place.parquet",
+      "size_bytes": 580624,
+      "feature_count": 3052
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_segment",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "segment",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_segment.parquet",
+      "size_bytes": 415569,
+      "feature_count": 1427
+    },
+    {
+      "dataset_id": "atlanta_pilot_overture_water",
+      "project_id": "atlanta_pilot",
+      "source": "Overture Maps Foundation",
+      "overture_type": "water",
+      "release": "2026-11-18.0",
+      "url": "https://overturemaps.org/ (release 2026-11-18.0)",
+      "license_id": "ODbL-1.0",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/overture/atlanta_pilot_water.parquet",
+      "size_bytes": 25975,
+      "feature_count": 20
+    },
+    {
+      "dataset_id": "atlanta_pilot_usgs_3dep",
+      "project_id": "atlanta_pilot",
+      "source": "USGS 3D Elevation Program (3DEP)",
+      "overture_type": null,
+      "release": "dynamic",
+      "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage",
+      "license_id": "US-Public-Domain-USGS",
+      "bbox_buffered": [
+        -84.39869999999999,
+        33.755300000000005,
+        -84.3863,
+        33.7647
+      ],
+      "retrieved_at_utc": "2026-12-13T01:16:18+00:00",
+      "local_path": "data/original/elevation/atlanta_pilot_usgs_3dep.tif",
+      "size_bytes": 590702,
+      "dimensions_px": "374x357"
+    }
+  ]
+}

@@ -1,0 +1,208 @@
+"""Download immutable Overture Maps & USGS 3DEP bounding-box extracts."""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import geopandas as gpd
+from overturemaps import core as overture_core
+from pyproj import Transformer
+import rasterio
+import requests
+
+from engine import compute_bboxes, load_config, resolve_path
+
+USGS_3DEP_EXPORT_URL = (
+    "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+)
+
+
+def _upsert_sources_metadata(records: list[dict]) -> None:
+    """Insert or update dataset provenance records in data/metadata/sources.json."""
+    meta_path = resolve_path("data/metadata/sources.json")
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    if meta_path.exists():
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    else:
+        data = {"schema_version": "1.0", "datasets": []}
+
+    existing = {d["dataset_id"]: d for d in data.get("datasets", []) if "dataset_id" in d}
+    for rec in records:
+        existing[rec["dataset_id"]] = rec
+    data["datasets"] = sorted(existing.values(), key=lambda r: r["dataset_id"])
+    meta_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _license_for_overture(overture_type: str) -> str:
+    return "CDLA-Permissive-2.0" if overture_type == "place" else "ODbL-1.0"
+
+
+def fetch_overture_type(
+    project_id: str,
+    overture_type: str,
+    buffered_bbox: tuple[float, float, float, float],
+    release: str,
+    force_download: bool = False,
+) -> dict:
+    """Download one Overture type into data/original/overture/ unless already cached."""
+    out_dir = resolve_path("data/original/overture")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{project_id}_{overture_type}.parquet"
+    dataset_id = f"{project_id}_overture_{overture_type}"
+
+    if out_path.exists() and not force_download:
+        gdf = gpd.read_parquet(out_path)
+        count = len(gdf)
+        print(f"  [cached] Overture {overture_type}: {count} features -> {out_path.name}")
+    else:
+        t0 = time.perf_counter()
+        gdf = overture_core.geodataframe(
+            overture_type,
+            bbox=buffered_bbox,
+            release=release,
+            connect_timeout=30,
+            request_timeout=120,
+        )
+        if gdf is None or len(gdf) == 0:
+            gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs="EPSG:4326")
+        elif gdf.crs is None:
+            gdf = gdf.set_crs("EPSG:4326")
+        gdf.to_parquet(out_path)
+        count = len(gdf)
+        dt = time.perf_counter() - t0
+        print(f"  [downloaded] Overture {overture_type} ({release}): {count} features in {dt:.1f}s")
+
+    return {
+        "dataset_id": dataset_id,
+        "project_id": project_id,
+        "source": "Overture Maps Foundation",
+        "overture_type": overture_type,
+        "release": release,
+        "url": f"https://overturemaps.org/ (release {release})",
+        "license_id": _license_for_overture(overture_type),
+        "bbox_buffered": list(buffered_bbox),
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "local_path": str(out_path.relative_to(resolve_path("."))).replace("\\", "/"),
+        "size_bytes": out_path.stat().st_size,
+        "feature_count": count,
+    }
+
+
+def fetch_usgs_dem(
+    project_id: str,
+    buffered_bbox: tuple[float, float, float, float],
+    crs_metric: str,
+    pixel_resolution_m: float,
+    force_download: bool = False,
+) -> dict:
+    """Download USGS 3DEP floating-point GeoTIFF DEM for the buffered bbox."""
+    out_dir = resolve_path("data/original/elevation")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{project_id}_usgs_3dep.tif"
+    dataset_id = f"{project_id}_usgs_3dep"
+
+    transformer = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+    x_min, y_min = transformer.transform(buffered_bbox[0], buffered_bbox[1])
+    x_max, y_max = transformer.transform(buffered_bbox[2], buffered_bbox[3])
+    width_px = max(128, min(2048, int(round(abs(x_max - x_min) / pixel_resolution_m))))
+    height_px = max(128, min(2048, int(round(abs(y_max - y_min) / pixel_resolution_m))))
+
+    params = {
+        "bbox": f"{buffered_bbox[0]},{buffered_bbox[1]},{buffered_bbox[2]},{buffered_bbox[3]}",
+        "bboxSR": "4326",
+        "imageSR": "4326",
+        "size": f"{width_px},{height_px}",
+        "format": "tiff",
+        "pixelType": "F32",
+        "interpolation": "RSP_BilinearInterpolation",
+        "f": "image",
+    }
+
+    if out_path.exists() and not force_download:
+        with rasterio.open(out_path) as src:
+            dims = f"{src.width}x{src.height}"
+        print(f"  [cached] USGS 3DEP DEM: {dims} px -> {out_path.name}")
+    else:
+        t0 = time.perf_counter()
+        tmp_path = out_path.with_suffix(".tif.tmp")
+        last_err: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = requests.get(USGS_3DEP_EXPORT_URL, params=params, timeout=60)
+                resp.raise_for_status()
+                ctype = resp.headers.get("Content-Type", "").lower()
+                if "json" in ctype or "html" in ctype:
+                    raise RuntimeError(f"Unexpected USGS response ({ctype}): {resp.text[:300]}")
+                tmp_path.write_bytes(resp.content)
+                with rasterio.open(tmp_path) as src:
+                    dims = f"{src.width}x{src.height}"
+                tmp_path.replace(out_path)
+                break
+            except Exception as exc:
+                last_err = exc
+                if tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+                if attempt == 0:
+                    time.sleep(2)
+        else:
+            raise RuntimeError(f"USGS 3DEP download failed after retry: {last_err}") from last_err
+
+        dt = time.perf_counter() - t0
+        print(f"  [downloaded] USGS 3DEP DEM ({dims} px) in {dt:.1f}s")
+
+    return {
+        "dataset_id": dataset_id,
+        "project_id": project_id,
+        "source": "USGS 3D Elevation Program (3DEP)",
+        "overture_type": None,
+        "release": "dynamic",
+        "url": USGS_3DEP_EXPORT_URL,
+        "license_id": "US-Public-Domain-USGS",
+        "bbox_buffered": list(buffered_bbox),
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "local_path": str(out_path.relative_to(resolve_path("."))).replace("\\", "/"),
+        "size_bytes": out_path.stat().st_size,
+        "dimensions_px": dims,
+    }
+
+
+def run_acquisition(cfg: dict, force_download: bool = False) -> list[dict]:
+    """Fetch all configured datasets for a pilot/city config."""
+    project_id = cfg["project_id"]
+    _, buffered_bbox = compute_bboxes(cfg)
+    ov_cfg = cfg["overture"]
+    release = ov_cfg.get("release") or overture_core.get_latest_release()
+    print(f"Acquiring data for '{project_id}' (Overture release {release})...")
+
+    records: list[dict] = []
+    for ov_type in ov_cfg["types"]:
+        rec = fetch_overture_type(
+            project_id=project_id,
+            overture_type=ov_type,
+            buffered_bbox=buffered_bbox,
+            release=release,
+            force_download=force_download,
+        )
+        records.append(rec)
+
+    elev_cfg = cfg.get("elevation", {})
+    if elev_cfg.get("source") == "usgs_3dep":
+        dem_rec = fetch_usgs_dem(
+            project_id=project_id,
+            buffered_bbox=buffered_bbox,
+            crs_metric=cfg["crs_metric"],
+            pixel_resolution_m=float(elev_cfg.get("pixel_resolution_m", 3.0)),
+            force_download=force_download,
+        )
+        records.append(dem_rec)
+
+    _upsert_sources_metadata(records)
+    return records
+
+
+if __name__ == "__main__":
+    cfg = load_config("projects/downtown_atlanta/pilot.yaml")
+    run_acquisition(cfg)

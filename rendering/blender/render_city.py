@@ -2276,6 +2276,10 @@ def _setup_locked_ortho_camera(scene: bpy.types.Scene, scene_data: dict) -> tupl
     return cam_obj, full_scale
 
 
+DEPTH_MIN_M = 800.0
+DEPTH_MAX_M = 5800.0
+
+
 def _render_depth_pass(
     scene: bpy.types.Scene,
     cam_obj: bpy.types.Object,
@@ -2283,28 +2287,52 @@ def _render_depth_pass(
     res_w: int,
     res_h: int,
     out_path: Path,
+    d_min: float | None = None,
+    d_max: float | None = None,
 ) -> None:
-    """Export a 16-bit normalized depth pass using Blender 5.3.1 compositing_node_group."""
+    """Export a 16-bit depth pass (normalized or fixed metric range) via Blender 5.3.1 compositor."""
     cam_obj.data.ortho_scale = full_scale
     scene.render.resolution_x = res_w
     scene.render.resolution_y = res_h
     scene.render.use_freestyle = False
-    scene.view_settings.view_transform = "Standard"
     scene.view_settings.exposure = 0.0
 
     vl = bpy.context.view_layer
     vl.use_pass_z = True
 
     scene.use_nodes = True
-    ng = bpy.data.node_groups.get("DepthComp")
-    if ng is None:
-        ng = bpy.data.node_groups.new("DepthComp", "CompositorNodeTree")
-        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-        rl = ng.nodes.new("CompositorNodeRLayers")
-        norm = ng.nodes.new("CompositorNodeNormalize")
-        out = ng.nodes.new("NodeGroupOutput")
-        ng.links.new(rl.outputs["Depth"], norm.inputs["Value"])
-        ng.links.new(norm.outputs["Value"], out.inputs["Image"])
+    if d_min is not None and d_max is not None:
+        # Keep display_device as sRGB (Blender 5.3.1 removed "None"); Raw/None writes strictly linear 16-bit depth.
+        scene.view_settings.view_transform = "Raw"
+        scene.view_settings.look = "None"
+        ng_name = f"DepthCompCal_{int(d_min)}_{int(d_max)}"
+        ng = bpy.data.node_groups.get(ng_name)
+        if ng is None:
+            ng = bpy.data.node_groups.new(ng_name, "CompositorNodeTree")
+            ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            rl = ng.nodes.new("CompositorNodeRLayers")
+            mr = ng.nodes.new("ShaderNodeMapRange")
+            mr.clamp = True
+            mr.interpolation_type = "LINEAR"
+            mr.data_type = "FLOAT"
+            mr.inputs["From Min"].default_value = float(d_min)
+            mr.inputs["From Max"].default_value = float(d_max)
+            mr.inputs["To Min"].default_value = 0.0
+            mr.inputs["To Max"].default_value = 1.0
+            out = ng.nodes.new("NodeGroupOutput")
+            ng.links.new(rl.outputs["Depth"], mr.inputs["Value"])
+            ng.links.new(mr.outputs["Result"], out.inputs["Image"])
+    else:
+        scene.view_settings.view_transform = "Standard"
+        ng = bpy.data.node_groups.get("DepthComp")
+        if ng is None:
+            ng = bpy.data.node_groups.new("DepthComp", "CompositorNodeTree")
+            ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            rl = ng.nodes.new("CompositorNodeRLayers")
+            norm = ng.nodes.new("CompositorNodeNormalize")
+            out = ng.nodes.new("NodeGroupOutput")
+            ng.links.new(rl.outputs["Depth"], norm.inputs["Value"])
+            ng.links.new(norm.outputs["Value"], out.inputs["Image"])
     scene.compositing_node_group = ng
 
     scene.render.image_settings.file_format = "PNG"
@@ -2314,7 +2342,12 @@ def _render_depth_pass(
     bpy.ops.render.render(write_still=True)
 
 
-def build_full_scene(scene_data: dict, style_mod, scene: bpy.types.Scene) -> dict:
+def build_full_scene(
+    scene_data: dict,
+    style_mod,
+    scene: bpy.types.Scene,
+    include_street_life: bool = True,
+) -> dict:
     """Populate a clean Blender scene with terrain, networks, buildings, landmarks, and trees."""
     opts = getattr(style_mod, "STYLE_OPTIONS", {})
     mats = style_mod.create_materials()
@@ -2341,7 +2374,7 @@ def build_full_scene(scene_data: dict, style_mod, scene: bpy.types.Scene) -> dic
     _build_special_landmarks(scene_data.get("special_landmarks", []), mats, ink_collection=ink_coll)
 
     prop_ink_coll = ink_coll if opts.get("ink_trees_and_props") else None
-    if opts.get("add_street_life"):
+    if include_street_life and opts.get("add_street_life"):
         _build_street_life(scene_data, mats, ink_collection=prop_ink_coll)
 
     tree_cnt = _build_trees(

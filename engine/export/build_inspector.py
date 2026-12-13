@@ -135,8 +135,9 @@ def export_png_overview(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchmar
     bc = benchmark["buildings_coverage"]
     dem = benchmark["dem"]
     subtitle = cfg.get("description") or cfg["project_id"]
+    rail_label = cfg.get("rail_label", "Rail / Transit")
     ax.set_title(
-        f"Tiny World — {cfg.get('city', 'Downtown Atlanta')} ({subtitle})\n"
+        f"Tiny World — {cfg.get('city', 'City Study Area')} ({subtitle})\n"
         f"{bc['total']} buildings ({bc['with_height_pct']}% w/ height) · "
         f"{benchmark['layers'].get('roads', 0)} road segs · "
         f"{benchmark['layers'].get('pedestrian', 0)} walkways · "
@@ -156,7 +157,7 @@ def export_png_overview(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchmar
         Line2D([0], [0], color="#5f6368", lw=2.5, label="Major roads"),
         Line2D([0], [0], color="#b8b4aa", lw=1.3, label="Local & access roads"),
         Line2D([0], [0], color="#1b9e77", lw=1.1, ls="--", label="Explicit walkways & stairs"),
-        Line2D([0], [0], color="#d95f02", lw=2.0, label="Rail / MARTA"),
+        Line2D([0], [0], color="#d95f02", lw=2.0, label=rail_label),
         Line2D([0], [0], color="#1f3a93", lw=1.6, ls="--", label="Core pilot boundary"),
     ]
     leg = ax.legend(
@@ -212,6 +213,8 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
     dem = benchmark["dem"]
     sizes = benchmark["disk_sizes_mb"]
     title = html.escape(f"Tiny World Inspector — {cfg.get('city', cfg['project_id'])}")
+    rail_label_html = html.escape(cfg.get("rail_label", "Rail / Transit"))
+    rail_label_js = json.dumps(cfg.get("rail_label", "Rail / Transit"))
 
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -268,7 +271,7 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
     <div class="legend-item"><span class="line-swatch" style="background:#2f3640;"></span> Major roads</div>
     <div class="legend-item"><span class="line-swatch" style="background:#95a5a6;"></span> Local / service streets</div>
     <div class="legend-item"><span class="line-swatch" style="background:#16a085;"></span> Explicit sidewalks, paths, stairs</div>
-    <div class="legend-item"><span class="line-swatch" style="background:#e65100;"></span> Rail / MARTA</div>
+    <div class="legend-item"><span class="line-swatch" style="background:#e65100;"></span> {rail_label_html}</div>
     <div class="legend-item"><span class="swatch" style="background:#a3d977;"></span> Parks &amp; plazas</div>
     <div class="attr-note">
       Click any building, street, walkway, or landmark for details. Toggle layers in the top-right menu.<br/>
@@ -349,9 +352,10 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
       onEachFeature: (f, l) => bindPopup("Walkway / Pedestrian", f, l)
     }}).addTo(map);
 
+    const RAIL_LABEL = {rail_label_js};
     const railLayer = L.geoJSON(DATA.rail, {{
       style: {{ color: "#e65100", weight: 3.0, opacity: 0.95 }},
-      onEachFeature: (f, l) => bindPopup("Rail / MARTA", f, l)
+      onEachFeature: (f, l) => bindPopup(RAIL_LABEL, f, l)
     }}).addTo(map);
 
     const buildingsLayer = L.geoJSON(DATA.buildings, {{
@@ -402,7 +406,7 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
         "Building Parts (3D Tiers)": partsLayer,
         "Roads": roadsLayer,
         "Walkways & Stairs": pedLayer,
-        "Rail / MARTA": railLayer,
+        [RAIL_LABEL]: railLayer,
         "Parks & Plazas": parksLayer,
         "Water": waterLayer,
         "Places / Landmarks": placesLayer,
@@ -432,5 +436,9 @@ def run_export(cfg: dict, benchmark: dict | None = None) -> tuple[Path, Path]:
 
 
 if __name__ == "__main__":
-    cfg = load_config("projects/downtown_atlanta/pilot.yaml")
-    run_export(cfg)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Export HTML inspector & PNG overview")
+    parser.add_argument("--config", required=True, help="Path to city YAML config")
+    args = parser.parse_args()
+    run_export(load_config(args.config))

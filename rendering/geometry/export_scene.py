@@ -1,0 +1,1514 @@
+"""Export a centered, terrain-draped metric 3D scene JSON from GeoPackage + DEM."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import time
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pyogrio
+from pyproj import Transformer
+import rasterio
+from shapely import constrained_delaunay_triangles, contains_xy, dwithin, points, segmentize
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.ops import nearest_points, unary_union
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from engine import compute_bboxes, load_config, resolve_path
+
+
+def _clean_ring(coords) -> list[list[float]]:
+    """Return 2D [[x, y], ...] ring with closing duplicate removed."""
+    pts = [[round(float(x), 3), round(float(y), 3)] for x, y in coords]
+    if len(pts) >= 2 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    return pts
+
+
+def _clean_str(val) -> str | None:
+    """Return stripped string or None when value is null/NaN/placeholder."""
+    if val is None:
+        return None
+    if isinstance(val, float) and np.isnan(val):
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "null", "n/a", "<na>"):
+        return None
+    return s
+
+
+def _densify_line(line: LineString, step_m: float = 15.0) -> list[tuple[float, float]]:
+    """Sample vertices along a LineString at most step_m apart so ribbons hug terrain."""
+    length = line.length
+    if length <= step_m or length == 0:
+        return [(float(x), float(y)) for x, y in line.coords]
+    n_steps = max(2, int(np.ceil(length / step_m)) + 1)
+    dists = np.linspace(0.0, length, n_steps)
+    return [(float(pt.x), float(pt.y)) for pt in (line.interpolate(d) for d in dists)]
+
+
+def _polygon_to_dict(poly: Polygon, z_base: float, extra: dict) -> dict | None:
+    """Convert a Shapely Polygon to scene JSON dict (including roof_tris if holed)."""
+    ext = _clean_ring(poly.exterior.coords)
+    if len(ext) < 3:
+        return None
+    holes = [_clean_ring(r.coords) for r in poly.interiors]
+    holes = [h for h in holes if len(h) >= 3]
+    rec = {
+        "exterior": ext,
+        "holes": holes,
+        "z_base": round(float(z_base), 3),
+    }
+    if holes:
+        tris_geom = constrained_delaunay_triangles(poly)
+        tris: list[list[list[float]]] = []
+        for g in getattr(tris_geom, "geoms", [tris_geom]):
+            if isinstance(g, Polygon):
+                ring = _clean_ring(g.exterior.coords)
+                if len(ring) == 3:
+                    tris.append(ring)
+        rec["roof_tris"] = tris
+    rec.update(extra)
+    return rec
+
+
+def _subdivide_long_tris(
+    tris: list[list[tuple[float, float]]],
+    max_edge_m: float = 10.0,
+    max_passes: int = 5,
+) -> list[list[tuple[float, float]]]:
+    """Split triangles with edges > max_edge_m across their longest-edge midpoint."""
+    max_d2 = max_edge_m * max_edge_m
+    cur = tris
+    for _ in range(max_passes):
+        nxt: list[list[tuple[float, float]]] = []
+        changed = False
+        for tri in cur:
+            p0, p1, p2 = tri
+            d01 = (p1[0] - p0[0]) ** 2 + (p1[1] - p0[1]) ** 2
+            d12 = (p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2
+            d20 = (p0[0] - p2[0]) ** 2 + (p0[1] - p2[1]) ** 2
+            if max(d01, d12, d20) <= max_d2:
+                nxt.append(tri)
+                continue
+            changed = True
+            if d01 >= d12 and d01 >= d20:
+                mid = ((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5)
+                nxt.extend([[p0, mid, p2], [mid, p1, p2]])
+            elif d12 >= d01 and d12 >= d20:
+                mid = ((p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5)
+                nxt.extend([[p0, p1, mid], [p0, mid, p2]])
+            else:
+                mid = ((p2[0] + p0[0]) * 0.5, (p2[1] + p0[1]) * 0.5)
+                nxt.extend([[p0, p1, mid], [mid, p1, p2]])
+        cur = nxt
+        if not changed:
+            break
+    return cur
+
+
+def _elevate_water_crossings(
+    xs: list[float] | np.ndarray,
+    ys: list[float] | np.ndarray,
+    zs: np.ndarray,
+    water_geom,
+    clearance_m: float = 3.2,
+) -> np.ndarray:
+    """Keep roads/walkways crossing wide water bodies elevated level above banks."""
+    if water_geom is None or len(xs) == 0:
+        return zs
+    xs_arr = np.asarray(xs, dtype=float)
+    ys_arr = np.asarray(ys, dtype=float)
+    over = contains_xy(water_geom, xs_arr, ys_arr)
+    if not np.any(over):
+        return zs
+    out_z = zs.copy()
+    n = len(xs_arr)
+    i = 0
+    while i < n:
+        if not over[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and over[j]:
+            j += 1
+        z_start = float(zs[i - 1]) if i > 0 else float(zs[j] if j < n else zs[i])
+        z_end = float(zs[j]) if j < n else z_start
+        span = max(1, (j - i) + 1)
+        for k in range(i, j):
+            t = (k - (i - 1)) / span
+            bridge_z = z_start + (z_end - z_start) * t + clearance_m
+            if bridge_z > out_z[k]:
+                out_z[k] = bridge_z
+        i = j
+    return out_z
+
+
+def _poly_to_3d_tris(
+    geom,
+    sample_z_rel,
+    cx: float,
+    cy: float,
+    max_seg_m: float = 5.0,
+    bridge_water_geom=None,
+    clearance_m: float = 3.2,
+) -> list[list[list[float]]]:
+    """Segmentize, triangulate, and subdivide a unioned 2D surface so terrain never pokes through."""
+    if geom is None or geom.is_empty:
+        return []
+    dense = segmentize(geom, max_segment_length=max_seg_m)
+    tris_geom = constrained_delaunay_triangles(dense)
+    tri_polys = [
+        g for g in getattr(tris_geom, "geoms", [tris_geom]) if isinstance(g, Polygon)
+    ]
+
+    raw_tris: list[list[tuple[float, float]]] = []
+    for tp in tri_polys:
+        ring = [(float(x), float(y)) for x, y in tp.exterior.coords]
+        if len(ring) >= 2 and ring[0] == ring[-1]:
+            ring = ring[:-1]
+        if len(ring) == 3:
+            raw_tris.append(ring)
+
+    valid_tris = _subdivide_long_tris(raw_tris, max_edge_m=10.0, max_passes=5)
+    all_pts = [pt for tri in valid_tris for pt in tri]
+    if not all_pts:
+        return []
+    xs_arr = np.array([p[0] for p in all_pts], dtype=float)
+    ys_arr = np.array([p[1] for p in all_pts], dtype=float)
+    zs = sample_z_rel(xs_arr, ys_arr)
+    if bridge_water_geom is not None:
+        over = contains_xy(bridge_water_geom, xs_arr, ys_arr)
+        if np.any(over):
+            w_bnd = bridge_water_geom.boundary
+            over_idx = np.where(over)[0]
+            bx_list = []
+            by_list = []
+            for idx_v in over_idx:
+                np_pt = nearest_points(Point(float(xs_arr[idx_v]), float(ys_arr[idx_v])), w_bnd)[1]
+                bx_list.append(float(np_pt.x))
+                by_list.append(float(np_pt.y))
+            bank_zs = sample_z_rel(bx_list, by_list) + clearance_m
+            zs[over_idx] = np.maximum(zs[over_idx], bank_zs)
+    out_tris: list[list[list[float]]] = []
+    for idx_tri, ring in enumerate(valid_tris):
+        z_slice = zs[idx_tri * 3 : idx_tri * 3 + 3]
+        out_tris.append(
+            [
+                [round(pt[0] - cx, 3), round(pt[1] - cy, 3), round(float(zv), 3)]
+                for pt, zv in zip(ring, z_slice)
+            ]
+        )
+    return out_tris
+
+
+def _union_lines_geom(lines_with_widths: list[tuple[LineString, float]]):
+    """Build a valid simplified 2D union polygon from buffered line segments."""
+    bufs = [
+        ln.buffer(hw, quad_segs=5, cap_style="round", join_style="round")
+        for ln, hw in lines_with_widths
+        if ln.length >= 0.5
+    ]
+    if not bufs:
+        return None
+    return unary_union(bufs).buffer(0).simplify(0.20, preserve_topology=True)
+
+
+def export_scene(
+    cfg: dict,
+    clip_bbox_metric: tuple[float, float, float, float] | None = None,
+    origin_override: tuple[float, float] | None = None,
+    z_min_override: float | None = None,
+    z_mean_override: float | None = None,
+    out_path_override: Path | None = None,
+) -> Path:
+    """Build centered metric scene JSON for headless Blender rendering (full or chunked cell)."""
+    t_exp_start = time.perf_counter()
+    project_id = cfg["project_id"]
+    gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
+    dem_path = resolve_path(cfg["outputs"]["dem"])
+    crs_metric = cfg["crs_metric"]
+
+    core_bbox, buffered_bbox = compute_bboxes(cfg)
+    core_poly = gpd.GeoSeries([box(*core_bbox)], crs="EPSG:4326").to_crs(crs_metric).iloc[0]
+    buf_poly = gpd.GeoSeries([box(*buffered_bbox)], crs="EPSG:4326").to_crs(crs_metric).iloc[0]
+
+    minx, miny, maxx, maxy = core_poly.bounds
+    cx = float(origin_override[0]) if origin_override is not None else (minx + maxx) / 2.0
+    cy = float(origin_override[1]) if origin_override is not None else (miny + maxy) / 2.0
+    core_w = maxx - minx
+    core_h = maxy - miny
+
+    if clip_bbox_metric is not None:
+        bminx, bminy, bmaxx, bmaxy = (float(v) for v in clip_bbox_metric)
+        active_poly = box(bminx, bminy, bmaxx, bmaxy)
+    else:
+        bminx, bminy, bmaxx, bmaxy = buf_poly.bounds
+        active_poly = buf_poly
+
+    # Open DEM, lightly smooth pixel micro-noise, and build exact bilinear terrain grid
+    with rasterio.open(dem_path) as dem_src:
+        dem_arr = dem_src.read(1).astype(np.float64)
+        dem_nodata = dem_src.nodata
+        valid_mask = np.isfinite(dem_arr) if dem_nodata is None else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
+        dem_z_min = float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0
+        dem_z_mean_rel = float(dem_arr[valid_mask].mean() - dem_z_min) if valid_mask.any() else 10.0
+        z_min_m = float(z_min_override) if z_min_override is not None else dem_z_min
+        z_mean_rel = float(z_mean_override) if z_mean_override is not None else dem_z_mean_rel
+        dem_clean = np.where(valid_mask, dem_arr - z_min_m, z_mean_rel)
+        for _ in range(2):
+            p = np.pad(dem_clean, 1, mode="edge")
+            dem_clean = (
+                p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:]
+                + p[1:-1, :-2] + p[1:-1, 1:-1] + p[1:-1, 2:]
+                + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
+            ) / 9.0
+        dem_crs = str(dem_src.crs)
+        dem_inv = ~dem_src.transform
+        dem_h, dem_w = dem_clean.shape
+
+    to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
+
+    def _sample_dem_bilinear(world_xs: np.ndarray, world_ys: np.ndarray) -> np.ndarray:
+        dxs, dys = to_dem.transform(world_xs, world_ys)
+        cols, rows = dem_inv * (np.asarray(dxs), np.asarray(dys))
+        c0 = np.clip(np.floor(cols).astype(int), 0, dem_w - 2)
+        r0 = np.clip(np.floor(rows).astype(int), 0, dem_h - 2)
+        fc = np.clip(cols - c0, 0.0, 1.0)
+        fr = np.clip(rows - r0, 0.0, 1.0)
+        v00 = dem_clean[r0, c0]
+        v10 = dem_clean[r0, c0 + 1]
+        v01 = dem_clean[r0 + 1, c0]
+        v11 = dem_clean[r0 + 1, c0 + 1]
+        return (1 - fr) * ((1 - fc) * v00 + fc * v10) + fr * ((1 - fc) * v01 + fc * v11)
+
+    available_layers = {row[0] for row in pyogrio.list_layers(gpkg_path)}
+
+    def _read(name: str, clip_geoms: bool = False) -> gpd.GeoDataFrame:
+        if name not in available_layers:
+            return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric)
+        gdf = gpd.read_file(gpkg_path, layer=name)
+        if len(gdf) == 0:
+            return gdf.set_crs(crs_metric, allow_override=True)
+        gdf = gdf.to_crs(crs_metric)
+        if clip_bbox_metric is not None:
+            gdf = gdf.cx[bminx:bmaxx, bminy:bmaxy].copy()
+            if clip_geoms and len(gdf) > 0:
+                gdf["geometry"] = gdf.geometry.intersection(active_poly)
+                gdf = gdf[~gdf.geometry.is_empty].copy()
+        return gdf
+
+    # 1. Terrain mesh grid (padded around bounds so 45-deg isometric tile corners stay grounded)
+    grid_pad_m = 160.0 if clip_bbox_metric is not None else 750.0
+    grid_n = 96 if clip_bbox_metric is not None else 140
+    gx_world = np.linspace(bminx - grid_pad_m, bmaxx + grid_pad_m, grid_n)
+    gy_world = np.linspace(bminy - grid_pad_m, bmaxy + grid_pad_m, grid_n)
+    gxx, gyy = np.meshgrid(gx_world, gy_world)
+    gz = _sample_dem_bilinear(gxx.ravel(), gyy.ravel()).reshape(grid_n, grid_n)
+    terrain_grid = {
+        "nx": grid_n,
+        "ny": grid_n,
+        "x_coords": [round(float(x - cx), 3) for x in gx_world],
+        "y_coords": [round(float(y - cy), 3) for y in gy_world],
+        "z_rows": [[round(float(v), 3) for v in row] for row in gz],
+    }
+
+    # All layers sample bilinearly from the exact exported terrain_grid surface
+    gx0, gx1 = gx_world[0], gx_world[-1]
+    gy0, gy1 = gy_world[0], gy_world[-1]
+    dx_g = (gx1 - gx0) / (grid_n - 1)
+    dy_g = (gy1 - gy0) / (grid_n - 1)
+
+    def sample_z_rel(world_xs: list[float] | np.ndarray, world_ys: list[float] | np.ndarray) -> np.ndarray:
+        if len(world_xs) == 0:
+            return np.array([], dtype=float)
+        fx = np.clip((np.asarray(world_xs, dtype=float) - gx0) / dx_g, 0.0, grid_n - 1.000001)
+        fy = np.clip((np.asarray(world_ys, dtype=float) - gy0) / dy_g, 0.0, grid_n - 1.000001)
+        ix = np.floor(fx).astype(int)
+        iy = np.floor(fy).astype(int)
+        tx = fx - ix
+        ty = fy - iy
+        z00 = gz[iy, ix]
+        z10 = gz[iy, ix + 1]
+        z01 = gz[iy + 1, ix]
+        z11 = gz[iy + 1, ix + 1]
+        return (1.0 - ty) * ((1.0 - tx) * z00 + tx * z10) + ty * ((1.0 - tx) * z01 + tx * z11)
+
+    # Optional public-domain detail guides configured in city.yaml
+    dg = cfg.get("detail_guides", {})
+    naip_rel = dg.get("naip_path")
+    dsm_rel = dg.get("dsm_path")
+    naip_path = resolve_path(naip_rel) if naip_rel else None
+    dsm_path = resolve_path(dsm_rel) if dsm_rel else None
+
+    naip_bands = None
+    naip_inv = None
+    naip_w = naip_h = 0
+    to_naip = None
+    if naip_path is not None and naip_path.exists():
+        with rasterio.open(naip_path) as n_src:
+            if n_src.count >= 4:
+                naip_bands = n_src.read([1, 2, 3, 4]).astype(np.float32)
+                naip_inv = ~n_src.transform
+                naip_h, naip_w = n_src.height, n_src.width
+                to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
+
+    dsm_arr = None
+    dsm_nodata = -9999.0
+    dsm_inv = None
+    dsm_w = dsm_h = 0
+    to_dsm = None
+    if dsm_path is not None and dsm_path.exists():
+        with rasterio.open(dsm_path) as ds_src:
+            dsm_arr = ds_src.read(1).astype(np.float64)
+            dsm_nodata = ds_src.nodata if ds_src.nodata is not None else -9999.0
+            dsm_inv = ~ds_src.transform
+            dsm_h, dsm_w = ds_src.height, ds_src.width
+            to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+
+    def _sample_naip_rgbnir(world_xs: np.ndarray, world_ys: np.ndarray):
+        if naip_bands is None or len(world_xs) == 0:
+            return None
+        nxs, nys = to_naip.transform(world_xs, world_ys)
+        cols, rows = naip_inv * (np.asarray(nxs), np.asarray(nys))
+        ci = np.clip(np.round(cols).astype(int), 0, naip_w - 1)
+        ri = np.clip(np.round(rows).astype(int), 0, naip_h - 1)
+        return (
+            naip_bands[0, ri, ci],
+            naip_bands[1, ri, ci],
+            naip_bands[2, ri, ci],
+            naip_bands[3, ri, ci],
+        )
+
+    def _sample_dsm_abs(world_xs: np.ndarray, world_ys: np.ndarray):
+        if dsm_arr is None or len(world_xs) == 0:
+            return None, None
+        dxs, dys = to_dsm.transform(world_xs, world_ys)
+        cols, rows = dsm_inv * (np.asarray(dxs), np.asarray(dys))
+        ci = np.clip(np.round(cols).astype(int), 0, dsm_w - 1)
+        ri = np.clip(np.round(rows).astype(int), 0, dsm_h - 1)
+        vals = dsm_arr[ri, ci]
+        ok = np.isfinite(vals) & (vals != dsm_nodata)
+        return vals, ok
+
+    def _sample_poly_grid(poly: Polygon, erode_m: float = 1.5) -> tuple[np.ndarray, np.ndarray]:
+        inner = poly.buffer(-erode_m)
+        if inner.is_empty:
+            inner = poly
+        pminx, pminy, pmaxx, pmaxy = inner.bounds
+        step_x = max(2.5, (pmaxx - pminx) / 18.0)
+        step_y = max(2.5, (pmaxy - pminy) / 18.0)
+        if (pmaxx - pminx) < 2.0 or (pmaxy - pminy) < 2.0:
+            c = poly.centroid
+            return np.array([c.x], dtype=float), np.array([c.y], dtype=float)
+        xs = np.arange(pminx + step_x * 0.35, pmaxx, step_x)
+        ys = np.arange(pminy + step_y * 0.35, pmaxy, step_y)
+        if len(xs) == 0 or len(ys) == 0:
+            c = poly.centroid
+            return np.array([c.x], dtype=float), np.array([c.y], dtype=float)
+        gxx, gyy = np.meshgrid(xs, ys)
+        fx, fy = gxx.ravel(), gyy.ravel()
+        mask = contains_xy(inner, fx, fy)
+        if not np.any(mask):
+            c = poly.centroid
+            return np.array([c.x], dtype=float), np.array([c.y], dtype=float)
+        return fx[mask], fy[mask]
+
+    def _classify_naip_roof(r: float, g: float, b: float, nir: float) -> str:
+        ndvi = (nir - r) / (nir + r + 1e-5)
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+        if ndvi >= 0.22 and g > r + 6.0:
+            return "green"
+        if r > b + 22.0 and r > g + 8.0 and lum >= 85.0:
+            return "terracotta"
+        if lum >= 165.0:
+            return "cream"
+        if 115.0 <= lum < 165.0 and r >= b - 5.0:
+            return "concrete"
+        if 85.0 <= lum < 165.0 and b > r + 5.0:
+            return "slate"
+        return "charcoal"
+
+    # 2. Buildings & 3D building parts
+    buildings_gdf = _read("buildings")
+    parts_gdf = _read("building_parts")
+
+    # Pre-index child building_parts by parent building_id so hero towers get exact top anchors
+    part_parent_indices: set = set()
+    hero_top_by_bid: dict[str, dict] = {}
+    if len(buildings_gdf) > 0 and len(parts_gdf) > 0:
+        p_pts = parts_gdf[["geometry"]].copy()
+        p_pts["geometry"] = p_pts.geometry.representative_point()
+        joined = gpd.sjoin(p_pts, buildings_gdf[["geometry"]], how="inner", predicate="within")
+        part_parent_indices = set(joined["index_right"].unique().tolist())
+
+        if "building_id" in parts_gdf.columns:
+            for _, prow in parts_gdf.iterrows():
+                bid_p = _clean_str(prow.get("building_id"))
+                if not bid_p or prow.geometry is None or prow.geometry.is_empty:
+                    continue
+                raw_ph = prow.get("height")
+                if raw_ph is None or not np.isfinite(raw_ph) or float(raw_ph) <= 0.0:
+                    continue
+                ph_val = float(raw_ph)
+                prev = hero_top_by_bid.get(bid_p)
+                if prev is None or ph_val > prev["h"]:
+                    pc = prow.geometry.centroid
+                    hero_top_by_bid[bid_p] = {
+                        "wx": float(pc.x),
+                        "wy": float(pc.y),
+                        "h": ph_val,
+                        "r": float(np.sqrt(max(12.0, prow.geometry.area) / np.pi)),
+                    }
+
+    # Load per-city hero building archetypes & point landmarks from config
+    heroes_cfg = {}
+    heroes_rel = cfg.get("heroes_file")
+    if heroes_rel:
+        hp = resolve_path(heroes_rel)
+        if hp.exists():
+            heroes_cfg = json.loads(hp.read_text(encoding="utf-8"))
+    building_hero_rules = heroes_cfg.get("building_heroes", [])
+    point_landmark_defs = heroes_cfg.get("point_landmarks", [])
+
+    def _palette_idx(key: str) -> int:
+        digest = hashlib.md5(key.encode("utf-8")).digest()
+        return int(digest[0])
+
+    buildings_out: list[dict] = []
+    special_landmarks: list[dict] = []
+    named_buildings_out: list[dict] = []
+    seen_named_ids: set[str] = set()
+    suppress_part_bldg_ids: set[str] = set()
+    hero_tag_counts: dict[str, int] = {}
+    building_polys_for_trees: list = []
+    lidar_height_upgraded = 0
+    lidar_penthouse_count = 0
+    roof_style_counts: dict[str, int] = {}
+    roof_prop_kinds: dict[str, int] = {}
+    roof_prop_total = 0
+
+    prop_rng = np.random.default_rng(1042)
+
+    for idx, row in buildings_gdf.iterrows():
+        geom = row.geometry.simplify(0.35, preserve_topology=True)
+        polys = list(geom.geoms) if isinstance(geom, MultiPolygon) else ([geom] if isinstance(geom, Polygon) else [])
+        eff_h = float(row.get("effective_height_m") or row.get("height") or 7.0)
+        b_id = str(row.get("id") or f"b_{idx}")
+        b_name = _clean_str(row.get("primary_name"))
+        b_cls = (_clean_str(row.get("class")) or "").lower()
+        b_sub = (_clean_str(row.get("subtype")) or "").lower()
+        b_roof = (_clean_str(row.get("roof_shape")) or "").lower()
+        h_src = str(row.get("height_source") or "")
+        has_parts = idx in part_parent_indices
+        pal_i = _palette_idx(b_id)
+
+        lname = (b_name or "").lower()
+        matched_rule: dict | None = None
+        if lname and building_hero_rules:
+            for rule in building_hero_rules:
+                inc = rule.get("name_contains") or []
+                exc = rule.get("exclude_contains") or []
+                if any(k in lname for k in inc) and not any(ex in lname for ex in exc):
+                    matched_rule = rule
+                    break
+
+        landmark_tag = str(matched_rule["archetype"]) if matched_rule else ""
+        if matched_rule and matched_rule.get("suppress_parts"):
+            suppress_part_bldg_ids.add(b_id)
+
+        if landmark_tag:
+            hero_tag_counts[landmark_tag] = hero_tag_counts.get(landmark_tag, 0) + 1
+
+        # Render Ferris wheels / footprint-replacing hero structures as 3D models
+        if matched_rule and matched_rule.get("replace_footprint") and polys:
+            p0 = max(polys, key=lambda g: g.area)
+            sample_pts = list(p0.exterior.coords) + [(p0.centroid.x, p0.centroid.y)]
+            zs = sample_z_rel([pt[0] for pt in sample_pts], [pt[1] for pt in sample_pts])
+            z_base = float(zs.min()) if len(zs) else z_mean_rel
+            mrr = p0.minimum_rotated_rectangle
+            mrr_pts = list(mrr.exterior.coords)
+            e0 = (mrr_pts[1][0] - mrr_pts[0][0], mrr_pts[1][1] - mrr_pts[0][1])
+            e1 = (mrr_pts[2][0] - mrr_pts[1][0], mrr_pts[2][1] - mrr_pts[1][1])
+            long_e = e0 if np.hypot(*e0) >= np.hypot(*e1) else e1
+            angle_rad = float(np.arctan2(long_e[1], long_e[0]))
+            c_pt = p0.centroid
+            special_landmarks.append(
+                {
+                    "type": landmark_tag,
+                    "name": b_name,
+                    "x": round(float(c_pt.x - cx), 3),
+                    "y": round(float(c_pt.y - cy), 3),
+                    "z_base": round(z_base, 3),
+                    "height_m": round(eff_h, 2),
+                    "angle_rad": round(angle_rad, 4),
+                }
+            )
+            building_polys_for_trees.append(p0)
+            continue
+
+        for p in polys:
+            # Skip tiny wall slivers that would extrude into thin vertical blades
+            if p.area < 14.0 or (p.area < 28.0 and eff_h > 15.0):
+                continue
+            building_polys_for_trees.append(p)
+            p_eff_h = eff_h
+            roof_style = None
+            lidar_penthouse = None
+
+            if dsm_arr is not None or naip_bands is not None:
+                sxs, sys_pts = _sample_poly_grid(p, erode_m=1.5)
+                if dsm_arr is not None and len(sxs) > 0:
+                    dsm_vals, dsm_ok = _sample_dsm_abs(sxs, sys_pts)
+                    dem_abs = sample_z_rel(sxs, sys_pts) + z_min_m
+                    ndsm = dsm_vals - dem_abs
+                    v_mask = dsm_ok & (ndsm >= 2.0) & (ndsm <= 340.0)
+                    if int(v_mask.sum()) >= 3:
+                        v_ndsm = ndsm[v_mask]
+                        v_xs, v_ys = sxs[v_mask], sys_pts[v_mask]
+                        p80 = float(np.percentile(v_ndsm, 80))
+                        if (h_src != "source_height" or p_eff_h <= 7.5) and p80 >= 5.0:
+                            p_eff_h = round(p80, 2)
+                            lidar_height_upgraded += 1
+
+                        if p.area > 350.0 and not landmark_tag and b_roof in ("", "flat"):
+                            p55 = float(np.percentile(v_ndsm, 55))
+                            p95 = float(np.percentile(v_ndsm, 95))
+                            hi = v_ndsm >= (p55 + 2.8)
+                            if (p95 - p55) >= 3.2 and int(hi.sum()) >= 4:
+                                hi_xs, hi_ys = v_xs[hi], v_ys[hi]
+                                ph_x = float((hi_xs.min() + hi_xs.max()) * 0.5)
+                                ph_y = float((hi_ys.min() + hi_ys.max()) * 0.5)
+                                safe_poly = p.buffer(-1.0)
+                                if not safe_poly.is_empty:
+                                    ph_w = float(np.clip(hi_xs.max() - hi_xs.min() + 1.5, 3.0, 24.0))
+                                    ph_d = float(np.clip(hi_ys.max() - hi_ys.min() + 1.5, 3.0, 24.0))
+                                    for scale_try in (1.0, 0.78, 0.58):
+                                        tw = ph_w * scale_try
+                                        td = ph_d * scale_try
+                                        if tw < 2.5 or td < 2.5:
+                                            continue
+                                        ph_box = box(ph_x - tw * 0.5, ph_y - td * 0.5, ph_x + tw * 0.5, ph_y + td * 0.5)
+                                        if safe_poly.contains(ph_box):
+                                            lidar_penthouse = {
+                                                "cx": round(ph_x - cx, 2),
+                                                "cy": round(ph_y - cy, 2),
+                                                "w": round(tw, 2),
+                                                "d": round(td, 2),
+                                                "h": round(float(np.clip(p95 - p55, 2.5, 14.0)), 2),
+                                            }
+                                            lidar_penthouse_count += 1
+                                            break
+
+                if naip_bands is not None and len(sxs) > 0:
+                    r_b, g_b, b_b, nir_b = _sample_naip_rgbnir(sxs, sys_pts)
+                    roof_style = _classify_naip_roof(
+                        float(np.median(r_b)),
+                        float(np.median(g_b)),
+                        float(np.median(b_b)),
+                        float(np.median(nir_b)),
+                    )
+                    roof_style_counts[roof_style] = roof_style_counts.get(roof_style, 0) + 1
+
+            # Global residential pitched-roof rule for small residential homes outside commercial districts
+            p_roof_shape = b_roof
+            if (
+                not landmark_tag
+                and not p_roof_shape
+                and b_cls in {"house", "detached", "residential", "semidetached_house", "terrace", "bungalow"}
+                and p.area < 260.0
+                and p_eff_h <= 10.5
+            ):
+                p_roof_shape = "gabled"
+
+            # Deterministic, building-aligned & quarter-turn rotated rooftop architectural kits
+            roof_props: list[dict] = []
+            if not landmark_tag and p_roof_shape in ("", "flat") and p.area >= 140.0:
+                safe_roof_poly = p.buffer(-2.2)
+                if not safe_roof_poly.is_empty:
+                    b_rng = np.random.default_rng(int(hashlib.md5(b_id.encode("utf-8")).hexdigest()[:8], 16))
+                    mrr = p.minimum_rotated_rectangle
+                    mrr_pts = list(mrr.exterior.coords)
+                    e0 = (mrr_pts[1][0] - mrr_pts[0][0], mrr_pts[1][1] - mrr_pts[0][1])
+                    e1 = (mrr_pts[2][0] - mrr_pts[1][0], mrr_pts[2][1] - mrr_pts[1][1])
+                    long_e = e0 if np.hypot(*e0) >= np.hypot(*e1) else e1
+                    bldg_ang = float(np.arctan2(long_e[1], long_e[0]))
+
+                    if p.area < 450.0:
+                        target_props = int(b_rng.integers(1, 3))
+                    elif p.area < 1500.0:
+                        target_props = int(b_rng.integers(2, 5))
+                    elif p.area < 3500.0:
+                        target_props = int(b_rng.integers(4, 7))
+                    else:
+                        target_props = int(b_rng.integers(7, 11))
+                    if b_cls == "parking":
+                        target_props = min(3, max(1, target_props // 2))
+
+                    if b_cls == "parking":
+                        roof_archetype = "parking_mech"
+                    elif b_cls in {"industrial", "warehouse", "transportation", "stadium"}:
+                        roof_archetype = "solar_industrial" if (p.area >= 900.0 and b_rng.random() < 0.22) else "industrial"
+                    elif b_cls in {"apartments", "residential", "hotel", "dormitory"} and p.area >= 300.0 and b_rng.random() < 0.35:
+                        roof_archetype = "terrace"
+                    elif p.area >= 900.0 and p_eff_h <= 58.0 and b_rng.random() < 0.18:
+                        roof_archetype = "solar_commercial"
+                    elif 12.0 <= p_eff_h <= 65.0 and 300.0 <= p.area <= 2400.0 and b_rng.random() < 0.12:
+                        roof_archetype = "terrace"
+                    elif p.area >= 1200.0 and b_rng.random() < 0.28:
+                        roof_archetype = "atrium"
+                    elif p_eff_h < 42.0 and p.area >= 240.0 and b_rng.random() < 0.12:
+                        roof_archetype = "historic_mech"
+                    else:
+                        roof_archetype = "office_mech"
+
+                    c_rxs, c_rys = _sample_poly_grid(p, erode_m=2.4)
+                    if len(c_rxs) == 0:
+                        c_pt_r = p.centroid
+                        c_rxs = np.array([c_pt_r.x], dtype=float)
+                        c_rys = np.array([c_pt_r.y], dtype=float)
+
+                    if p.area > 1200.0 and len(c_rxs) >= 8 and b_rng.random() < 0.65:
+                        n_anc = 1 if p.area < 3000.0 else 2
+                        anc_idxs = b_rng.choice(len(c_rxs), size=min(n_anc, len(c_rxs)), replace=False)
+                        scores = np.full(len(c_rxs), np.inf, dtype=float)
+                        for ai in np.atleast_1d(anc_idxs):
+                            dists = np.hypot(c_rxs - c_rxs[int(ai)], c_rys - c_rys[int(ai)])
+                            scores = np.minimum(scores, dists)
+                        scores = scores + b_rng.uniform(0.0, 18.0, size=len(c_rxs))
+                        cand_order = np.argsort(scores)
+                    else:
+                        cand_order = b_rng.permutation(len(c_rxs))
+
+                    if p.area > 3500.0:
+                        min_prop_sep = max(11.0, min(20.0, float(np.sqrt(p.area)) * 0.16))
+                    else:
+                        min_prop_sep = max(6.5, min(14.0, float(np.sqrt(p.area)) * 0.18))
+                    min_prop_sep2 = min_prop_sep * min_prop_sep
+
+                    ph_pad_box = None
+                    if lidar_penthouse:
+                        ph_wx = lidar_penthouse["cx"] + cx
+                        ph_wy = lidar_penthouse["cy"] + cy
+                        ph_pad_box = box(
+                            ph_wx - lidar_penthouse["w"] * 0.5 - 2.4,
+                            ph_wy - lidar_penthouse["d"] * 0.5 - 2.4,
+                            ph_wx + lidar_penthouse["w"] * 0.5 + 2.4,
+                            ph_wy + lidar_penthouse["d"] * 0.5 + 2.4,
+                        )
+
+                    if p.area > 3500.0:
+                        prop_dims = {
+                            "hvac_bank": (9.2, 6.4, 2.4),
+                            "skylight": (12.5, 6.8, 2.0),
+                            "bulkhead": (8.2, 6.2, 3.6),
+                            "garden": (9.0, 7.0, 0.7),
+                            "water_tower": (4.8, 4.8, 4.6),
+                            "solar_array": (11.5, 6.2, 0.9),
+                        }
+                    else:
+                        prop_dims = {
+                            "hvac_bank": (4.2, 3.0, 1.4),
+                            "skylight": (5.6, 3.4, 1.3),
+                            "bulkhead": (4.4, 3.4, 2.6),
+                            "garden": (5.5, 4.5, 0.6),
+                            "water_tower": (3.6, 3.6, 4.2),
+                            "solar_array": (6.4, 4.0, 0.8),
+                        }
+                    placed_world_pts: list[tuple[float, float]] = []
+                    solar_q = int(b_rng.integers(0, 4))
+                    has_garden = False
+                    has_tower = False
+                    solar_placed = 0
+
+                    for ci_idx in cand_order:
+                        if len(roof_props) >= target_props:
+                            break
+                        ax = float(c_rxs[int(ci_idx)] + b_rng.uniform(-0.85, 0.85))
+                        ay = float(c_rys[int(ci_idx)] + b_rng.uniform(-0.85, 0.85))
+                        if ph_pad_box is not None and ph_pad_box.contains(Point(ax, ay)):
+                            continue
+                        if any((ax - ox) ** 2 + (ay - oy) ** 2 < min_prop_sep2 for ox, oy in placed_world_pts):
+                            continue
+
+                        slot_k = len(roof_props)
+                        if roof_archetype == "parking_mech":
+                            p_kind = "bulkhead" if slot_k % 2 == 0 else "hvac_bank"
+                        elif roof_archetype in ("solar_industrial", "solar_commercial"):
+                            if solar_placed < 3 and (slot_k == 0 or b_rng.random() < 0.55):
+                                p_kind = "solar_array"
+                            else:
+                                p_kind = "hvac_bank" if slot_k % 2 == 0 else "bulkhead"
+                        elif roof_archetype == "industrial":
+                            p_kind = "hvac_bank" if b_rng.random() < 0.65 else "bulkhead"
+                        elif roof_archetype == "terrace":
+                            if not has_garden and slot_k == 0:
+                                p_kind = "garden"
+                            else:
+                                p_kind = "hvac_bank" if slot_k % 2 == 1 else "bulkhead"
+                        elif roof_archetype == "atrium":
+                            if slot_k % 3 == 0 or (slot_k == 1 and b_rng.random() < 0.5):
+                                p_kind = "skylight"
+                            else:
+                                p_kind = "hvac_bank" if slot_k % 2 == 0 else "bulkhead"
+                        elif roof_archetype == "historic_mech":
+                            if not has_tower and slot_k == 0:
+                                p_kind = "water_tower"
+                            else:
+                                p_kind = "bulkhead" if slot_k % 2 == 1 else "hvac_bank"
+                        else:
+                            r_pick = float(b_rng.random())
+                            if r_pick < 0.18:
+                                p_kind = "skylight"
+                            elif r_pick < 0.58:
+                                p_kind = "hvac_bank"
+                            else:
+                                p_kind = "bulkhead"
+
+                        q_turn = solar_q if p_kind == "solar_array" else int(b_rng.integers(0, 4))
+                        prop_ang = bldg_ang + q_turn * (np.pi * 0.5)
+                        ca_p, sa_p = float(np.cos(prop_ang)), float(np.sin(prop_ang))
+                        sw = float(b_rng.uniform(0.82, 1.20))
+                        sd = sw if p_kind == "water_tower" else float(b_rng.uniform(0.82, 1.20))
+                        bw, bd, bh = prop_dims[p_kind]
+
+                        for s_try in (1.0, 0.74):
+                            tw = bw * sw * s_try
+                            td = bd * sd * s_try
+                            hw, hd = tw * 0.5, td * 0.5
+                            corners = [
+                                (ax + lx * ca_p - ly * sa_p, ay + lx * sa_p + ly * ca_p)
+                                for lx, ly in ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))
+                            ]
+                            p_box = Polygon(corners)
+                            if safe_roof_poly.contains(p_box) and (ph_pad_box is None or not ph_pad_box.intersects(p_box)):
+                                placed_world_pts.append((ax, ay))
+                                if p_kind == "garden":
+                                    has_garden = True
+                                elif p_kind == "water_tower":
+                                    has_tower = True
+                                elif p_kind == "solar_array":
+                                    solar_placed += 1
+                                roof_prop_kinds[p_kind] = roof_prop_kinds.get(p_kind, 0) + 1
+                                roof_props.append(
+                                    {
+                                        "cx": round(ax - cx, 2),
+                                        "cy": round(ay - cy, 2),
+                                        "w": round(tw, 2),
+                                        "d": round(td, 2),
+                                        "h": round(bh, 2),
+                                        "angle": round(prop_ang, 4),
+                                        "kind": p_kind,
+                                        "color_idx": int((pal_i + slot_k) % 4),
+                                    }
+                                )
+                                roof_prop_total += 1
+                                break
+
+            # Sample minimum terrain height under footprint corners/centroid so walls stay grounded on slopes
+            c_pt = p.centroid
+            sample_pts = list(p.exterior.coords) + [(c_pt.x, c_pt.y)]
+            zs = sample_z_rel([pt[0] for pt in sample_pts], [pt[1] for pt in sample_pts])
+            z_base = float(zs.min()) if len(zs) else z_mean_rel
+            c_rel = [round(float(c_pt.x - cx), 3), round(float(c_pt.y - cy), 3)]
+            p_shifted = Polygon(
+                [(x - cx, y - cy) for x, y in p.exterior.coords],
+                [[(x - cx, y - cy) for x, y in r.coords] for r in p.interiors],
+            )
+            extra = {
+                "id": b_id,
+                "name": b_name,
+                "bldg_class": b_cls,
+                "bldg_subtype": b_sub,
+                "roof_shape": p_roof_shape,
+                "landmark_tag": landmark_tag,
+                "centroid_xy": c_rel,
+                "height_m": round(p_eff_h, 2),
+                "area_m2": round(float(p.area), 1),
+                "palette_idx": pal_i,
+                "has_parts": has_parts,
+            }
+            if roof_style:
+                extra["roof_style"] = roof_style
+            if lidar_penthouse:
+                extra["lidar_penthouse"] = lidar_penthouse
+            if roof_props:
+                extra["roof_props"] = roof_props
+            if matched_rule and matched_rule.get("anchor_tallest_part") and p.area >= 400.0:
+                ht = hero_top_by_bid.get(b_id)
+                if ht is not None:
+                    extra["hero_top"] = {
+                        "cx": round(ht["wx"] - cx, 2),
+                        "cy": round(ht["wy"] - cy, 2),
+                        "h": round(ht["h"], 2),
+                        "r": round(ht["r"], 2),
+                    }
+                else:
+                    extra["hero_top"] = {
+                        "cx": c_rel[0],
+                        "cy": c_rel[1],
+                        "h": round(p_eff_h, 2),
+                        "r": round(float(np.sqrt(p.area / np.pi)), 2),
+                    }
+
+            rec = _polygon_to_dict(p_shifted, z_base, extra)
+            if rec:
+                buildings_out.append(rec)
+                if b_name and b_id not in seen_named_ids:
+                    seen_named_ids.add(b_id)
+                    named_buildings_out.append(
+                        {
+                            "id": b_id,
+                            "name": b_name,
+                            "class": b_cls or b_sub or "building",
+                            "height_m": round(p_eff_h, 1),
+                            "x": c_rel[0],
+                            "y": c_rel[1],
+                            "z_anchor": round(z_base + min(p_eff_h, max(4.0, p_eff_h * 0.55)), 2),
+                        }
+                    )
+
+    parts_out: list[dict] = []
+    for idx, row in parts_gdf.iterrows():
+        p_id = str(row.get("building_id") or row.get("id") or f"bp_{idx}")
+        if p_id in suppress_part_bldg_ids:
+            continue
+        geom = row.geometry.simplify(0.35, preserve_topology=True)
+        polys = list(geom.geoms) if isinstance(geom, MultiPolygon) else ([geom] if isinstance(geom, Polygon) else [])
+        raw_h = row.get("height")
+        part_h = float(raw_h) if (raw_h is not None and np.isfinite(raw_h) and float(raw_h) > 0) else 10.0
+        raw_min_h = row.get("min_height")
+        min_h = float(raw_min_h) if (raw_min_h is not None and np.isfinite(raw_min_h) and float(raw_min_h) >= 0) else 0.0
+        if part_h <= min_h:
+            part_h = min_h + 4.0
+        p_roof = (_clean_str(row.get("roof_shape")) or "").lower()
+        pal_i = _palette_idx(p_id)
+        for p in polys:
+            if p.area < 12.0 or (p.area < 28.0 and (part_h - min_h) > 15.0):
+                continue
+            sample_pts = list(p.exterior.coords) + [(p.centroid.x, p.centroid.y)]
+            zs = sample_z_rel([pt[0] for pt in sample_pts], [pt[1] for pt in sample_pts])
+            z_base = float(zs.min()) if len(zs) else z_mean_rel
+            p_shifted = Polygon(
+                [(x - cx, y - cy) for x, y in p.exterior.coords],
+                [[(x - cx, y - cy) for x, y in r.coords] for r in p.interiors],
+            )
+            rec = _polygon_to_dict(
+                p_shifted,
+                z_base,
+                {
+                    "id": p_id,
+                    "roof_shape": p_roof,
+                    "min_height_m": round(min_h, 2),
+                    "height_m": round(part_h, 2),
+                    "area_m2": round(float(p.area), 1),
+                    "palette_idx": pal_i,
+                },
+            )
+            if rec:
+                parts_out.append(rec)
+
+    # 3. Parks (split green parks vs paved civic plazas) & Water — loaded first so wide-water bridges stay elevated
+    def _export_flat_polys(gdf: gpd.GeoDataFrame, subtract_geom=None) -> tuple[list[dict], list]:
+        items: list[dict] = []
+        raw_polys: list = []
+        for _, row in gdf.iterrows():
+            geom = row.geometry.simplify(0.5, preserve_topology=True)
+            if subtract_geom is not None and geom is not None and not geom.is_empty:
+                geom = geom.difference(subtract_geom).buffer(0)
+            if geom is None or geom.is_empty:
+                continue
+            polys = list(geom.geoms) if isinstance(geom, MultiPolygon) else ([geom] if isinstance(geom, Polygon) else [])
+            for p in polys:
+                if p.area < 12.0:
+                    continue
+                raw_polys.append(p)
+                c = p.centroid
+                zb = float(sample_z_rel([c.x], [c.y])[0])
+                p_shifted = Polygon(
+                    [(x - cx, y - cy) for x, y in p.exterior.coords],
+                    [[(x - cx, y - cy) for x, y in r.coords] for r in p.interiors],
+                )
+                rec = _polygon_to_dict(p_shifted, zb, {"name": _clean_str(row.get("primary_name")) or ""})
+                pminx_s, pminy_s, pmaxx_s, pmaxy_s = p_shifted.bounds
+                if rec and max(pmaxx_s - pminx_s, pmaxy_s - pminy_s) > 12.0:
+                    tris_geom = constrained_delaunay_triangles(segmentize(p_shifted, max_segment_length=10.0))
+                    raw_t = []
+                    for g in getattr(tris_geom, "geoms", [tris_geom]):
+                        if isinstance(g, Polygon):
+                            ring = _clean_ring(g.exterior.coords)
+                            if len(ring) == 3:
+                                raw_t.append([(float(q[0]), float(q[1])) for q in ring])
+                    if raw_t:
+                        sub_t = _subdivide_long_tris(raw_t, max_edge_m=12.0, max_passes=7)
+                        rec["roof_tris"] = [[[round(pt[0], 3), round(pt[1], 3)] for pt in tri] for tri in sub_t]
+                if rec:
+                    items.append(rec)
+        return items, raw_polys
+
+    water_gdf = _read("water", clip_geoms=True)
+    water_out, water_polys_raw = _export_flat_polys(water_gdf)
+    water_union = unary_union(water_polys_raw).buffer(1.5) if water_polys_raw else None
+    large_water_polys = [wp for wp in water_polys_raw if wp.area >= 400.0]
+    water_union_large = unary_union(large_water_polys) if large_water_polys else None
+
+    parks_land_gdf = _read("parks_land", clip_geoms=True)
+    if len(parks_land_gdf) > 0:
+        pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
+        pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
+        is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
+        plazas_gdf = parks_land_gdf[is_plaza_mask]
+        green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+    else:
+        plazas_gdf = parks_land_gdf
+        green_parks_gdf = parks_land_gdf
+
+    plazas_out, plaza_polys_raw = _export_flat_polys(plazas_gdf)
+    sub_parts = []
+    if plaza_polys_raw:
+        sub_parts.append(unary_union(plaza_polys_raw).buffer(0.25))
+    if water_polys_raw:
+        sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
+    park_subtract = unary_union(sub_parts) if sub_parts else None
+    parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract)
+
+    # 4. Line ribbons: roads, pedestrian, rail (with elevated bridge decks over wide water crossings)
+    def _export_lines(gdf: gpd.GeoDataFrame, group_col: str | None = None) -> list[dict]:
+        items: list[dict] = []
+        has_class = "class" in gdf.columns
+        for _, row in gdf.iterrows():
+            geom = row.geometry
+            lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+            grp = str(row.get(group_col) or "") if group_col else ""
+            r_cls = (_clean_str(row.get("class")) or "").lower() if has_class else ""
+            for ln in lines:
+                if not isinstance(ln, LineString) or ln.length < 1.0:
+                    continue
+                pts = _densify_line(ln, step_m=6.0)
+                pxs = [p[0] for p in pts]
+                pys = [p[1] for p in pts]
+                zs = sample_z_rel(pxs, pys)
+                zs = _elevate_water_crossings(pxs, pys, zs, water_union_large, clearance_m=3.2)
+                coords_3d = [
+                    [round(p[0] - cx, 3), round(p[1] - cy, 3), round(float(z), 3)]
+                    for p, z in zip(pts, zs)
+                ]
+                items.append({"coords": coords_3d, "group": grp, "road_class": r_cls})
+        return items
+
+    roads_gdf = _read("roads", clip_geoms=True)
+    ped_gdf = _read("pedestrian", clip_geoms=True)
+    rail_gdf = _read("rail", clip_geoms=True)
+    # Keep major road centerlines for dashed lane markings
+    roads_major_gdf = roads_gdf[roads_gdf["network_group"] == "road_major"] if len(roads_gdf) > 0 else roads_gdf
+    has_road_cls = len(roads_gdf) > 0 and "class" in roads_gdf.columns
+    has_road_subcls = len(roads_gdf) > 0 and "subclass" in roads_gdf.columns
+
+    is_motorway = roads_gdf["class"].astype(str).str.lower() == "motorway" if has_road_cls else False
+    is_parking_aisle = roads_gdf["subclass"].astype(str).str.lower() == "parking_aisle" if has_road_subcls else False
+
+    roads_for_sidewalks = roads_gdf[~(is_motorway | is_parking_aisle)] if len(roads_gdf) > 0 else roads_gdf
+    roads_parking_aisles = roads_gdf[is_parking_aisle] if (len(roads_gdf) > 0 and has_road_subcls) else roads_gdf.iloc[0:0]
+    roads_non_access = roads_gdf[roads_gdf["network_group"].isin(["road_major", "road_local"])] if len(roads_gdf) > 0 else roads_gdf
+
+    net_seg_m = 5.0
+    roads_out = _export_lines(roads_major_gdf, "network_group")
+    rail_trams_gdf = rail_gdf[rail_gdf["class"].astype(str).str.lower() == "tram"] if (len(rail_gdf) > 0 and "class" in rail_gdf.columns) else rail_gdf.iloc[0:0]
+    tram_lines_out = _export_lines(rail_trams_gdf, None)
+
+    def _collect_line_widths(gdf: gpd.GeoDataFrame, width_map: dict[str, float], default_w: float) -> list[tuple[LineString, float]]:
+        out_lw: list[tuple[LineString, float]] = []
+        for _, row in gdf.iterrows():
+            grp = str(row.get("network_group") or "")
+            hw = width_map.get(grp, default_w)
+            geom = row.geometry
+            for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
+                if isinstance(ln, LineString) and ln.length >= 0.5:
+                    out_lw.append((ln, hw))
+        return out_lw
+
+    road_lw = _collect_line_widths(roads_gdf, {"road_major": 5.4, "road_local": 3.6, "access": 2.2}, 3.0)
+    road_major_lw = _collect_line_widths(roads_major_gdf, {"road_major": 5.4}, 5.4)
+    sidewalk_road_lw = _collect_line_widths(roads_for_sidewalks, {"road_major": 7.5, "road_local": 5.0, "access": 3.0}, 4.5)
+    ped_lw = _collect_line_widths(ped_gdf, {}, 1.45)
+    rail_lw = _collect_line_widths(rail_gdf, {}, 1.15)
+
+    roads_poly = _union_lines_geom(road_lw)
+    roads_major_poly = _union_lines_geom(road_major_lw)
+    roads_non_access_poly = _union_lines_geom(_collect_line_widths(roads_non_access, {"road_major": 5.4, "road_local": 3.6}, 3.6))
+    sidewalks_raw = _union_lines_geom(sidewalk_road_lw + ped_lw)
+    # Subtract road surfaces with positive clearance so sidewalks never overlap under asphalt
+    if sidewalks_raw is not None and roads_poly is not None:
+        sidewalks_poly = sidewalks_raw.difference(roads_poly.buffer(0.15, quad_segs=2)).buffer(0)
+    else:
+        sidewalks_poly = sidewalks_raw
+    rail_poly = _union_lines_geom(rail_lw)
+
+    sidewalks_tris = _poly_to_3d_tris(sidewalks_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
+    roads_tris = _poly_to_3d_tris(roads_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
+    roads_major_tris = _poly_to_3d_tris(roads_major_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
+    rail_tris = _poly_to_3d_tris(rail_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
+
+    bldg_base_union = unary_union(building_polys_for_trees) if building_polys_for_trees else None
+    bldg_union = bldg_base_union.buffer(3.5, quad_segs=3) if bldg_base_union is not None else None
+    bldg_union_tight = bldg_base_union.buffer(0.5, quad_segs=2) if bldg_base_union is not None else None
+    bldg_union_car = bldg_base_union.buffer(1.8, quad_segs=2) if bldg_base_union is not None else None
+    road_union = unary_union(roads_gdf.geometry.tolist()).buffer(5.5, quad_segs=3) if len(roads_gdf) > 0 else None
+    ped_union = unary_union(ped_gdf.geometry.tolist()).buffer(1.8, quad_segs=3) if len(ped_gdf) > 0 else None
+    park_union = unary_union(park_polys_raw) if park_polys_raw else None
+    plaza_union = unary_union(plaza_polys_raw) if plaza_polys_raw else None
+
+    # 4b. Surface parking lot pads & vectorized parked cars (capped at <= max_parked_cars)
+    rng = np.random.default_rng(42)
+    render_limits = cfg.get("render_limits", {})
+    cfg_max_total_cars = int(render_limits.get("max_total_cars", 1000))
+    cfg_max_parked = int(render_limits.get("max_parked_cars", 850))
+    active_area_ratio = min(1.0, ((bmaxx - bminx) * (bmaxy - bminy)) / max(1.0, core_w * core_h))
+    eff_max_parked = max(120, int(round(cfg_max_parked * active_area_ratio))) if clip_bbox_metric is not None else cfg_max_parked
+
+    parking_lots_tris: list[list[list[float]]] = []
+    parked_cars_out: list[list] = []
+    if len(roads_parking_aisles) > 0:
+        aisle_lw = _collect_line_widths(roads_parking_aisles, {}, 6.8)
+        lots_poly = _union_lines_geom(aisle_lw)
+        if lots_poly is not None:
+            for blocker in (bldg_union_tight, park_union, plaza_union, water_union):
+                if blocker is not None:
+                    lots_poly = lots_poly.difference(blocker)
+            if roads_non_access_poly is not None:
+                lots_poly = lots_poly.difference(roads_non_access_poly.buffer(0.2))
+            lots_poly = lots_poly.buffer(0)
+            if not lots_poly.is_empty:
+                parking_lots_tris = _poly_to_3d_tris(lots_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m)
+                lots_safe = lots_poly.buffer(-1.1)
+                if lots_safe.is_empty:
+                    lots_safe = lots_poly
+
+                raw_px_list: list[float] = []
+                raw_py_list: list[float] = []
+                raw_ang_list: list[float] = []
+
+                for _, row in roads_parking_aisles.iterrows():
+                    geom = row.geometry
+                    lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+                    for ln in lines:
+                        if not isinstance(ln, LineString) or ln.length < 9.0:
+                            continue
+                        for dist in np.arange(4.0, ln.length - 3.5, 4.4):
+                            p0 = ln.interpolate(dist)
+                            p1 = ln.interpolate(min(ln.length, dist + 0.8))
+                            dx, dy = p1.x - p0.x, p1.y - p0.y
+                            seg_l = float(np.hypot(dx, dy))
+                            if seg_l < 1e-4:
+                                continue
+                            line_ang = float(np.arctan2(dy, dx))
+                            nx, ny = -dy / seg_l, dx / seg_l
+                            for side in (-1.0, 1.0):
+                                if rng.random() >= 0.38:
+                                    continue
+                                raw_px_list.append(float(p0.x + side * nx * 4.0))
+                                raw_py_list.append(float(p0.y + side * ny * 4.0))
+                                raw_ang_list.append(line_ang + (np.pi * 0.5))
+
+                if raw_px_list:
+                    rpx = np.asarray(raw_px_list, dtype=float)
+                    rpy = np.asarray(raw_py_list, dtype=float)
+                    rang = np.asarray(raw_ang_list, dtype=float)
+                    ok = contains_xy(lots_safe, rpx, rpy)
+                    if roads_poly is not None:
+                        ok &= ~contains_xy(roads_poly, rpx, rpy)
+                    if bldg_union_car is not None:
+                        ok &= ~contains_xy(bldg_union_car, rpx, rpy)
+                    rpx, rpy, rang = rpx[ok], rpy[ok], rang[ok]
+
+                    car_cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
+                    car_cand_list: list[tuple[float, float, float, int]] = []
+                    car_idx_counter = 0
+                    for px_v, py_v, c_ang in zip(rpx, rpy, rang):
+                        px, py = float(px_v), float(py_v)
+                        cell = (int(px // 3.6), int(py // 3.6))
+                        too_close = False
+                        for dxc in (-1, 0, 1):
+                            for dyc in (-1, 0, 1):
+                                for ox, oy in car_cells.get((cell[0] + dxc, cell[1] + dyc), ()):
+                                    if (px - ox) ** 2 + (py - oy) ** 2 < (3.6 * 3.6):
+                                        too_close = True
+                                        break
+                                if too_close:
+                                    break
+                            if too_close:
+                                break
+                        if not too_close:
+                            car_cells.setdefault(cell, []).append((px, py))
+                            car_cand_list.append((px, py, float(c_ang), car_idx_counter % 6))
+                            car_idx_counter += 1
+
+                    if len(car_cand_list) > eff_max_parked:
+                        keep_idxs = np.sort(rng.choice(len(car_cand_list), size=eff_max_parked, replace=False))
+                        car_cand_list = [car_cand_list[int(i)] for i in keep_idxs]
+
+                    if car_cand_list:
+                        czs = sample_z_rel([c[0] for c in car_cand_list], [c[1] for c in car_cand_list])
+                        for (px, py, c_ang, col_i), cz in zip(car_cand_list, czs):
+                            parked_cars_out.append([
+                                round(px - cx, 3),
+                                round(py - cy, 3),
+                                round(float(cz), 3),
+                                round(float(c_ang), 3),
+                                col_i,
+                            ])
+
+    # 4c. Civic plaza furniture anchors (patios & benches)
+    plaza_props_out: list[dict] = []
+    plaza_raw_cands: list[tuple[float, float, str, float, int]] = []
+    for p_idx_pl, p in enumerate(plaza_polys_raw):
+        if p.area < 100.0:
+            continue
+        safe_pl = p.buffer(-2.5)
+        if safe_pl.is_empty:
+            continue
+        pxs, pys = _sample_poly_grid(p, erode_m=2.8)
+        if len(pxs) == 0:
+            continue
+        ok_pl = contains_xy(safe_pl, pxs, pys)
+        if bldg_union_tight is not None:
+            ok_pl &= ~contains_xy(bldg_union_tight, pxs, pys)
+        if roads_poly is not None:
+            ok_pl &= ~dwithin(roads_poly, points(pxs, pys), 1.0)
+        if water_union is not None:
+            ok_pl &= ~contains_xy(water_union, pxs, pys)
+        pxs, pys = pxs[ok_pl], pys[ok_pl]
+        if len(pxs) == 0:
+            continue
+        pl_seed = int(hashlib.md5(f"{round(p.centroid.x, 1)}_{round(p.centroid.y, 1)}".encode("utf-8")).hexdigest()[:8], 16)
+        pl_rng = np.random.default_rng(pl_seed)
+        target_pl = min(4, max(1, int(p.area // 260.0) + 1))
+        order_pl = pl_rng.permutation(len(pxs))
+        placed_pl: list[tuple[float, float]] = []
+        for idx_pl in order_pl:
+            if len(placed_pl) >= target_pl:
+                break
+            ax, ay = float(pxs[idx_pl]), float(pys[idx_pl])
+            if any((ax - ox) ** 2 + (ay - oy) ** 2 < 64.0 for ox, oy in placed_pl):
+                continue
+            placed_pl.append((ax, ay))
+            k_pl = "patio" if (len(placed_pl) % 2 == 1) else "bench"
+            ang_pl = round(float(pl_rng.uniform(0.0, np.pi)), 3)
+            plaza_raw_cands.append((ax, ay, k_pl, ang_pl, (p_idx_pl + len(placed_pl)) % 4))
+
+    if plaza_raw_cands:
+        pzs = sample_z_rel([q[0] for q in plaza_raw_cands], [q[1] for q in plaza_raw_cands])
+        for (ax, ay, k_pl, ang_pl, col_pl), pz in zip(plaza_raw_cands, pzs):
+            plaza_props_out.append(
+                {
+                    "kind": k_pl,
+                    "x": round(ax - cx, 3),
+                    "y": round(ay - cy, 3),
+                    "z": round(float(pz), 3),
+                    "ang": ang_pl,
+                    "color_idx": col_pl,
+                }
+            )
+
+    # 4d. Micro-district landmarks (configured point_landmarks + highway gantries + park fountains)
+    to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+    ring_fountain_world_pts: list[tuple[float, float]] = []
+
+    for pl_def in point_landmark_defs:
+        px_l, py_l = to_metric.transform(float(pl_def["lon"]), float(pl_def["lat"]))
+        if active_poly.contains(Point(px_l, py_l)):
+            pz_l = float(sample_z_rel([px_l], [py_l])[0])
+            entry = {
+                "type": str(pl_def["type"]),
+                "name": str(pl_def.get("name") or ""),
+                "x": round(float(px_l - cx), 3),
+                "y": round(float(py_l - cy), 3),
+                "z_base": round(pz_l, 3),
+            }
+            if "angle_rad" in pl_def:
+                entry["angle_rad"] = float(pl_def["angle_rad"])
+            if "length_m" in pl_def:
+                entry["length_m"] = float(pl_def["length_m"])
+            special_landmarks.append(entry)
+            if pl_def.get("type") == "ring_fountain":
+                ring_fountain_world_pts.append((float(px_l), float(py_l)))
+
+    # Overhead highway signage gantries along main motorway spines
+    if len(roads_gdf) > 0 and "class" in roads_gdf.columns:
+        mway_mask = roads_gdf["class"].astype(str).str.lower() == "motorway"
+        if "subclass" in roads_gdf.columns:
+            mway_mask = mway_mask & (roads_gdf["subclass"].astype(str).str.lower() != "link")
+        gantry_pts: list[tuple[float, float]] = []
+        for _, mrow in roads_gdf[mway_mask].iterrows():
+            geom = mrow.geometry
+            for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
+                if not isinstance(ln, LineString) or ln.length < 45.0:
+                    continue
+                d_start = min(55.0, ln.length * 0.5)
+                for dist in np.arange(d_start, ln.length - 15.0, 180.0):
+                    gp0 = ln.interpolate(dist)
+                    gp1 = ln.interpolate(min(ln.length, dist + 1.0))
+                    gx, gy = float(gp0.x), float(gp0.y)
+                    if not active_poly.contains(Point(gx, gy)):
+                        continue
+                    if any((gx - ox) ** 2 + (gy - oy) ** 2 < (110.0 * 110.0) for ox, oy in gantry_pts):
+                        continue
+                    gantry_pts.append((gx, gy))
+                    g_ang = float(np.arctan2(gp1.y - gp0.y, gp1.x - gp0.x))
+                    gz_gantry = float(sample_z_rel([gx], [gy])[0])
+                    special_landmarks.append(
+                        {
+                            "type": "highway_gantry",
+                            "x": round(gx - cx, 3),
+                            "y": round(gy - cy, 3),
+                            "z_base": round(gz_gantry, 3),
+                            "angle_rad": round(g_ang, 4),
+                            "width_m": 15.0,
+                        }
+                    )
+
+    # Decorative park water fountains in larger parks away from any ring fountain
+    park_fountain_pts: list[tuple[float, float]] = list(ring_fountain_world_pts)
+    pf_added = 0
+    for pk_p in sorted(park_polys_raw, key=lambda g: g.area, reverse=True):
+        if pf_added >= 5 or pk_p.area < 1600.0:
+            break
+        safe_pf = pk_p.buffer(-5.0)
+        if safe_pf.is_empty:
+            continue
+        cand_pt = pk_p.centroid if safe_pf.contains(pk_p.centroid) else safe_pf.representative_point()
+        px_f, py_f = float(cand_pt.x), float(cand_pt.y)
+        pt_f = Point(px_f, py_f)
+        if bldg_union_tight is not None and bldg_union_tight.contains(pt_f):
+            continue
+        if roads_poly is not None and dwithin(roads_poly, pt_f, 3.0):
+            continue
+        if water_union is not None and water_union.contains(pt_f):
+            continue
+        if any((px_f - ox) ** 2 + (py_f - oy) ** 2 < (70.0 * 70.0) for ox, oy in park_fountain_pts):
+            continue
+        park_fountain_pts.append((px_f, py_f))
+        pfz = float(sample_z_rel([px_f], [py_f])[0])
+        special_landmarks.append(
+            {
+                "type": "park_fountain",
+                "x": round(px_f - cx, 3),
+                "y": round(py_f - cy, 3),
+                "z_base": round(pfz, 3),
+            }
+        )
+        pf_added += 1
+
+    # 5. Deterministic Low-Poly Trees (parks + major road boulevards, cleared from buildings/roads/water)
+
+    def _is_clear(pt: Point) -> bool:
+        if bldg_union is not None and bldg_union.contains(pt):
+            return False
+        if road_union is not None and road_union.contains(pt):
+            return False
+        if ped_union is not None and ped_union.contains(pt):
+            return False
+        if water_union is not None and water_union.contains(pt):
+            return False
+        return True
+
+    trees_out: list[list[float]] = []
+    tree_mode = "synthetic_grid"
+
+    if naip_bands is not None and dsm_arr is not None:
+        tree_mode = "naip_ndvi_lidar_chm"
+        gx_t = np.arange(bminx + 1.5, bmaxx, 3.0)
+        gy_t = np.arange(bminy + 1.5, bmaxy, 3.0)
+        txx, tyy = np.meshgrid(gx_t, gy_t)
+        cxs, cys = txx.ravel(), tyy.ravel()
+
+        r_v, g_v, _, nir_v = _sample_naip_rgbnir(cxs, cys)
+        ndvi_v = (nir_v - r_v) / (nir_v + r_v + 1e-5)
+        dsm_v, dsm_ok = _sample_dsm_abs(cxs, cys)
+        dem_v = sample_z_rel(cxs, cys) + z_min_m
+        chm_v = dsm_v - dem_v
+
+        veg_mask = dsm_ok & (ndvi_v >= 0.18) & (g_v >= r_v * 0.92) & (chm_v >= 2.2) & (chm_v <= 30.0)
+        cxs, cys, chm_v = cxs[veg_mask], cys[veg_mask], chm_v[veg_mask]
+
+        if len(cxs) > 0:
+            clear_mask = np.ones(len(cxs), dtype=bool)
+            for blocker in (bldg_union, road_union, ped_union, water_union):
+                if blocker is not None:
+                    clear_mask &= ~contains_xy(blocker, cxs, cys)
+            cxs, cys, chm_v = cxs[clear_mask], cys[clear_mask], chm_v[clear_mask]
+
+        if len(cxs) > 0:
+            in_park = contains_xy(park_union, cxs, cys) if park_union is not None else np.zeros(len(cxs), dtype=bool)
+            # Process park canopies first, taller canopies first, with slight jittered order
+            order = np.lexsort((-chm_v, ~in_park))
+            kept_pts: list[tuple[float, float, float, bool]] = []
+            occ_cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
+            cell_sz = 6.5
+
+            for idx_k in order:
+                tx = float(cxs[idx_k])
+                ty = float(cys[idx_k])
+                chm = float(chm_v[idx_k])
+                is_pk = bool(in_park[idx_k])
+                min_dist = 6.5 if is_pk else 8.5
+                min_d2 = min_dist * min_dist
+                cell = (int(tx // cell_sz), int(ty // cell_sz))
+                too_close = False
+                for dx_c in (-2, -1, 0, 1, 2):
+                    for dy_c in (-2, -1, 0, 1, 2):
+                        for ox, oy in occ_cells.get((cell[0] + dx_c, cell[1] + dy_c), ()):
+                            if (tx - ox) ** 2 + (ty - oy) ** 2 < min_d2:
+                                too_close = True
+                                break
+                        if too_close:
+                            break
+                    if too_close:
+                        break
+                if not too_close:
+                    occ_cells.setdefault(cell, []).append((tx, ty))
+                    kept_pts.append((tx, ty, chm, is_pk))
+
+            if kept_pts:
+                tzs = sample_z_rel([p[0] for p in kept_pts], [p[1] for p in kept_pts])
+                for ((tx, ty, chm, _), tz) in zip(kept_pts, tzs):
+                    scale = round(float(np.clip(chm / 9.0, 0.72, 1.55)), 2)
+                    t_hash = int(hashlib.md5(f"{round(tx, 1)}_{round(ty, 1)}".encode("utf-8")).hexdigest()[:8], 16)
+                    variant = int(t_hash % 60)
+                    trees_out.append([round(tx - cx, 3), round(ty - cy, 3), round(float(tz), 3), scale, variant])
+    else:
+        tree_candidates: list[tuple[float, float]] = []
+        occupied_cells: set[tuple[int, int]] = set()
+        min_tree_cell_m = 7.5
+
+        def _try_add_tree(tx: float, ty: float, pt: Point) -> None:
+            cell = (int(tx // min_tree_cell_m), int(ty // min_tree_cell_m))
+            for dx_c in (-1, 0, 1):
+                for dy_c in (-1, 0, 1):
+                    if (cell[0] + dx_c, cell[1] + dy_c) in occupied_cells:
+                        if dx_c == 0 and dy_c == 0:
+                            return
+            if _is_clear(pt):
+                occupied_cells.add(cell)
+                tree_candidates.append((tx, ty))
+
+        # Park trees (denser jittered 10m grid)
+        if park_polys_raw:
+            park_union = unary_union(park_polys_raw)
+            pminx, pminy, pmaxx, pmaxy = park_union.bounds
+            xs = np.arange(max(pminx, bminx), min(pmaxx, bmaxx), 10.0)
+            ys = np.arange(max(pminy, bminy), min(pmaxy, bmaxy), 10.0)
+            for gx_pt in xs:
+                for gy_pt in ys:
+                    jx = float(gx_pt + rng.uniform(-3.2, 3.2))
+                    jy = float(gy_pt + rng.uniform(-3.2, 3.2))
+                    pt = Point(jx, jy)
+                    if park_union.contains(pt):
+                        _try_add_tree(jx, jy, pt)
+
+        # Street trees along major avenues (~18m spacing) & local streets (~24m spacing)
+        if len(roads_gdf) > 0:
+            for grp_name, spacing_m, offset_m in (("road_major", 18.0, 7.2), ("road_local", 24.0, 5.2)):
+                sub_roads = roads_gdf[roads_gdf["network_group"] == grp_name]
+                for _, row in sub_roads.iterrows():
+                    geom = row.geometry
+                    lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+                    for ln in lines:
+                        if not isinstance(ln, LineString) or ln.length < 18.0:
+                            continue
+                        for dist in np.arange(10.0, ln.length - 6.0, spacing_m):
+                            p0 = ln.interpolate(dist)
+                            p1 = ln.interpolate(min(ln.length, dist + 1.0))
+                            dx, dy = p1.x - p0.x, p1.y - p0.y
+                            norm = float(np.hypot(dx, dy))
+                            if norm < 1e-6:
+                                continue
+                            nx, ny = -dy / norm, dx / norm
+                            for side in (-1.0, 1.0):
+                                tx = float(p0.x + side * nx * offset_m)
+                                ty = float(p0.y + side * ny * offset_m)
+                                pt = Point(tx, ty)
+                                if active_poly.contains(pt):
+                                    _try_add_tree(tx, ty, pt)
+
+        if tree_candidates:
+            tzs = sample_z_rel([p[0] for p in tree_candidates], [p[1] for p in tree_candidates])
+            for ((tx, ty), tz) in zip(tree_candidates, tzs):
+                scale = round(float(rng.uniform(0.78, 1.28)), 2)
+                t_hash = int(hashlib.md5(f"{round(tx, 1)}_{round(ty, 1)}".encode("utf-8")).hexdigest()[:8], 16)
+                variant = int(t_hash % 60)
+                trees_out.append([round(tx - cx, 3), round(ty - cy, 3), round(float(tz), 3), scale, variant])
+
+    scene_data = {
+        "project_id": project_id,
+        "city": cfg.get("city", ""),
+        "description": cfg.get("description", ""),
+        "biome": cfg.get("biome", "temperate"),
+        "max_total_cars": cfg_max_total_cars,
+        "crs_metric": crs_metric,
+        "origin_utm": [round(cx, 3), round(cy, 3)],
+        "core_size_m": [round(core_w, 2), round(core_h, 2)],
+        "buffered_size_m": [round(bmaxx - bminx, 2), round(bmaxy - bminy, 2)],
+        "z_min_m": round(z_min_m, 2),
+        "z_mean_rel_m": round(z_mean_rel, 2),
+        "terrain_grid": terrain_grid,
+        "buildings": buildings_out,
+        "building_parts": parts_out,
+        "special_landmarks": special_landmarks,
+        "named_buildings": named_buildings_out,
+        "roads": roads_out,
+        "tram_lines": tram_lines_out,
+        "roads_tris": roads_tris,
+        "roads_major_tris": roads_major_tris,
+        "sidewalks_tris": sidewalks_tris,
+        "rail_tris": rail_tris,
+        "parks": parks_out,
+        "plazas": plazas_out,
+        "plaza_props": plaza_props_out,
+        "parking_lots_tris": parking_lots_tris,
+        "parked_cars": parked_cars_out,
+        "water": water_out,
+        "trees": trees_out,
+    }
+
+    out_path = out_path_override or resolve_path(f"rendering/geometry/{project_id}_scene.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(scene_data, separators=(",", ":")), encoding="utf-8")
+    print(
+        f"Exported scene JSON -> {out_path.name} ({round(out_path.stat().st_size / (1024 * 1024), 2)} MB) "
+        f"in {time.perf_counter() - t_exp_start:.1f}s: "
+        f"{len(buildings_out)} buildings, {len(parts_out)} parts, "
+        f"{len(roads_tris)} road tris, {len(sidewalks_tris)} sidewalk tris, "
+        f"{len(parking_lots_tris)} lot tris, {len(parked_cars_out)} parked cars, "
+        f"{len(plazas_out)} plazas ({len(plaza_props_out)} props), "
+        f"{roof_prop_total} roof props, {len(trees_out)} trees ({tree_mode})"
+    )
+    print(
+        f"Detail pass metrics -> lidar_height_upgraded={lidar_height_upgraded}, "
+        f"lidar_penthouses={lidar_penthouse_count}, roof_styles={roof_style_counts}, "
+        f"roof_prop_kinds={roof_prop_kinds}"
+    )
+    print(
+        f"Hero & micro-district metrics -> hero_tags={hero_tag_counts}, "
+        f"special_landmarks={len(special_landmarks)}, tram_lines={len(tram_lines_out)}"
+    )
+    return out_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export Tiny World metric 3D scene JSON")
+    parser.add_argument("--config", required=True, help="Path to city YAML config")
+    args = parser.parse_args()
+    export_scene(load_config(args.config))
+
+
+if __name__ == "__main__":
+    main()

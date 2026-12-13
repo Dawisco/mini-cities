@@ -19,22 +19,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import load_config, resolve_path
 
-HUB_PORTALS = [
-    {
-        "portal_name": "City of Atlanta Department of City Planning GIS",
-        "search_api": "https://gis.atlantaga.gov/api/search/v1/collections/dataset/items",
-        "base_web": "https://gis.atlantaga.gov/",
-        "queries": ["building", "sidewalk", "trail"],
-    },
-    {
-        "portal_name": "Atlanta Regional Commission (ARC) Open Data Hub",
-        "search_api": "https://opendata.atlantaregional.com/api/search/v1/collections/dataset/items",
-        "base_web": "https://opendata.atlantaregional.com/",
-        "queries": ["building", "sidewalk", "trail"],
-    },
-]
-
-
 def _read_layer_metric(gpkg_path: Path, layer_name: str, crs_metric: str) -> gpd.GeoDataFrame:
     available = {row[0] for row in pyogrio.list_layers(gpkg_path)}
     if layer_name not in available:
@@ -129,9 +113,9 @@ def _audit_height_gaps(buildings: gpd.GeoDataFrame) -> dict:
     }
 
 
-def _query_arcgis_hubs() -> list[dict]:
+def _query_arcgis_hubs(portals: list[dict]) -> list[dict]:
     findings: list[dict] = []
-    for portal in HUB_PORTALS:
+    for portal in portals:
         portal_res = {
             "portal_name": portal["portal_name"],
             "base_web": portal["base_web"],
@@ -179,8 +163,9 @@ def _render_markdown(cfg: dict, benchmark: dict, audit: dict) -> str:
     bc = benchmark["buildings_coverage"]
     sizes = benchmark["disk_sizes_mb"]
     dem = benchmark["dem"]
+    rail_label = cfg.get("rail_label", "Rail / Transit")
     lines = [
-        f"# {cfg.get('city', 'Downtown Atlanta')} — Geographic Data Audit",
+        f"# {cfg.get('city', 'City Study Area')} — Geographic Data Audit",
         "",
         f"- **Project ID:** `{cfg['project_id']}`",
         f"- **Core Bounding Box:** `{benchmark['core_bbox']}`",
@@ -197,7 +182,7 @@ def _render_markdown(cfg: dict, benchmark: dict, audit: dict) -> str:
         f"| **3D Building Parts** | **{benchmark['layers'].get('building_parts', 0)}** |",
         f"| **Roads** | **{benchmark['layers'].get('roads', 0)}** segments |",
         f"| **Explicit Walkways & Stairs** | **{benchmark['layers'].get('pedestrian', 0)}** segments |",
-        f"| **Rail / MARTA** | **{benchmark['layers'].get('rail', 0)}** segments |",
+        f"| **{rail_label}** | **{benchmark['layers'].get('rail', 0)}** segments |",
         f"| **Parks & Plazas** | **{benchmark['layers'].get('parks_land', 0)}** polygons |",
         f"| **Water Features** | **{benchmark['layers'].get('water', 0)}** features |",
         f"| **Places (POIs)** | **{benchmark['layers'].get('places', 0)}** points |",
@@ -248,7 +233,7 @@ def _render_markdown(cfg: dict, benchmark: dict, audit: dict) -> str:
         "",
         "---",
         "",
-        "## 4. Municipal & Regional GIS Portal Audit (Atlanta / ARC)",
+        f"## 4. Municipal & Regional GIS Portal Audit ({cfg.get('city', 'City')})",
         "",
     ])
     for portal in audit["municipal_portals"]:
@@ -271,7 +256,7 @@ def _render_markdown(cfg: dict, benchmark: dict, audit: dict) -> str:
         "## 5. Single-GeoPackage Scaling Verdict (`Ether` Laptop)",
         "",
         f"- **Raw Downloads:** `{sizes['original_downloads_mb']} MB`",
-        f"- **Master GeoPackage (`atlanta.gpkg`):** `{sizes['gpkg_mb']} MB`",
+        f"- **Master GeoPackage (`{Path(cfg['outputs']['gpkg']).name}`):** `{sizes['gpkg_mb']} MB`",
         f"- **DEM GeoTIFF:** `{sizes['dem_mb']} MB`",
         f"- **Processing Time:** `{benchmark['processing_seconds']} s`",
         f"- **Peak Working Set RAM:** `{benchmark['peak_rss_mb']} MB` (budget: `16,384–24,576 MB`)",
@@ -305,7 +290,7 @@ def run_audit(cfg: dict) -> dict:
         places,
     )
     height_gaps = _audit_height_gaps(buildings)
-    municipal_portals = _query_arcgis_hubs()
+    municipal_portals = _query_arcgis_hubs(cfg.get("municipal_portals", []))
 
     gpkg_mb = benchmark["disk_sizes_mb"]["gpkg_mb"]
     verdict = (
@@ -335,7 +320,7 @@ def run_audit(cfg: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tiny World city data audit")
-    parser.add_argument("--config", default="projects/downtown_atlanta/downtown.yaml")
+    parser.add_argument("--config", required=True, help="Path to city YAML config")
     args = parser.parse_args()
     cfg = load_config(args.config)
     run_audit(cfg)

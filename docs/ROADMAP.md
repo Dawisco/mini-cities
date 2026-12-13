@@ -36,36 +36,54 @@
 
 ---
 
-## Milestone 3 — Stylized Isometric Rendering Prototype & Style Presets (Stage B)
-**Goal**: Verify that the validated GeoPackage renders cleanly as a warm, medium-detail 45-degree isometric illustration on the RTX 4060 at \$0 software cost (avoiding flat gray blocks), with a locked-camera preset structure ready for multiple visual styles.
-
-- Reference visual targets in `docs/STYLE_GUIDE.md` and `docs/import/style_refs/` (`normal`, `night`, `cyber`).
-- Install **Blender 4.x** and configure GPU rendering on the RTX 4060 (target ≤ 6 GB VRAM) while leaving Intel Iris Xe as the desktop display adapter.
-- Build a repeatable Python-to-Blender pipeline (`rendering/`) with a **locked 45° orthographic camera rig**—evaluating a headless Python GeoPackage loader alongside Blosm/BlenderGIS helpers (strictly without Google 3D Tiles).
-- Build **Style #1 (`normal`)** under `rendering/styles/normal/` per `docs/STYLE_GUIDE.md` using **stylized NPR/toon + ink-outline** shading (Eevee cel/toon shaders, warm shadows, Freestyle/Line Art outlines, procedural window/roof details, low-poly trees) and export **color + shared depth-map PNGs** to `output/previews/` and `output/tiles/normal/`.
-- Structure presets modularly under `rendering/styles/<style_id>/` so rendering Styles #2–#3 (`night` and `cyber`) uses the exact same geometry and camera alignment.
+## Milestone 3A — Pilot `normal` Isometric Render, QA & Smooth Roads *(Complete)*
+- [x] Verified Microsoft Store **Blender 5.3.1** (`BLENDER_EEVEE`) and RTX 4060 GPU (`7,405 MiB` free VRAM).
+- [x] Built metric scene exporter (`rendering/geometry/export_scene.py`), modular `normal` style preset (`rendering/styles/normal/preset.py`), headless renderer (`rendering/blender/render_city.py`), and `rendering/run_render.py`.
+- [x] Fixed `MODULO` negative-coordinate window bug (`FRACT`), expanded palette to 10 warm/blue/brown tones, doubled tree density (`1,324` trees), turned `SkyView Atlanta` into a 3D Ferris wheel, set rail to dark gray, eliminated road/sidewalk Z-clipping with bilinear terrain + disjoint union surfaces, and built automated Overture ↔ GPKG parity & anomaly validator (`engine/validation/validate_geometry.py`).
 
 ---
 
-## Milestone 4 — Pensacola, FL Configuration & Coastal Pipeline Test
-**Goal**: Prove the engine is truly multi-city by adding Pensacola without rewriting core pipeline code.
+## Milestone 3B — Tier-1 Visual Upgrades & Full Downtown Atlanta Tile Pyramid *(Complete)*
+**Goal**: Upgrade building/roof realism using open GIS attributes (`class`/`subtype`/`roof_shape`) and render full **Downtown Atlanta (`4.73 km²`)** into a seamless `4096×4096` multi-zoom tile pyramid with projected landmark coordinates.
 
-- Create `projects/pensacola/` configuration (waterfront, downtown, historic neighborhoods, beaches, and flatter coastal terrain).
-- Pull Overture Maps + Florida/Escambia/Pensacola GIS + USGS/FEMA coastal elevation/water sources and run the exact same acquisition, processing, and stylized rendering pipeline.
+- [x] Added glass curtain-wall skyscraper shaders (`height >= 55 m`), concrete parking deck shaders (`class == "parking"`), pitched/domed roofs, **Georgia State Capitol gold dome**, **Mercedes-Benz Stadium** petal roof ribs/oculus, and subtle grass/asphalt texture variation.
+- [x] Built `rendering/blender/render_tiles.py`, `rendering/build_city_tiles.py`, and `projects/downtown_atlanta/landmarks.json`.
+- [x] Rendered seamless `4×4` orthographic grid (`4096×4096` px, `370.1 s` Blender) + `1024×1024` depth pass (`0.4 s`), sliced **341 PNG tiles** (`z = 0..4`, `27.95 MB`) into `output/tiles/atlanta/normal/`, exported `minimap.png`, `styles.json`, `city_meta.json`, and projected **21 curated landmarks + 1,123 named buildings** into `places.json`.
 
 ---
 
-## Milestone 5 — Private Web Viewer, Style Switcher & Public Cloudflare Launch (Stage C)
-**Goal**: Turn rendered isometric color + depth tiles into a fast, interactive Small SF–style pan/zoom browser map with a **user-facing Style Switcher**.
+## Milestone 4 — Local `Tiny World: Atlanta` Base Interactive Web App *(Complete)*
+**Goal**: Build and verify the local multi-city interactive web map (`web/`, zero Node.js) modeled after Small SF's clean HUD before adding extra styles or garnishes.
 
-- Build a zero-Node.js static viewer (`Leaflet CRS.Simple` or `OpenSeadragon` via CDN) loading `output/tiles/<style_id>/{z}/{x}/{y}` image pyramids plus a lightweight clickable-buildings/places JSON overlay.
-- Implement the **Style Switcher** UI backed by `output/tiles/styles.json` (per `docs/STYLE_GUIDE.md`) so visitors can switch seamlessly between `normal`, `night`, and `cyber` without losing zoom/pan position or clickable overlays.
-- Test privately on your laptop first; add search, neighborhood jumps, layer toggles, and required ODbL/CDLA/GIS attribution.
-- Deploy the static site to **Cloudflare Pages** and serve cached multi-style map tiles from **Cloudflare R2** (\$0/month free tier: 10 GB storage, \$0 egress).
+- [x] Built `web/cities.json`, `web/index.html`, `web/style.css`, `web/app.js`, and `web/serve_local.py` (zero Node.js, pure Leaflet `CRS.Simple` + Python stdlib server).
+- [x] Wired full-bleed smooth pan & zoom (`z0–z5`, `4096×4096`), URL state sync (`?at=...`, `#landmark`), `Tiny World: Atlanta ▾` multi-city switcher (`Pensacola — Coming soon`), `Search`, `Places`, live `Style` switcher (`Illustrated` default + `Daylight` active; `Night` / `Cyber` slots), `Layers` (**Landmark Labels**, **Park Labels**, **Major Roads**, **All Named Buildings**), `Share`, `About`, Light/Dark HUD, `+`/`−`/Fullscreen/Compass, clickable `SELECTED` cards, and interactive bottom-right `minimap.png`.
+- [x] Sanitized `'nan'` building placeholders (`372` genuinely named buildings) and projected `39` named Major Roads (`max_err = 0.0176 px`) via `rendering/update_city_overlays.py`.
+- [x] Acquired **USDA NAIP** (4-band RGB+NIR) + **USGS 3DEP 2018+ LiDAR** (`17.26M` points via AWS Open Data EPT -> `1.5 m` DSM), built the **Pictorial Ligne-Claire (`ligne_claire`)** Blender preset (`7,488` real trees, `357` LiDAR heights, `177` LiDAR penthouses, `1,321` NAIP-colored roofs), and rebuilt the full `4096×4096` Downtown Atlanta tile pyramid (`341` PNGs, `31.21 MB`) with verified live browser rendering (`0` console errors, `0` failed requests).
+
+---
+
+## Milestone 5 — Additional Style Presets (`night`, `cyber`), Hero Landmarks, & City Expansion *(In Progress)*
+- **Visual Polish & Architectural Richness (Pilot)**: Golden-afternoon `ligne_claire` contrast, brick civic plazas, filled parking lots (muted pastel vehicles), scaled rooftop mechanical/skylight/garden clusters, architectural step-back crowns, Downtown hero silhouettes (Westin cylinder, 191 Peachtree lanterns, Truist crown, Hyatt Polaris dome, Georgia Aquarium, World of Coca-Cola, The Tabernacle, State Farm Arena), and micro-district details (Fountain of Rings, Atlanta Streetcars, MARTA canopies, overhead highway gantries, park fountains).
+- **City-Agnostic Pipeline, Speedups & Staged Chunked Cell Runner**:
+  - Removed city-specific hardcoding from `engine/` and `rendering/` into per-city YAML configs + optional `heroes.json` overrides (`projects/downtown_atlanta/`).
+  - Implemented O(1) single-car prototype stamping (`_build_car_proto`) with `max_total_cars <= 1000` (`max_parked_cars <= 850`) and excluded vehicles/plaza furniture from Freestyle contour tracing for faster renders.
+  - Added staged cell exporter/renderer/stitcher (`rendering/build_city_chunks.py`) supporting `--cells`, `--resume`, `--no-stitch`, and `--stitch-only` with shared world camera/elevation framing.
+- **Implemented — Needs Testing on Next Cities (Pensacola / Chattanooga)**:
+  - Elevated bridge decks over water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
+  - Coastal palm tree prototype and sandy terrain shader (`biome: "coastal"`).
+  - Waterfront pier geometry (`waterfront_pier`).
+  - Non-Georgia USGS 3DEP EPT LiDAR configs (`detail_guides` in city YAML).
+- **Future Add #3 — Pre-Rendered Dusk/Night Tile Pyramid**: Render a matching twilight/night `ligne_claire` tile twin on the exact same locked Downtown Atlanta camera for the **Day / Night / Live** switcher (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium).
+- Render **`cyber`** tile pyramid and expand coverage north toward Midtown/Atlanta proper using our cached NAIP + 3DEP LiDAR pipeline.
+
+---
+
+## Milestone 6 — Live Motion Layer, `Tiny World: Pensacola`, & Public Cloudflare Launch
+- **Future Add #4 — Living Motion Web Canvas**: Overlay lightweight animated traffic dots and real-time **MARTA GTFS-RT buses / Atlanta Streetcar** (plus optional **NWS weather** via `api.weather.gov` and **live aircraft** via `adsb.lol`) in Leaflet using our existing `_depth/` pass for true building occlusion.
+- Add **`Tiny World: Pensacola`** (`projects/pensacola/`) on the exact same engine and web viewer.
+- Deploy static `web/` to **Cloudflare Pages** and cached multi-style tiles to **Cloudflare R2** (\$0/month free tier).
 
 ---
 
 ## Far-Future Horizon *(Explicitly Deferred — Not a Current Focus)*
-- Additional style presets (seasonal themes or optional AI-assisted paint-over pass).
-- Live/simulated dynamic layers (MARTA/traffic overlays using the exported depth maps for building occlusion, real-time weather/lighting).
-- Geography-based game (only if/when revisited after the map platform is shipped).
+- Geography-based game (explicitly shelved; not a current focus or design driver).

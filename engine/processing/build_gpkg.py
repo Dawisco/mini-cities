@@ -510,5 +510,9 @@ def run_processing(cfg: dict) -> dict:
 
 
 if __name__ == "__main__":
-    cfg = load_config("projects/downtown_atlanta/pilot.yaml")
-    run_processing(cfg)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build processed city GeoPackage")
+    parser.add_argument("--config", required=True, help="Path to city YAML config")
+    args = parser.parse_args()
+    run_processing(load_config(args.config))

@@ -11,6 +11,22 @@ bbox:
 
 crs_storage: "EPSG:4326"
 crs_metric: "EPSG:32616"
+biome: "temperate"
+rail_label: "Rail / MARTA"
+heroes_file: "projects/downtown_atlanta/heroes.json"
+
+render_limits:
+  max_total_cars: 1000
+  max_parked_cars: 850
+
+detail_guides:
+  naip_path: "data/original/imagery/atlanta_downtown_naip.tif"
+  dsm_path: "data/processed/atlanta_dsm.tif"
+  lidar_ept_url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Statewide_B2_2018"
+  lidar_cache_dir: "data/original/lidar/ept_GA_Statewide_B2_2018"
+  lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2_2018)"
+  min_expected_ndsm_m: 10.0
+  max_expected_ndsm_m: 500.0
 
 overture:
   release: null

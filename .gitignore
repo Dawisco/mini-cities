@@ -7,7 +7,7 @@ data/processed/*.tif
 output/tiles/
 output/previews/*.png
 output/previews/*.html
-rendering/geometry/
+rendering/geometry/*.json
 *.blend1
 docs/import/style_refs/
 .DS_Store

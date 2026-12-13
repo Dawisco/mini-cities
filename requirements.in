@@ -9,3 +9,4 @@ pandas>=2.2
 pillow>=10.0
 matplotlib>=3.8
 PyYAML>=6.0
+laspy[lazrs]>=2.5

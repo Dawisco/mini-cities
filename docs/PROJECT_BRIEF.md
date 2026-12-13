@@ -1,7 +1,7 @@
 # Tiny World — Project Brief
 
-## 1. Vision & Inspiration
-Tiny World is a local-first, reusable city-mapping platform inspired by **Small SF** (`https://smallsf.com/`, created by Ari Dutilh — see `https://smallsf.com/about`). Small SF demonstrates an interactive, 45-degree orthographic illustrated isometric map of San Francisco featuring accurate building geometry, depth-map occlusion for vehicles moving behind buildings, real-world weather/lighting, and simulated/live traffic.
+## 1. Vision & Brand (`Tiny World: <City>`)
+**Tiny World** (`Tiny World: Atlanta`, later `Tiny World: Pensacola`, etc.) is a local-first, multi-city illustrated map platform inspired by **Small SF** (`https://smallsf.com/`, created by Ari Dutilh — see `https://smallsf.com/about`). Small SF demonstrates an interactive, 45-degree orthographic illustrated isometric map of San Francisco featuring accurate building geometry, depth-map occlusion for vehicles moving behind buildings, real-world weather/lighting, and simulated/live transit.
 
 Tiny World adopts that illustrated isometric city experience while replacing Google's restricted 3D Tiles pipeline with **open-licensed GIS data** (**Overture Maps**, OpenStreetMap, Atlanta/Georgia GIS, and USGS 3DEP), **local-first processing**, and a **city-agnostic geographic engine** capable of powering multiple cities.
 

@@ -1,0 +1,185 @@
+{
+  "project_id": "atlanta_pilot",
+  "parity_ok": true,
+  "parity": {
+    "buildings": {
+      "raw_overture": 250,
+      "gpkg": 250,
+      "exact_match": true
+    },
+    "building_parts": {
+      "raw_overture": 197,
+      "gpkg": 197,
+      "exact_match": true
+    },
+    "segments_total": {
+      "raw_overture": 1427,
+      "gpkg_roads_plus_ped_plus_rail": 1427,
+      "exact_match": true
+    },
+    "water": {
+      "raw_overture": 20,
+      "gpkg": 20,
+      "exact_match": true
+    },
+    "places": {
+      "raw_overture": 3052,
+      "gpkg": 3052,
+      "exact_match": true
+    },
+    "parks_land": {
+      "raw_land_use_plus_cover": 125,
+      "gpkg_filtered_parks": 101,
+      "note": "Intentionally filtered to local urban parks/plazas <= 2x bbox area."
+    }
+  },
+  "crs_mismatches": [],
+  "invalid_geometry_layers": [],
+  "anomaly_count": 12,
+  "anomalies": [
+    {
+      "layer": "buildings",
+      "id": "a7661a6c-82d6-4347-98fe-f0acff8b918e",
+      "name": "SkyView Atlanta",
+      "height_m": 61.0,
+      "area_m2": 114.1,
+      "thin_width_m": 2.17,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": true
+    },
+    {
+      "layer": "building_parts",
+      "id": "90f07e19-ad29-32d1-800f-a2ce4c5a89bb",
+      "name": null,
+      "height_m": null,
+      "area_m2": 1.9,
+      "thin_width_m": 0.63,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "f4726602-fe2f-38e7-8a47-198d3e1771a5",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.1,
+      "thin_width_m": 0.87,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "3f687daa-4196-3664-b6d1-c7122990a6e1",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.5,
+      "thin_width_m": 0.93,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "294b3034-7fb3-3107-8e43-321fb2b32e3d",
+      "name": null,
+      "height_m": null,
+      "area_m2": 2.9,
+      "thin_width_m": 0.85,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "b64db51e-f3dd-36a1-8b3f-8afc04971cf1",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.1,
+      "thin_width_m": 0.87,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "d87e8b85-3903-34d9-9670-8a87fc66a161",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.2,
+      "thin_width_m": 0.89,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "0e435ede-81de-3c48-a7f3-55fbc1fd0d40",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.6,
+      "thin_width_m": 0.94,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "02e22dfa-eff1-349e-96a1-9f4a8854794b",
+      "name": null,
+      "height_m": null,
+      "area_m2": 4.1,
+      "thin_width_m": 1.02,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "ae251380-0fc5-37bd-a1d3-eb50ee5ebf48",
+      "name": null,
+      "height_m": null,
+      "area_m2": 4.1,
+      "thin_width_m": 1.01,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "8f30b7db-a7ba-3235-9c8f-a77d99c091f6",
+      "name": null,
+      "height_m": 30.78,
+      "area_m2": 31.2,
+      "thin_width_m": 2.79,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "5ddd2690-3fd4-36e3-983f-851fdcdcce4c",
+      "name": null,
+      "height_m": 66.45,
+      "area_m2": 75.3,
+      "thin_width_m": 3.48,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    }
+  ]
+}

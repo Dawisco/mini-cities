@@ -1,0 +1,628 @@
+"""Pictorial Ligne-Claire illustrated diorama preset for Blender 5.3.1 Eevee."""
+
+from __future__ import annotations
+
+import math
+import bpy
+from mathutils import Vector
+
+
+STYLE_OPTIONS = {
+    "tree_style": "lush_cluster",
+    "add_street_life": True,
+    "add_rooftop_life": True,
+    "ink_trees_and_props": True,
+    "bevel_buildings": 0.0,
+    "add_pictorial_trim": True,
+    "diversify_roofs": True,
+}
+
+
+def _hex_to_rgba(hex_str: str, alpha: float = 1.0) -> tuple[float, float, float, float]:
+    h = hex_str.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+    def _lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return (_lin(r), _lin(g), _lin(b), alpha)
+
+
+FACADE_HEXES = [
+    "#DE6C4B",  # 0: Warm terracotta brick (punched masonry)
+    "#E6AD47",  # 1: Golden marigold ochre (horizontal ribbon)
+    "#EAD8BC",  # 2: Warm travertine limestone (punched masonry)
+    "#C95D55",  # 3: Deep heritage brick rose (punched masonry)
+    "#D9BC98",  # 4: Warm sandstone putty (horizontal ribbon)
+    "#E6925A",  # 5: Sunset apricot sandstone (punched masonry)
+    "#B87A56",  # 6: Roasted caramel masonry (punched masonry)
+    "#7BB289",  # 7: Historic mint sage (horizontal ribbon)
+    "#D0AF6C",  # 8: Warm golden biscuit (punched masonry)
+    "#7393BA",  # 9: Slate coastal blue (horizontal ribbon)
+]
+
+GLASS_HEXES = [
+    "#D2BD9F",  # Warm limestone tower
+    "#BA8C59",  # Champagne-bronze glass
+    "#C97157",  # Terracotta/brick high-rise
+    "#5E6C84",  # Deep charcoal-slate steel
+    "#609C94",  # Deep sage-glass
+    "#4B8FC4",  # Deep sky-blue glass accent
+]
+
+VEHICLE_HEXES = [
+    "#CFCAC0",  # Warm pearl-stone
+    "#9FA8B3",  # Muted pewter-silver
+    "#6E7E91",  # Dusty slate-blue
+    "#8A9A8F",  # Soft sage-gray
+    "#A67568",  # Muted clay-terracotta
+    "#5F6672",  # Soft charcoal
+]
+
+
+def _attach_cel_shade(
+    nt: bpy.types.NodeTree,
+    base_color_socket,
+    grain_strength: float = 0.08,
+    ao_strength: float = 0.0,
+    ao_distance: float = 12.0,
+) -> None:
+    """Apply golden-afternoon 5-stop painterly cel shading, subtle paper grain, and optional contact AO."""
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    diff = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    diff.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    diff.inputs["Roughness"].default_value = 0.0
+
+    s2rgb = nt.nodes.new("ShaderNodeShaderToRGB")
+    nt.links.new(diff.outputs["BSDF"], s2rgb.inputs["Shader"])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "LINEAR"
+    e0, e1 = ramp.color_ramp.elements[0], ramp.color_ramp.elements[1]
+    e0.position = 0.00
+    e0.color = _hex_to_rgba("#44476A")
+    e1.position = 0.24
+    e1.color = _hex_to_rgba("#65678B")
+    e2 = ramp.color_ramp.elements.new(0.36)
+    e2.color = _hex_to_rgba("#CCBFA8")
+    e3 = ramp.color_ramp.elements.new(0.54)
+    e3.color = _hex_to_rgba("#F4E7CF")
+    e4 = ramp.color_ramp.elements.new(0.82)
+    e4.color = _hex_to_rgba("#FFF4DD")
+    nt.links.new(s2rgb.outputs["Color"], ramp.inputs["Fac"])
+
+    mul = nt.nodes.new("ShaderNodeMix")
+    mul.data_type = "RGBA"
+    mul.blend_type = "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1.0
+    if base_color_socket is not None:
+        nt.links.new(base_color_socket, mul.inputs[6])
+    nt.links.new(ramp.outputs["Color"], mul.inputs[7])
+
+    final_col = mul.outputs[2]
+    if grain_strength > 0.0:
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        noise = nt.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 0.14
+        noise.inputs["Detail"].default_value = 4.0
+        nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = 0.25
+        mr.inputs["From Max"].default_value = 0.75
+        mr.inputs["To Min"].default_value = 1.0 - grain_strength
+        mr.inputs["To Max"].default_value = 1.0 + grain_strength * 0.65
+        nt.links.new(noise.outputs["Fac"], mr.inputs["Value"])
+
+        grain_mul = nt.nodes.new("ShaderNodeMix")
+        grain_mul.data_type = "RGBA"
+        grain_mul.blend_type = "MULTIPLY"
+        grain_mul.inputs["Factor"].default_value = 1.0
+        nt.links.new(final_col, grain_mul.inputs[6])
+        # Broadcast scalar grain into RGB via CombineColor
+        comb = nt.nodes.new("ShaderNodeCombineColor")
+        nt.links.new(mr.outputs["Result"], comb.inputs["Red"])
+        nt.links.new(mr.outputs["Result"], comb.inputs["Green"])
+        nt.links.new(mr.outputs["Result"], comb.inputs["Blue"])
+        nt.links.new(comb.outputs["Color"], grain_mul.inputs[7])
+        final_col = grain_mul.outputs[2]
+
+    if ao_strength > 0.0:
+        ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+        ao.samples = 8
+        ao.inputs["Distance"].default_value = ao_distance
+
+        ao_mr = nt.nodes.new("ShaderNodeMapRange")
+        ao_mr.inputs["From Min"].default_value = 0.0
+        ao_mr.inputs["From Max"].default_value = 1.0
+        ao_mr.inputs["To Min"].default_value = 1.0 - ao_strength
+        ao_mr.inputs["To Max"].default_value = 1.0
+        nt.links.new(ao.outputs["AO"], ao_mr.inputs["Value"])
+
+        ao_comb = nt.nodes.new("ShaderNodeCombineColor")
+        nt.links.new(ao_mr.outputs["Result"], ao_comb.inputs["Red"])
+        nt.links.new(ao_mr.outputs["Result"], ao_comb.inputs["Green"])
+        nt.links.new(ao_mr.outputs["Result"], ao_comb.inputs["Blue"])
+
+        ao_mul = nt.nodes.new("ShaderNodeMix")
+        ao_mul.data_type = "RGBA"
+        ao_mul.blend_type = "MULTIPLY"
+        ao_mul.inputs["Factor"].default_value = 1.0
+        nt.links.new(final_col, ao_mul.inputs[6])
+        nt.links.new(ao_comb.outputs["Color"], ao_mul.inputs[7])
+        final_col = ao_mul.outputs[2]
+
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = 1.0
+    nt.links.new(final_col, emit.inputs["Color"])
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+
+
+def _make_cel_mat(name: str, hex_color: str, grain_strength: float = 0.07) -> bpy.types.Material:
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    col_node = nt.nodes.new("ShaderNodeRGB")
+    col_node.outputs[0].default_value = _hex_to_rgba(hex_color)
+    _attach_cel_shade(nt, col_node.outputs[0], grain_strength=grain_strength)
+    return mat
+
+
+def _make_pure_emit_mat(name: str, hex_color: str, strength: float = 2.0) -> bpy.types.Material:
+    """Create unshaded warm emission material for streetlamp globes."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = _hex_to_rgba(hex_color)
+    emit.inputs["Strength"].default_value = strength
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def _make_cel_plaza_mat(name: str) -> bpy.types.Material:
+    """Create warm terracotta-brick paver pattern for civic plazas."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.offset = 0.5
+    brick.inputs["Scale"].default_value = 0.45
+    brick.inputs["Mortar Size"].default_value = 0.04
+    brick.inputs["Mortar Smooth"].default_value = 0.05
+    brick.inputs["Color1"].default_value = _hex_to_rgba("#C98B68")
+    brick.inputs["Color2"].default_value = _hex_to_rgba("#D8A582")
+    brick.inputs["Mortar"].default_value = _hex_to_rgba("#9E6C52")
+    nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
+
+    _attach_cel_shade(nt, brick.outputs["Color"], grain_strength=0.06, ao_strength=0.26, ao_distance=10.0)
+    return mat
+
+
+def _make_cel_roof_mat(
+    name: str,
+    hex_a: str,
+    hex_b: str,
+    ao_strength: float = 0.0,
+    ao_distance: float = 12.0,
+) -> bpy.types.Material:
+    """Create subtly textured flat rooftop or ground surface with optional contact AO."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.06
+    noise.inputs["Detail"].default_value = 3.0
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs[6].default_value = _hex_to_rgba(hex_a)
+    mix_col.inputs[7].default_value = _hex_to_rgba(hex_b)
+    nt.links.new(noise.outputs["Fac"], mix_col.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.07, ao_strength=ao_strength, ao_distance=ao_distance)
+    return mat
+
+
+def _uv_sep(nt: bpy.types.NodeTree, uv_name: str):
+    uv_node = nt.nodes.new("ShaderNodeUVMap")
+    uv_node.uv_map = uv_name
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
+    return sep.outputs["X"], sep.outputs["Y"]
+
+
+def _range_mask(nt: bpy.types.NodeTree, sock, lo: float, hi: float):
+    gt = nt.nodes.new("ShaderNodeMath")
+    gt.operation = "GREATER_THAN"
+    gt.inputs[1].default_value = lo
+    nt.links.new(sock, gt.inputs[0])
+
+    lt = nt.nodes.new("ShaderNodeMath")
+    lt.operation = "LESS_THAN"
+    lt.inputs[1].default_value = hi
+    nt.links.new(sock, lt.inputs[0])
+
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    nt.links.new(gt.outputs["Value"], mul.inputs[0])
+    nt.links.new(lt.outputs["Value"], mul.inputs[1])
+    return mul.outputs["Value"]
+
+
+def _band_mask(nt: bpy.types.NodeTree, sock, period: float, lo: float, hi: float):
+    d = nt.nodes.new("ShaderNodeMath")
+    d.operation = "DIVIDE"
+    d.inputs[1].default_value = period
+    nt.links.new(sock, d.inputs[0])
+    fr = nt.nodes.new("ShaderNodeMath")
+    fr.operation = "FRACT"
+    nt.links.new(d.outputs["Value"], fr.inputs[0])
+    return _range_mask(nt, fr.outputs["Value"], lo, hi)
+
+
+def _mul(nt: bpy.types.NodeTree, a, b):
+    m = nt.nodes.new("ShaderNodeMath")
+    m.operation = "MULTIPLY"
+    nt.links.new(a, m.inputs[0])
+    nt.links.new(b, m.inputs[1])
+    return m.outputs["Value"]
+
+
+def _make_punched_masonry_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Architectural masonry facade with solid corner piers, frieze, and ground storefront."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    # Solid corner piers + upper cornice frieze + above ground-floor plinth
+    pier_mask = _range_mask(nt, un_x, 0.08, 0.92)
+    upper_mask = _mul(nt, _range_mask(nt, um_y, 7.6, 9999.0), _range_mask(nt, un_y, 0.0, 0.90))
+
+    u_win = _band_mask(nt, um_x, period=4.2, lo=0.24, hi=0.76)
+    z_win = _band_mask(nt, um_y, period=3.9, lo=0.25, hi=0.78)
+    upper_win = _mul(nt, _mul(nt, pier_mask, upper_mask), _mul(nt, u_win, z_win))
+
+    # Ground-floor retail storefront bays (visible 3.2m .. 6.8m above buried base)
+    gf_z = _range_mask(nt, um_y, 3.2, 6.8)
+    gf_u = _band_mask(nt, um_x, period=4.2, lo=0.14, hi=0.86)
+    gf_win = _mul(nt, _mul(nt, pier_mask, gf_z), gf_u)
+
+    # Subtle cornice highlight stripe near top of facade
+    cornice_band = _range_mask(nt, un_y, 0.90, 0.95)
+
+    mix_base = nt.nodes.new("ShaderNodeMix")
+    mix_base.data_type = "RGBA"
+    mix_base.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_base.inputs[7].default_value = _hex_to_rgba("#EDE1CE")  # Stone cornice band
+    nt.links.new(cornice_band, mix_base.inputs["Factor"])
+
+    mix_gf = nt.nodes.new("ShaderNodeMix")
+    mix_gf.data_type = "RGBA"
+    nt.links.new(mix_base.outputs[2], mix_gf.inputs[6])
+    mix_gf.inputs[7].default_value = _hex_to_rgba("#273549")
+    nt.links.new(gf_win, mix_gf.inputs["Factor"])
+
+    mix_up = nt.nodes.new("ShaderNodeMix")
+    mix_up.data_type = "RGBA"
+    nt.links.new(mix_gf.outputs[2], mix_up.inputs[6])
+    mix_up.inputs[7].default_value = _hex_to_rgba("#31425B")
+    nt.links.new(upper_win, mix_up.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_up.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    return mat
+
+
+def _make_ribbon_facade_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Clean horizontal architectural ribbon windows framed inside solid corner piers."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    pier_mask = _range_mask(nt, un_x, 0.07, 0.93)
+    body_z = _mul(nt, _range_mask(nt, um_y, 7.2, 9999.0), _range_mask(nt, un_y, 0.0, 0.91))
+    z_band = _band_mask(nt, um_y, period=4.0, lo=0.34, hi=0.80)
+    bay_sep = _band_mask(nt, um_x, period=11.0, lo=0.05, hi=0.95)
+    ribbon_win = _mul(nt, _mul(nt, pier_mask, body_z), _mul(nt, z_band, bay_sep))
+
+    gf_win = _mul(nt, _mul(nt, pier_mask, _range_mask(nt, um_y, 3.2, 6.7)), _band_mask(nt, um_x, period=5.2, lo=0.14, hi=0.86))
+
+    mix_gf = nt.nodes.new("ShaderNodeMix")
+    mix_gf.data_type = "RGBA"
+    mix_gf.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_gf.inputs[7].default_value = _hex_to_rgba("#28374C")
+    nt.links.new(gf_win, mix_gf.inputs["Factor"])
+
+    mix_rib = nt.nodes.new("ShaderNodeMix")
+    mix_rib.data_type = "RGBA"
+    nt.links.new(mix_gf.outputs[2], mix_rib.inputs[6])
+    mix_rib.inputs[7].default_value = _hex_to_rgba("#354965")
+    nt.links.new(ribbon_win, mix_rib.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_rib.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    return mat
+
+
+def _make_tower_curtain_mat(name: str, glass_hex: str) -> bpy.types.Material:
+    """Skyscraper curtain wall with vertical sky gradient & solid top mechanical crown."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    # Subtle vertical tonal lift from warm base to airy sky crown
+    grad_mix = nt.nodes.new("ShaderNodeMix")
+    grad_mix.data_type = "RGBA"
+    nt.links.new(un_y, grad_mix.inputs["Factor"])
+    grad_mix.inputs[6].default_value = _hex_to_rgba("#C7BBAE")
+    grad_mix.inputs[7].default_value = _hex_to_rgba(glass_hex)
+
+    # Blend subtle warmth (only 35%) into glass hue
+    glass_tint = nt.nodes.new("ShaderNodeMix")
+    glass_tint.data_type = "RGBA"
+    glass_tint.inputs["Factor"].default_value = 0.68
+    nt.links.new(grad_mix.outputs[2], glass_tint.inputs[6])
+    glass_tint.inputs[7].default_value = _hex_to_rgba(glass_hex)
+
+    pier_mask = _range_mask(nt, un_x, 0.04, 0.96)
+    shaft_mask = _range_mask(nt, un_y, 0.05, 0.93)
+    u_pane = _band_mask(nt, um_x, period=3.2, lo=0.10, hi=0.90)
+    z_pane = _band_mask(nt, um_y, period=4.0, lo=0.22, hi=0.86)
+    is_glass = _mul(nt, _mul(nt, pier_mask, shaft_mask), _mul(nt, u_pane, z_pane))
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs[6].default_value = _hex_to_rgba("#DFD6C7")  # Stone/metal crown & mullions
+    nt.links.new(glass_tint.outputs[2], mix_col.inputs[7])
+    nt.links.new(is_glass, mix_col.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06, ao_strength=0.20, ao_distance=10.0)
+    return mat
+
+
+def _make_cel_parking_mat(name: str) -> bpy.types.Material:
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    _, um_y = _uv_sep(nt, "WallUV")
+    un_x, _ = _uv_sep(nt, "WallNorm")
+    pier = _range_mask(nt, un_x, 0.07, 0.93)
+    bay = _band_mask(nt, um_y, period=3.2, lo=0.38, hi=0.88)
+    is_bay = _mul(nt, pier, bay)
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs[6].default_value = _hex_to_rgba("#E8DFCC")
+    mix_col.inputs[7].default_value = _hex_to_rgba("#454E63")
+    nt.links.new(is_bay, mix_col.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    return mat
+
+
+def _make_cel_park_mat(name: str, hex_a: str, hex_b: str) -> bpy.types.Material:
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.035
+    noise.inputs["Detail"].default_value = 2.0
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+    gt = nt.nodes.new("ShaderNodeMath")
+    gt.operation = "GREATER_THAN"
+    gt.inputs[1].default_value = 0.52
+    nt.links.new(noise.outputs["Fac"], gt.inputs[0])
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs[6].default_value = _hex_to_rgba(hex_a)
+    mix_col.inputs[7].default_value = _hex_to_rgba(hex_b)
+    nt.links.new(gt.outputs["Value"], mix_col.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06)
+    return mat
+
+
+def create_materials() -> dict[str, object]:
+    """Create and return the pictorial Ligne-Claire material palette."""
+    ribbon_indices = {1, 4, 7, 9}
+    facades = [
+        _make_ribbon_facade_mat(f"lc_facade_{i}", hx)
+        if i in ribbon_indices
+        else _make_punched_masonry_mat(f"lc_facade_{i}", hx)
+        for i, hx in enumerate(FACADE_HEXES)
+    ]
+    glass_facades = [_make_tower_curtain_mat(f"lc_glass_{i}", hx) for i, hx in enumerate(GLASS_HEXES)]
+    tree_crowns = [
+        _make_cel_mat("lc_tree_0", "#2E6E3E", grain_strength=0.05),
+        _make_cel_mat("lc_tree_1", "#3E8846", grain_strength=0.05),
+        _make_cel_mat("lc_tree_2", "#5A9A48", grain_strength=0.05),
+        _make_cel_mat("lc_tree_3", "#467D42", grain_strength=0.05),
+        _make_cel_mat("lc_tree_4", "#80A64C", grain_strength=0.05),
+        _make_cel_mat("lc_tree_5", "#D99AA9", grain_strength=0.04),
+    ]
+    vehicle_colors = [_make_cel_mat(f"lc_veh_{i}", hx, grain_strength=0.03) for i, hx in enumerate(VEHICLE_HEXES)]
+    umbrella_colors = [
+        _make_cel_mat(f"lc_umb_{i}", hx, grain_strength=0.03)
+        for i, hx in enumerate(("#E05A4F", "#ECA93A", "#3D9DB0", "#F0E2C6"))
+    ]
+
+    return {
+        "facades": facades,
+        "glass_facades": glass_facades,
+        "parking_facade": _make_cel_parking_mat("lc_parking"),
+        "roof": _make_cel_roof_mat("lc_roof", "#E3D3B5", "#D4C2A2"),
+        "roof_styles": {
+            "cream": _make_cel_roof_mat("lc_roof_cream", "#E3D3B5", "#D4C2A2"),
+            "concrete": _make_cel_roof_mat("lc_roof_concrete", "#AEB5BE", "#9FA7B1"),
+            "terracotta": _make_cel_roof_mat("lc_roof_terracotta", "#A27367", "#916459"),
+            "slate": _make_cel_roof_mat("lc_roof_slate", "#5C677C", "#4E586C"),
+            "charcoal": _make_cel_roof_mat("lc_roof_charcoal", "#42495B", "#373D4D"),
+            "green": _make_cel_roof_mat("lc_roof_green", "#549F4C", "#458A3E"),
+            "white_membrane": _make_cel_roof_mat("lc_roof_white", "#ECEEEB", "#DFE3E6"),
+            "steel_blue": _make_cel_roof_mat("lc_roof_steel_blue", "#7B90A8", "#6B8098"),
+            "copper_sage": _make_cel_roof_mat("lc_roof_copper_sage", "#7A9188", "#6B8279"),
+        },
+        "pitched_roof": _make_cel_mat("lc_pitched", "#C36247"),
+        "gold_dome": _make_cel_mat("lc_gold_dome", "#F5C642"),
+        "stadium_shell": _make_cel_mat("lc_stadium_shell", "#4E627A"),
+        "stadium_rib": _make_cel_mat("lc_stadium_rib", "#F2F4F8"),
+        "parapet": _make_cel_mat("lc_parapet", "#3E384A"),
+        "hvac": _make_cel_mat("lc_hvac", "#B6B2A8"),
+        "hvac_dark": _make_cel_mat("lc_hvac_dark", "#5A6272"),
+        "skylight_glass": _make_cel_mat("lc_skylight", "#5CA8CA", grain_strength=0.03),
+        "solar_panel": _make_cel_mat("lc_solar_panel", "#2D4C73", grain_strength=0.02),
+        "roof_garden": _make_cel_mat("lc_roof_garden", "#4F9C4B", grain_strength=0.05),
+        "wood_deck": _make_cel_mat("lc_wood_deck", "#B88454", grain_strength=0.05),
+        "umbrella": umbrella_colors[0],
+        "umbrella_colors": umbrella_colors,
+        "lamp_post": _make_cel_mat("lc_lamp_post", "#2A2E39", grain_strength=0.02),
+        "lamp_glow": _make_pure_emit_mat("lc_lamp_glow", "#FFD47A", strength=2.0),
+        "landmark_white": _make_cel_mat("lc_lm_white", "#FAF4E8"),
+        "landmark_accent": _make_cel_mat("lc_lm_accent", "#3B7EB8"),
+        "ground": _make_cel_roof_mat("lc_ground", "#A4ABB1", "#969DA4", ao_strength=0.30, ao_distance=14.0),
+        "park": _make_cel_park_mat("lc_park", "#4C9A4B", "#62B052"),
+        "plaza": _make_cel_plaza_mat("lc_plaza"),
+        "water": _make_cel_roof_mat("lc_water", "#2E90B2", "#47B6D4"),
+        "sidewalk": _make_cel_roof_mat("lc_sidewalk", "#C9CFD5", "#BCC3CA", ao_strength=0.32, ao_distance=12.0),
+        "road_major": _make_cel_roof_mat("lc_road_major", "#454D5D", "#3C4453", ao_strength=0.22, ao_distance=10.0),
+        "road_local": _make_cel_roof_mat("lc_road_local", "#565F70", "#4D5566", ao_strength=0.22, ao_distance=10.0),
+        "parking_lot": _make_cel_roof_mat("lc_parking_lot", "#525A6B", "#474F5F", ao_strength=0.22, ao_distance=10.0),
+        "road_dash": _make_cel_mat("lc_road_dash", "#FBF5E8", grain_strength=0.02),
+        "rail": _make_cel_mat("lc_rail", "#333644"),
+        "tree_crowns": tree_crowns,
+        "tree_trunk": _make_cel_mat("lc_tree_trunk", "#694531"),
+        "vehicle_colors": vehicle_colors,
+        "vehicle_cabin": _make_cel_mat("lc_veh_cabin", "#394B63", grain_strength=0.02),
+        "accent_red": _make_cel_mat("lc_accent_red", "#C4453E", grain_strength=0.04),
+        "accent_blue": _make_cel_mat("lc_accent_blue", "#3F7EA6", grain_strength=0.04),
+        "copper_green": _make_cel_mat("lc_copper_green", "#5C9A82", grain_strength=0.05),
+        "sign_green": _make_cel_mat("lc_sign_green", "#2E6F52", grain_strength=0.03),
+        "transit_stripe_1": _make_cel_mat("lc_transit_1", "#3874A8", grain_strength=0.03),
+        "transit_stripe_2": _make_cel_mat("lc_transit_2", "#DFAD46", grain_strength=0.03),
+        "transit_stripe_3": _make_cel_mat("lc_transit_3", "#D47542", grain_strength=0.03),
+        "water_foam": _make_cel_mat("lc_water_foam", "#EDF8FC", grain_strength=0.02),
+        "steel_light": _make_cel_mat("lc_steel_light", "#C8CED6", grain_strength=0.03),
+        "sand": _make_cel_roof_mat("lc_sand", "#E6D6B3", "#DBC8A0"),
+        "pier_wood": _make_cel_mat("lc_pier_wood", "#9E7852", grain_strength=0.06),
+        "bus_body": _make_cel_mat("lc_bus_body", "#4F7CA8", grain_strength=0.02),
+        "bus_stripe": _make_cel_mat("lc_bus_stripe", "#D8B064", grain_strength=0.02),
+    }
+
+
+def setup_lighting_and_render(
+    scene: bpy.types.Scene,
+    ink_collection: bpy.types.Collection | None = None,
+) -> None:
+    """Configure golden-afternoon Ligne-Claire lighting and two-tier calligraphic ink."""
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.eevee.taa_render_samples = 24
+    scene.eevee.use_shadows = True
+
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.0
+
+    world = bpy.data.worlds.new("TinyWorld_LigneClaire")
+    scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs["Color"].default_value = _hex_to_rgba("#BFD4EE")
+        bg.inputs["Strength"].default_value = 0.42
+
+    sun_data = bpy.data.lights.new(name="Sun_Key", type="SUN")
+    sun_data.energy = 3.5
+    sun_data.color = (1.0, 0.93, 0.82)
+    sun_data.angle = math.radians(1.2)
+    sun_obj = bpy.data.objects.new(name="Sun_Key", object_data=sun_data)
+    scene.collection.objects.link(sun_obj)
+    sun_pos = Vector((-920.0, 380.0, 740.0))
+    sun_obj.location = sun_pos
+    sun_obj.rotation_euler = (Vector((0.0, 0.0, 0.0)) - sun_pos).to_track_quat("-Z", "Y").to_euler()
+
+    scene.render.use_freestyle = True
+    vl = bpy.context.view_layer
+    fs = vl.freestyle_settings
+    fs.crease_angle = math.radians(52.0)
+
+    # Tier 1: Bold espresso-indigo hand-inked silhouettes
+    ls_sil = fs.linesets.new("lc_silhouette")
+    ls_sil.select_contour = True
+    ls_sil.select_border = True
+    ls_sil.select_crease = False
+    ls_sil.select_silhouette = False
+    if ink_collection is not None:
+        ls_sil.select_by_collection = True
+        ls_sil.collection = ink_collection
+    ls_sil.linestyle.color = (0.10, 0.08, 0.13)
+    ls_sil.linestyle.thickness = 2.15
+
+    cal = ls_sil.linestyle.thickness_modifiers.new(name="HandInkCalligraphy", type="CALLIGRAPHY")
+    if hasattr(cal, "thickness_min"):
+        cal.thickness_min = 1.55
+    if hasattr(cal, "thickness_max"):
+        cal.thickness_max = 2.45
+    if hasattr(cal, "orientation"):
+        cal.orientation = math.radians(55.0)
+
+    sn_sil = ls_sil.linestyle.geometry_modifiers.new(name="InkWobble", type="SPATIAL_NOISE")
+    if hasattr(sn_sil, "amplitude"):
+        sn_sil.amplitude = 0.45
+    if hasattr(sn_sil, "scale"):
+        sn_sil.scale = 18.0
+    if hasattr(sn_sil, "octaves"):
+        sn_sil.octaves = 2
+    if hasattr(sn_sil, "smooth"):
+        sn_sil.smooth = True
+
+    # Tier 2: Crisp building corner & roofline creases
+    ls_cr = fs.linesets.new("lc_creases")
+    ls_cr.select_contour = False
+    ls_cr.select_border = False
+    ls_cr.select_crease = True
+    ls_cr.select_silhouette = False
+    if ink_collection is not None:
+        ls_cr.select_by_collection = True
+        ls_cr.collection = ink_collection
+    ls_cr.linestyle.color = (0.16, 0.13, 0.20)
+    ls_cr.linestyle.thickness = 1.25
+    ls_cr.linestyle.alpha = 0.86
+
+    sn_cr = ls_cr.linestyle.geometry_modifiers.new(name="CreaseWobble", type="SPATIAL_NOISE")
+    if hasattr(sn_cr, "amplitude"):
+        sn_cr.amplitude = 0.25
+    if hasattr(sn_cr, "scale"):
+        sn_cr.scale = 18.0
+    if hasattr(sn_cr, "octaves"):
+        sn_cr.octaves = 2
+    if hasattr(sn_cr, "smooth"):
+        sn_cr.smooth = True

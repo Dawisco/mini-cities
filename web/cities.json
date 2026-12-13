@@ -1,0 +1,24 @@
+{
+  "brand": "Tiny World",
+  "defaultCity": "atlanta",
+  "cities": [
+    {
+      "id": "atlanta",
+      "name": "Atlanta",
+      "title": "Tiny World: Atlanta",
+      "areaLabel": "Downtown Atlanta",
+      "status": "ready",
+      "baseUrl": "/tiles/atlanta",
+      "defaultCenterPx": [2048, 2048],
+      "defaultZoom": 2
+    },
+    {
+      "id": "pensacola",
+      "name": "Pensacola",
+      "title": "Tiny World: Pensacola",
+      "areaLabel": "Downtown Pensacola",
+      "status": "coming_soon",
+      "badge": "Coming soon"
+    }
+  ]
+}

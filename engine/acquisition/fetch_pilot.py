@@ -204,5 +204,9 @@ def run_acquisition(cfg: dict, force_download: bool = False) -> list[dict]:
 
 
 if __name__ == "__main__":
-    cfg = load_config("projects/downtown_atlanta/pilot.yaml")
-    run_acquisition(cfg)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Acquire city base GIS & DEM datasets")
+    parser.add_argument("--config", required=True, help="Path to city YAML config")
+    args = parser.parse_args()
+    run_acquisition(load_config(args.config))

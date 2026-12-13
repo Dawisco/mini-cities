@@ -154,6 +154,48 @@
       "dimensions_px": "781x871"
     },
     {
+      "dataset_id": "atlanta_downtown_usgs_3dep_lidar_dsm",
+      "project_id": "atlanta_downtown",
+      "source": "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2_2018)",
+      "overture_type": null,
+      "release": "2018+",
+      "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Statewide_B2_2018/ept.json",
+      "license_id": "US-Public-Domain-USGS",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T04:41:41+00:00",
+      "local_path": "data/processed/atlanta_dsm.tif",
+      "size_bytes": 6512111,
+      "dimensions_px": "1563x1742",
+      "tile_count": 351,
+      "coverage_pct": 99.86,
+      "max_ndsm_m": 230.39
+    },
+    {
+      "dataset_id": "atlanta_downtown_usgs_naip",
+      "project_id": "atlanta_downtown",
+      "source": "USDA National Agriculture Imagery Program (NAIP) via USGS TNM",
+      "overture_type": null,
+      "release": "latest",
+      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage",
+      "license_id": "US-Public-Domain-USDA",
+      "bbox_buffered": [
+        -84.40599999999999,
+        33.745,
+        -84.38000000000001,
+        33.768
+      ],
+      "retrieved_at_utc": "2026-12-13T04:41:05+00:00",
+      "local_path": "data/original/imagery/atlanta_downtown_naip.tif",
+      "size_bytes": 6555684,
+      "dimensions_px": "1200x1200",
+      "bands": 4
+    },
+    {
       "dataset_id": "atlanta_pilot_overture_building",
       "project_id": "atlanta_pilot",
       "source": "Overture Maps Foundation",

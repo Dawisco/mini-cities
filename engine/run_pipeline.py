@@ -15,14 +15,15 @@ from engine import load_config
 from engine.acquisition.fetch_pilot import run_acquisition
 from engine.export.build_inspector import run_export
 from engine.processing.build_gpkg import run_processing
+from engine.validation.validate_geometry import run_validation
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tiny World Stage A GIS pipeline")
     parser.add_argument(
         "--config",
-        default="projects/downtown_atlanta/pilot.yaml",
-        help="Path to city/pilot YAML config",
+        required=True,
+        help="Path to city YAML config",
     )
     parser.add_argument(
         "--force-download",
@@ -41,6 +42,8 @@ def main() -> None:
     t1 = time.perf_counter()
     benchmark = run_processing(cfg)
     t_proc = time.perf_counter() - t1
+
+    run_validation(cfg)
 
     t2 = time.perf_counter()
     out_html, out_png = run_export(cfg, benchmark=benchmark)

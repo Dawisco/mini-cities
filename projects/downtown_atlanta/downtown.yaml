@@ -11,6 +11,39 @@ bbox:
 
 crs_storage: "EPSG:4326"
 crs_metric: "EPSG:32616"
+biome: "temperate"
+rail_label: "Rail / MARTA"
+heroes_file: "projects/downtown_atlanta/heroes.json"
+
+render_limits:
+  max_total_cars: 1000
+  max_parked_cars: 850
+
+chunking:
+  world_span_m: 2048.0
+  grid_n: 4
+  cell_px: 1024
+  cell_halo_m: 220.0
+  samples: 24
+
+detail_guides:
+  naip_path: "data/original/imagery/atlanta_downtown_naip.tif"
+  dsm_path: "data/processed/atlanta_dsm.tif"
+  lidar_ept_url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Statewide_B2_2018"
+  lidar_cache_dir: "data/original/lidar/ept_GA_Statewide_B2_2018"
+  lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2_2018)"
+  min_expected_ndsm_m: 10.0
+  max_expected_ndsm_m: 500.0
+
+municipal_portals:
+  - portal_name: "City of Atlanta Department of City Planning GIS"
+    search_api: "https://gis.atlantaga.gov/api/search/v1/collections/dataset/items"
+    base_web: "https://gis.atlantaga.gov/"
+    queries: ["building", "sidewalk", "trail"]
+  - portal_name: "Atlanta Regional Commission (ARC) Open Data Hub"
+    search_api: "https://opendata.atlantaregional.com/api/search/v1/collections/dataset/items"
+    base_web: "https://opendata.atlantaregional.com/"
+    queries: ["building", "sidewalk", "trail"]
 
 overture:
   release: null

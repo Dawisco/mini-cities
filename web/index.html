@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tiny World: Atlanta — Interactive Isometric City Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="style.css?v=1.4">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-bleed Leaflet map canvas -->
+    <div id="map" role="application" aria-label="Tiny World interactive isometric map"></div>
+
+    <!-- Top-left floating navigation & panels -->
+    <header class="hud-top-left">
+      <nav class="nav-bar glass-panel" aria-label="Map controls">
+        <div class="nav-brand-wrap">
+          <button id="btn-city" class="nav-btn nav-brand-btn" type="button" aria-expanded="false" aria-controls="panel-city">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <span id="city-title-label">Tiny World: Atlanta</span>
+            <svg class="icon-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6l3.5 4 3.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
+        <span class="nav-divider" aria-hidden="true"></span>
+
+        <button id="btn-search" class="nav-btn" type="button" data-panel="panel-search" aria-expanded="false" aria-controls="panel-search">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12.5 12.5L16.5 16.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span>
+        </button>
+
+        <button id="btn-places" class="nav-btn" type="button" data-panel="panel-places" aria-expanded="false" aria-controls="panel-places">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17s5.5-4.7 5.5-9.2a5.5 5.5 0 1 0-11 0C4.5 12.3 10 17 10 17z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="7.8" r="1.9" fill="currentColor"/></svg>
+          <span>Places</span>
+        </button>
+
+        <button id="btn-style" class="nav-btn" type="button" data-panel="panel-style" aria-expanded="false" aria-controls="panel-style">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.5A6.5 6.5 0 0 1 10 16.5z" fill="currentColor" opacity="0.35"/></svg>
+          <span>Style</span>
+        </button>
+
+        <button id="btn-layers" class="nav-btn" type="button" data-panel="panel-layers" aria-expanded="false" aria-controls="panel-layers">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5l7 3.8-7 3.8-7-3.8 7-3.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M3 10.2l7 3.8 7-3.8M3 13.4l7 3.8 7-3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Layers</span>
+        </button>
+
+        <span class="nav-divider" aria-hidden="true"></span>
+
+        <button id="btn-share" class="nav-btn" type="button" title="Copy direct link to current view">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M13.5 6.5l-7 3.5 7 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14.5" cy="5.8" r="2.1" fill="currentColor"/><circle cx="5.5" cy="10" r="2.1" fill="currentColor"/><circle cx="14.5" cy="14.2" r="2.1" fill="currentColor"/></svg>
+          <span>Share</span>
+        </button>
+
+        <button id="btn-about" class="nav-btn" type="button" aria-haspopup="dialog" aria-controls="modal-about">
+          <span>About</span>
+        </button>
+      </nav>
+
+      <div class="hud-panels-row">
+        <!-- City Switcher Popover -->
+        <section id="panel-city" class="popover-panel glass-panel" hidden aria-label="Choose city">
+          <div class="panel-header">
+            <span class="panel-kicker">CITIES</span>
+          </div>
+          <div id="city-list" class="menu-list"></div>
+        </section>
+
+        <!-- Search Popover -->
+        <section id="panel-search" class="popover-panel glass-panel panel-wide" hidden aria-label="Search places and buildings">
+          <div class="search-input-wrap">
+            <svg class="search-input-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12.5 12.5L16.5 16.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <input id="search-input" type="search" placeholder="Search landmarks, parks, roads, or buildings..." autocomplete="off">
+            <kbd class="kbd-hint">/</kbd>
+          </div>
+          <div id="search-meta" class="panel-submeta"></div>
+          <div id="search-results" class="scroll-list" role="listbox"></div>
+        </section>
+
+        <!-- Places Popover -->
+        <section id="panel-places" class="popover-panel glass-panel panel-wide" hidden aria-label="Curated landmarks and parks">
+          <div class="panel-header panel-header-row">
+            <span class="panel-kicker">CURATED PLACES</span>
+            <div class="segmented-tabs" role="tablist" aria-label="Filter places by category">
+              <button class="seg-tab active" type="button" data-filter="all">All</button>
+              <button class="seg-tab" type="button" data-filter="landmark">Landmarks</button>
+              <button class="seg-tab" type="button" data-filter="park">Parks</button>
+            </div>
+          </div>
+          <div id="places-list" class="scroll-list"></div>
+        </section>
+
+        <!-- Style Switcher Popover -->
+        <section id="panel-style" class="popover-panel glass-panel panel-wide" hidden aria-label="Visual map style and atmosphere">
+          <div class="panel-header">
+            <span class="panel-kicker">VISUAL STYLE</span>
+          </div>
+          <div id="style-list" class="menu-list"></div>
+          <div class="style-divider" aria-hidden="true"></div>
+          <div class="panel-header">
+            <span class="panel-kicker">ATMOSPHERE</span>
+          </div>
+          <div class="atmo-list">
+            <div class="atmo-row">
+              <span class="atmo-label">Time of Day</span>
+              <div class="segmented-tabs" role="group" aria-label="Time of day">
+                <button class="seg-tab active" type="button">Day</button>
+                <button class="seg-tab" type="button" disabled title="Coming in Milestone 5">Night <span class="atmo-soon">Soon</span></button>
+                <button class="seg-tab" type="button" disabled title="Coming in Milestone 6">Live <span class="atmo-soon">Soon</span></button>
+              </div>
+            </div>
+            <div class="atmo-row">
+              <span class="atmo-label">Weather</span>
+              <div class="segmented-tabs" role="group" aria-label="Weather overlay">
+                <button class="seg-tab active" type="button">Clear</button>
+                <button class="seg-tab" type="button" disabled title="Live NWS weather in Milestone 6">Live <span class="atmo-soon">Soon</span></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Layers Popover -->
+        <section id="panel-layers" class="popover-panel glass-panel" hidden aria-label="Map layers">
+          <div class="panel-header">
+            <span class="panel-kicker">MAP LAYERS</span>
+          </div>
+          <div class="layer-toggles">
+            <label class="toggle-row">
+              <span>
+                <strong>Landmarks</strong>
+                <small>Curated skyscrapers, stadiums &amp; transit</small>
+              </span>
+              <input id="toggle-landmarks" type="checkbox" checked>
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>Parks</strong>
+                <small>Green spaces &amp; civic plazas</small>
+              </span>
+              <input id="toggle-parks" type="checkbox" checked>
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>Major Roads</strong>
+                <small id="major-roads-count">Highways &amp; downtown arteries</small>
+              </span>
+              <input id="toggle-roads" type="checkbox">
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>Named Buildings</strong>
+                <small id="named-buildings-count">Interactive footprints from Overture</small>
+              </span>
+              <input id="toggle-buildings" type="checkbox">
+            </label>
+          </div>
+        </section>
+
+        <!-- Docked / Flyout Selected Place Card -->
+        <aside id="selected-card" class="selected-card glass-panel" hidden aria-live="polite">
+          <div class="selected-top">
+            <div class="selected-badges">
+              <span class="selected-kicker">SELECTED</span>
+              <span id="selected-category" class="cat-badge">Landmark</span>
+            </div>
+            <button id="selected-close" class="icon-close-btn" type="button" aria-label="Close selected place">&times;</button>
+          </div>
+          <h2 id="selected-title" class="selected-title"></h2>
+          <div id="selected-meta" class="selected-meta"></div>
+          <p id="selected-desc" class="selected-desc"></p>
+          <div class="selected-actions">
+            <button id="selected-center" class="action-pill" type="button">Center View</button>
+            <button id="selected-copy" class="action-pill action-pill-secondary" type="button">Copy Link</button>
+          </div>
+        </aside>
+      </div>
+    </header>
+
+    <!-- Top-right floating utility stack -->
+    <div class="hud-top-right">
+      <div class="tool-stack glass-panel">
+        <button id="btn-theme" class="tool-btn" type="button" title="Toggle Light / Dark HUD" aria-label="Toggle Light or Dark HUD theme">
+          <svg id="icon-theme-sun" class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg id="icon-theme-moon" class="tool-icon" viewBox="0 0 20 20" aria-hidden="true" hidden><path d="M14.8 12.9A5.8 5.8 0 0 1 7.1 5.2a6 6 0 1 0 7.7 7.7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="stack-sep" aria-hidden="true"></span>
+        <button id="btn-zoom-in" class="tool-btn" type="button" title="Zoom in (+)" aria-label="Zoom in">
+          <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btn-zoom-out" class="tool-btn" type="button" title="Zoom out (-)" aria-label="Zoom out">
+          <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <span class="stack-sep" aria-hidden="true"></span>
+        <button id="btn-fullscreen" class="tool-btn" type="button" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+          <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="btn-compass" class="tool-btn compass-btn" type="button" title="Compass &amp; Reset View" aria-label="Compass orientation and reset view" aria-expanded="false" aria-controls="panel-compass">
+          <span class="compass-dial" aria-hidden="true">
+            <span class="compass-arrow">▲</span>
+            <span class="compass-n">N</span>
+          </span>
+        </button>
+      </div>
+
+      <!-- Compass info popover -->
+      <section id="panel-compass" class="popover-panel glass-panel compass-popover" hidden aria-label="Compass orientation">
+        <div class="panel-header">
+          <span class="panel-kicker">ORIENTATION</span>
+        </div>
+        <p id="compass-copy" class="compass-copy">Up on screen is Northeast (45° isometric view looking from Southwest).</p>
+        <button id="btn-reset-view" class="action-pill" type="button">Reset View</button>
+      </section>
+    </div>
+
+    <!-- Bottom-left live status pill -->
+    <div class="hud-bottom-left">
+      <div id="status-pill" class="status-pill glass-panel">
+        <span id="status-text">Loading Downtown Atlanta…</span>
+        <span class="status-sep" aria-hidden="true">&middot;</span>
+        <span id="zoom-badge" class="zoom-badge">z2</span>
+      </div>
+    </div>
+
+    <!-- Bottom-right tracking minimap + attribution -->
+    <div class="hud-bottom-right">
+      <div id="minimap-card" class="minimap-card glass-panel" title="Click or drag to pan map">
+        <img id="minimap-img" src="" alt="Downtown Atlanta overview minimap" draggable="false">
+        <div id="minimap-viewport" class="minimap-viewport"></div>
+        <span class="minimap-tag">OVERVIEW</span>
+      </div>
+      <div id="attribution-bar" class="attribution-bar glass-panel">
+        Overture Maps &middot; USGS 3DEP
+      </div>
+    </div>
+
+    <!-- Inline notification toast -->
+    <div id="toast" class="toast glass-panel" role="status" aria-live="polite" hidden></div>
+
+    <!-- About modal -->
+    <div id="modal-about" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div class="modal-card glass-panel">
+        <div class="modal-header">
+          <div>
+            <span class="panel-kicker">ABOUT THIS MAP</span>
+            <h2 id="about-title" class="modal-title">Tiny World: Atlanta</h2>
+          </div>
+          <button id="about-close" class="icon-close-btn" type="button" aria-label="Close About dialog">&times;</button>
+        </div>
+        <p class="modal-body">
+          A local-first isometric 3D city map of Downtown Atlanta rendered in Blender from open GIS geometry and elevation terrain.
+          Designed to scale across multiple cities starting with Atlanta and upcoming Pensacola, Florida.
+        </p>
+        <div class="about-grid">
+          <div class="about-item">
+            <span class="about-label">Buildings &amp; Roads</span>
+            <span class="about-val">Overture Maps (ODbL / CDLA Permissive 2.0)</span>
+          </div>
+          <div class="about-item">
+            <span class="about-label">Elevation Terrain</span>
+            <span class="about-val">USGS 3DEP 1m DEM (Public Domain)</span>
+          </div>
+          <div class="about-item">
+            <span class="about-label">Tile Pyramid</span>
+            <span id="about-tile-stats" class="about-val">4096 &times; 4096 px (z0–z4)</span>
+          </div>
+          <div class="about-item">
+            <span class="about-label">Keyboard Shortcuts</span>
+            <span class="about-val"><kbd>/</kbd> Search &middot; <kbd>+</kbd>/<kbd>-</kbd> Zoom &middot; <kbd>Esc</kbd> Close</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="app.js?v=1.4"></script>
+</body>
+</html>

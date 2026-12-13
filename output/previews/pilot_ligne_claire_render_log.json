@@ -1,0 +1,34 @@
+{
+  "status": "ok",
+  "blender_version": "5.3.1",
+  "engine": "BLENDER_EEVEE",
+  "style": "ligne_claire",
+  "counts": {
+    "buildings": 239,
+    "building_parts": 165,
+    "trees": 1096
+  },
+  "camera": {
+    "type": "ORTHO",
+    "full_ortho_scale": 908.25,
+    "closeup_ortho_scale": 380.0,
+    "location": [
+      -1600.0,
+      -1600.0,
+      2291.05
+    ]
+  },
+  "outputs": {
+    "full_png": "C:\\Users\\david\\OneDrive\\Desktop\\Tiny World\\output\\previews\\pilot_ligne_claire.png",
+    "closeup_png": "C:\\Users\\david\\OneDrive\\Desktop\\Tiny World\\output\\previews\\pilot_ligne_claire_closeup.png",
+    "depth_png": null,
+    "closeup_depth_png": null,
+    "depth_tile_copy": null
+  },
+  "timings_s": {
+    "total": 35.92,
+    "render_full": 17.97,
+    "render_closeup": 14.98,
+    "render_depth": null
+  }
+}

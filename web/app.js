@@ -1,0 +1,979 @@
+(function () {
+  "use strict";
+
+  const FLAGSHIP_IDS = new Set([
+    "bank-of-america-plaza",
+    "truist-plaza",
+    "centennial-olympic-park",
+    "mercedes-benz-stadium",
+    "state-farm-arena",
+    "gwcc",
+    "georgia-aquarium",
+    "skyview-atlanta",
+    "woodruff-park"
+  ]);
+
+  const UPCOMING_STYLES = [
+    { id: "cyber", label: "Cyber", description: "Neon circuit metropolis (Milestone 5)" }
+  ];
+  const STYLE_ORDER = ["ligne_claire", "cyber", "normal"];
+
+  const ROAD_CLASS_META = {
+    motorway: { label: "Motorway", color: "#f59e0b", weight: 4, opacity: 0.78, priority: 3 },
+    primary: { label: "Primary Artery", color: "#38bdf8", weight: 3, opacity: 0.72, priority: 2 },
+    secondary: { label: "Secondary Artery", color: "#e2e8f0", weight: 2.2, opacity: 0.62, priority: 1 }
+  };
+
+  function isValidName(val) {
+    if (val == null) return false;
+    const s = String(val).trim();
+    if (!s) return false;
+    return !/^(nan|none|null|n\/a|<na>)$/i.test(s);
+  }
+
+  const state = {
+    citiesConfig: null,
+    activeCity: null,
+    cityMeta: null,
+    stylesData: null,
+    activeStyleId: "normal",
+    places: [],
+    buildings: [],
+    majorRoads: [],
+    map: null,
+    tileLayer: null,
+    landmarkMarkers: [],
+    roadsLayer: null,
+    roadsRenderer: null,
+    buildingsLayer: null,
+    buildingsRenderer: null,
+    selectedItem: null,
+    placesFilter: "all",
+    showLandmarks: true,
+    showParks: true,
+    showMajorRoads: false,
+    showAllBuildings: false,
+    minimapDragging: false,
+    toastTimer: null
+  };
+
+  const dom = {
+    cityTitleLabel: document.getElementById("city-title-label"),
+    cityList: document.getElementById("city-list"),
+    searchInput: document.getElementById("search-input"),
+    searchMeta: document.getElementById("search-meta"),
+    searchResults: document.getElementById("search-results"),
+    placesList: document.getElementById("places-list"),
+    styleList: document.getElementById("style-list"),
+    toggleLandmarks: document.getElementById("toggle-landmarks"),
+    toggleParks: document.getElementById("toggle-parks"),
+    toggleRoads: document.getElementById("toggle-roads"),
+    toggleBuildings: document.getElementById("toggle-buildings"),
+    majorRoadsCount: document.getElementById("major-roads-count"),
+    namedBuildingsCount: document.getElementById("named-buildings-count"),
+    selectedCard: document.getElementById("selected-card"),
+    selectedCategory: document.getElementById("selected-category"),
+    selectedTitle: document.getElementById("selected-title"),
+    selectedMeta: document.getElementById("selected-meta"),
+    selectedDesc: document.getElementById("selected-desc"),
+    selectedClose: document.getElementById("selected-close"),
+    selectedCenter: document.getElementById("selected-center"),
+    selectedCopy: document.getElementById("selected-copy"),
+    statusText: document.getElementById("status-text"),
+    zoomBadge: document.getElementById("zoom-badge"),
+    minimapCard: document.getElementById("minimap-card"),
+    minimapImg: document.getElementById("minimap-img"),
+    minimapViewport: document.getElementById("minimap-viewport"),
+    attributionBar: document.getElementById("attribution-bar"),
+    compassCopy: document.getElementById("compass-copy"),
+    aboutTitle: document.getElementById("about-title"),
+    aboutTileStats: document.getElementById("about-tile-stats"),
+    modalAbout: document.getElementById("modal-about"),
+    toast: document.getElementById("toast"),
+    btnTheme: document.getElementById("btn-theme"),
+    iconSun: document.getElementById("icon-theme-sun"),
+    iconMoon: document.getElementById("icon-theme-moon")
+  };
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  async function fetchJson(url) {
+    const res = await fetch(url, { cache: "no-cache" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} loading ${url}`);
+    }
+    return res.json();
+  }
+
+  function showToast(message) {
+    dom.toast.textContent = message;
+    dom.toast.hidden = false;
+    window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(() => {
+      dom.toast.hidden = true;
+    }, 2400);
+  }
+
+  function pxToLatLng(px, py) {
+    return state.map.unproject([px, py], state.cityMeta.max_zoom);
+  }
+
+  function latLngToPx(latLng) {
+    const pt = state.map.project(latLng, state.cityMeta.max_zoom);
+    return [Math.round(pt.x), Math.round(pt.y)];
+  }
+
+  function formatMetersFeet(meters) {
+    if (typeof meters !== "number" || !Number.isFinite(meters) || meters <= 0) {
+      return null;
+    }
+    const ft = Math.round(meters * 3.28084);
+    return `${Math.round(meters)} m (${ft} ft)`;
+  }
+
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("tinyworld_theme", next);
+    dom.iconSun.hidden = next === "light";
+    dom.iconMoon.hidden = next !== "light";
+  }
+
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  }
+
+  function closeAllPopovers(exceptId) {
+    document.querySelectorAll(".popover-panel").forEach((panel) => {
+      if (panel.id !== exceptId) {
+        panel.hidden = true;
+      }
+    });
+    document.querySelectorAll("[aria-controls]").forEach((btn) => {
+      const targetId = btn.getAttribute("aria-controls");
+      if (targetId && targetId !== "modal-about") {
+        btn.setAttribute("aria-expanded", String(targetId === exceptId));
+      }
+    });
+  }
+
+  function togglePopover(panelId) {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+    const willOpen = panel.hidden;
+    closeAllPopovers(willOpen ? panelId : null);
+    panel.hidden = !willOpen;
+    if (willOpen && panelId === "panel-search") {
+      window.setTimeout(() => {
+        dom.searchInput.focus();
+        dom.searchInput.select();
+      }, 20);
+    }
+  }
+
+  function parseInitialUrlState() {
+    const params = new URLSearchParams(window.location.search);
+    const atRaw = params.get("at");
+    const hashId = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : null;
+    let at = null;
+    if (atRaw) {
+      const parts = atRaw.split(",").map(Number);
+      if (parts.length === 3 && parts.every(Number.isFinite)) {
+        at = { px: parts[0], py: parts[1], z: parts[2] };
+      }
+    }
+    return {
+      cityId: params.get("city"),
+      styleId: params.get("style"),
+      at,
+      hashId
+    };
+  }
+
+  function syncUrlState() {
+    if (!state.map || !state.cityMeta) return;
+    const [px, py] = latLngToPx(state.map.getCenter());
+    const z = state.map.getZoom();
+    const url = new URL(window.location.href);
+    url.searchParams.set("at", `${px},${py},${z}`);
+    if (state.activeCity && state.activeCity.id !== state.citiesConfig.defaultCity) {
+      url.searchParams.set("city", state.activeCity.id);
+    } else {
+      url.searchParams.delete("city");
+    }
+    if (state.activeStyleId && state.activeStyleId !== state.stylesData.defaultStyle) {
+      url.searchParams.set("style", state.activeStyleId);
+    } else {
+      url.searchParams.delete("style");
+    }
+    if (state.selectedItem && state.selectedItem.id) {
+      url.hash = encodeURIComponent(state.selectedItem.id);
+    } else {
+      url.hash = "";
+    }
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  function buildTileLayer(styleEntry) {
+    const maxZ = state.cityMeta.max_zoom;
+    const canvasPx = state.cityMeta.canvas_px;
+    const tilePx = state.cityMeta.tile_px;
+    const bounds = L.latLngBounds(
+      state.map.unproject([0, canvasPx], maxZ),
+      state.map.unproject([canvasPx, 0], maxZ)
+    );
+    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=1.4`;
+    return L.tileLayer(tileUrl, {
+      tileSize: tilePx,
+      minZoom: state.cityMeta.min_zoom,
+      maxZoom: maxZ + 1,
+      minNativeZoom: state.cityMeta.min_zoom,
+      maxNativeZoom: maxZ,
+      noWrap: true,
+      bounds
+    });
+  }
+
+  function switchStyle(styleId) {
+    const match = (state.stylesData.styles || []).find((s) => s.id === styleId);
+    if (!match || !state.map) return;
+    state.activeStyleId = match.id;
+    if (state.tileLayer) {
+      state.map.removeLayer(state.tileLayer);
+    }
+    state.tileLayer = buildTileLayer(match).addTo(state.map);
+    renderStyleList();
+    syncUrlState();
+    showToast(`Style: ${match.label}`);
+  }
+
+  function renderCityList() {
+    const cities = (state.citiesConfig && state.citiesConfig.cities) || [];
+    dom.cityList.innerHTML = cities
+      .map((city) => {
+        const isCurrent = state.activeCity && city.id === state.activeCity.id;
+        const isReady = city.status === "ready";
+        const badgeText = isReady ? (isCurrent ? "Active" : "Switch") : (city.badge || "Coming soon");
+        return `
+          <button class="list-item ${isCurrent ? "is-selected" : ""}" type="button" data-city-id="${escapeHtml(city.id)}" ${isReady ? "" : "disabled"}>
+            <span class="item-main">
+              <span class="item-title">${escapeHtml(city.title || city.name)}</span>
+              <span class="item-sub">${escapeHtml(city.areaLabel || "")}</span>
+            </span>
+            <span class="item-pill">${escapeHtml(badgeText)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    dom.cityList.querySelectorAll("[data-city-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-city-id");
+        if (id && state.activeCity && id !== state.activeCity.id) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("city", id);
+          window.location.href = url.toString();
+        } else {
+          closeAllPopovers(null);
+        }
+      });
+    });
+  }
+
+  function renderStyleList() {
+    const activeStyles = (state.stylesData && state.stylesData.styles) || [];
+    const availableIds = new Set(activeStyles.map((s) => s.id));
+    const cards = [
+      ...activeStyles.map((s) => ({ ...s, enabled: true })),
+      ...UPCOMING_STYLES.filter((s) => !availableIds.has(s.id)).map((s) => ({ ...s, enabled: false }))
+    ].sort((a, b) => {
+      const ia = STYLE_ORDER.indexOf(a.id);
+      const ib = STYLE_ORDER.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+    dom.styleList.innerHTML = cards
+      .map((style) => {
+        const isSelected = style.enabled && style.id === state.activeStyleId;
+        const badge = !style.enabled ? "Coming soon" : isSelected ? "Active" : "Select";
+        return `
+          <button class="list-item ${isSelected ? "is-selected" : ""}" type="button" data-style-id="${escapeHtml(style.id)}" ${style.enabled ? "" : "disabled"}>
+            <span class="item-main">
+              <span class="item-title">${escapeHtml(style.label)}</span>
+              <span class="item-sub">${escapeHtml(style.description || "")}</span>
+            </span>
+            <span class="item-pill">${escapeHtml(badge)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    dom.styleList.querySelectorAll("[data-style-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const styleId = btn.getAttribute("data-style-id");
+        if (styleId) {
+          switchStyle(styleId);
+          closeAllPopovers(null);
+        }
+      });
+    });
+  }
+
+  function selectItem(item, options) {
+    const opts = options || {};
+    state.selectedItem = item;
+    if (!item) {
+      dom.selectedCard.hidden = true;
+      updateLandmarkPillSelection();
+      updatePlacesListSelection();
+      syncUrlState();
+      return;
+    }
+
+    const isPark = item.category === "park";
+    const isRoad = item.category === "road" || item.kind === "road";
+    const pxVal = typeof item.px === "number" ? item.px : (item.label_point ? item.label_point[0] : null);
+    const pyVal = typeof item.py === "number" ? item.py : (item.label_point ? item.label_point[1] : null);
+
+    dom.selectedCategory.textContent = isPark ? "Park" : isRoad ? "Major Road" : item.kind === "building" ? "Building" : "Landmark";
+    dom.selectedCategory.classList.toggle("is-park", isPark);
+    dom.selectedCategory.classList.toggle("is-road", isRoad);
+    dom.selectedTitle.textContent = item.name;
+
+    const metaParts = [];
+    if (isRoad) {
+      const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
+      metaParts.push(roadMeta.label);
+    } else if (item.height_ft) {
+      metaParts.push(`${item.height_ft} ft`);
+    } else if (item.height_m) {
+      const dim = formatMetersFeet(item.height_m);
+      if (dim) metaParts.push(`Est. height ${dim}`);
+    }
+    if (!isRoad && item.class) {
+      metaParts.push(item.class);
+    }
+    if (typeof pxVal === "number" && typeof pyVal === "number") {
+      metaParts.push(`${Math.round(pxVal)}, ${Math.round(pyVal)} px`);
+    }
+    dom.selectedMeta.textContent = metaParts.join(" · ");
+
+    if (item.description) {
+      dom.selectedDesc.textContent = item.description;
+      dom.selectedDesc.hidden = false;
+    } else if (isRoad) {
+      const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
+      dom.selectedDesc.textContent = `${roadMeta.label} corridor in Downtown Atlanta (Overture Maps transportation network).`;
+      dom.selectedDesc.hidden = false;
+    } else {
+      dom.selectedDesc.textContent = `Overture named ${item.class || "structure"} mapped onto the Downtown Atlanta terrain canvas.`;
+      dom.selectedDesc.hidden = false;
+    }
+
+    dom.selectedCard.hidden = false;
+    updateLandmarkPillSelection();
+    updatePlacesListSelection();
+
+    if (opts.pan !== false && state.map && typeof pxVal === "number" && typeof pyVal === "number") {
+      const targetZoom = Math.max(state.map.getZoom(), opts.minZoom || (isRoad ? 2 : 3));
+      state.map.flyTo(pxToLatLng(pxVal, pyVal), targetZoom, { duration: 0.45 });
+    }
+    syncUrlState();
+  }
+
+  function updatePlacesListSelection() {
+    const activeId = state.selectedItem ? state.selectedItem.id : null;
+    dom.placesList.querySelectorAll("[data-place-id]").forEach((btn) => {
+      btn.classList.toggle("is-selected", btn.getAttribute("data-place-id") === activeId);
+    });
+  }
+
+  function updateLandmarkPillSelection() {
+    const activeId = state.selectedItem ? state.selectedItem.id : null;
+    state.landmarkMarkers.forEach(({ item, marker }) => {
+      const el = marker.getElement();
+      if (!el) return;
+      const pill = el.querySelector(".tw-pin-pill");
+      if (pill) {
+        pill.classList.toggle("is-selected", item.id === activeId);
+      }
+    });
+  }
+
+  function rebuildLandmarkMarkers() {
+    if (!state.map) return;
+    state.landmarkMarkers.forEach(({ marker }) => state.map.removeLayer(marker));
+    state.landmarkMarkers = [];
+
+    const zoom = state.map.getZoom();
+    const curated = state.places.filter((p) => {
+      if (p.category === "park" && !state.showParks) return false;
+      if (p.category !== "park" && !state.showLandmarks) return false;
+      if (zoom < 2 && !FLAGSHIP_IDS.has(p.id)) return false;
+      return true;
+    });
+
+    curated.forEach((place) => {
+      const isPark = place.category === "park";
+      const isSelected = state.selectedItem && state.selectedItem.id === place.id;
+      const icon = L.divIcon({
+        className: "tw-pin-marker",
+        iconSize: null,
+        html: `<button type="button" class="tw-pin-pill ${isPark ? "is-park" : ""} ${isSelected ? "is-selected" : ""}"><span class="tw-pin-dot"></span><span>${escapeHtml(place.name)}</span></button>`
+      });
+      const marker = L.marker(pxToLatLng(place.px, place.py), {
+        icon,
+        keyboard: false,
+        zIndexOffset: isSelected ? 500 : isPark ? 50 : 120
+      });
+      marker.on("click", (evt) => {
+        L.DomEvent.stopPropagation(evt);
+        closeAllPopovers(null);
+        selectItem({ ...place, kind: "curated" }, { pan: true, minZoom: 3 });
+      });
+      marker.addTo(state.map);
+      state.landmarkMarkers.push({ item: place, marker });
+    });
+  }
+
+  function toggleMajorRoadsLayer() {
+    if (!state.map) return;
+    if (!state.showMajorRoads) {
+      if (state.roadsLayer) {
+        state.map.removeLayer(state.roadsLayer);
+      }
+      return;
+    }
+
+    if (!state.roadsLayer) {
+      state.roadsRenderer = L.canvas({ padding: 0.4 });
+      state.roadsLayer = L.layerGroup();
+
+      const sortedRoads = [...state.majorRoads].sort((a, b) => {
+        const pa = (ROAD_CLASS_META[a.road_class] || ROAD_CLASS_META.secondary).priority;
+        const pb = (ROAD_CLASS_META[b.road_class] || ROAD_CLASS_META.secondary).priority;
+        if (pb !== pa) return pb - pa;
+        return (b.length_px || 0) - (a.length_px || 0);
+      });
+
+      sortedRoads.forEach((road) => {
+        const style = ROAD_CLASS_META[road.road_class] || ROAD_CLASS_META.secondary;
+        const px = road.label_point ? road.label_point[0] : 2048;
+        const py = road.label_point ? road.label_point[1] : 2048;
+        const payload = { ...road, kind: "road", category: "road", px, py };
+
+        (road.polylines || []).forEach((line) => {
+          if (line.length < 2) return;
+          const latLngs = line.map((pt) => pxToLatLng(pt[0], pt[1]));
+          const poly = L.polyline(latLngs, {
+            renderer: state.roadsRenderer,
+            color: style.color,
+            weight: style.weight,
+            opacity: style.opacity,
+            lineCap: "round",
+            lineJoin: "round"
+          });
+          poly.bindTooltip(escapeHtml(road.label || road.name), { sticky: true });
+          poly.on("click", (evt) => {
+            L.DomEvent.stopPropagation(evt);
+            closeAllPopovers(null);
+            selectItem(payload, { pan: false });
+          });
+          poly.addTo(state.roadsLayer);
+        });
+      });
+
+      const placedLabels = [];
+      const minSpacingSq = 150 * 150;
+      sortedRoads.forEach((road) => {
+        if (!road.label_point || road.label_point.length !== 2) return;
+        const lx = road.label_point[0];
+        const ly = road.label_point[1];
+        const tooClose = placedLabels.some((pt) => {
+          const dx = pt[0] - lx;
+          const dy = pt[1] - ly;
+          return dx * dx + dy * dy < minSpacingSq;
+        });
+        if (tooClose) return;
+        placedLabels.push([lx, ly]);
+
+        const clsName = road.road_class || "secondary";
+        const payload = { ...road, kind: "road", category: "road", px: lx, py: ly };
+        const icon = L.divIcon({
+          className: "tw-road-marker",
+          iconSize: null,
+          html: `<button type="button" class="tw-road-pill is-${escapeHtml(clsName)}"><span class="tw-road-pip"></span><span>${escapeHtml(road.label || road.name)}</span></button>`
+        });
+        const marker = L.marker(pxToLatLng(lx, ly), {
+          icon,
+          keyboard: false,
+          zIndexOffset: clsName === "motorway" ? 90 : 40
+        });
+        marker.on("click", (evt) => {
+          L.DomEvent.stopPropagation(evt);
+          closeAllPopovers(null);
+          selectItem(payload, { pan: true, minZoom: 2 });
+        });
+        marker.addTo(state.roadsLayer);
+      });
+    }
+    state.roadsLayer.addTo(state.map);
+  }
+
+  function toggleAllBuildingsLayer() {
+    if (!state.map) return;
+    if (!state.showAllBuildings) {
+      if (state.buildingsLayer) {
+        state.map.removeLayer(state.buildingsLayer);
+      }
+      return;
+    }
+
+    if (!state.buildingsLayer) {
+      state.buildingsRenderer = L.canvas({ padding: 0.4 });
+      state.buildingsLayer = L.layerGroup();
+      state.buildings.forEach((b) => {
+        const dot = L.circleMarker(pxToLatLng(b.px, b.py), {
+          renderer: state.buildingsRenderer,
+          radius: 4.5,
+          color: "#f4f6f8",
+          weight: 1,
+          fillColor: "#e59a47",
+          fillOpacity: 0.72
+        });
+        dot.bindTooltip(escapeHtml(b.name), { direction: "top", offset: [0, -4] });
+        dot.on("click", (evt) => {
+          L.DomEvent.stopPropagation(evt);
+          closeAllPopovers(null);
+          selectItem({ ...b, kind: "building", category: "building" }, { pan: true, minZoom: 3 });
+        });
+        dot.addTo(state.buildingsLayer);
+      });
+    }
+    state.buildingsLayer.addTo(state.map);
+  }
+
+  function renderPlacesList() {
+    const filtered = state.places.filter((p) => {
+      if (state.placesFilter === "all") return true;
+      return p.category === state.placesFilter;
+    });
+
+    dom.placesList.innerHTML = filtered
+      .map((p) => {
+        const pillClass = p.category === "park" ? "pill-park" : "pill-landmark";
+        const isSelected = state.selectedItem && state.selectedItem.id === p.id;
+        return `
+          <button class="list-item ${isSelected ? "is-selected" : ""}" type="button" data-place-id="${escapeHtml(p.id)}">
+            <span class="item-main">
+              <span class="item-title">${escapeHtml(p.name)}</span>
+              <span class="item-sub">${escapeHtml(p.description || "")}</span>
+            </span>
+            <span class="item-pill ${pillClass}">${escapeHtml(p.category)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    dom.placesList.querySelectorAll("[data-place-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-place-id");
+        const target = state.places.find((p) => p.id === id);
+        if (target) {
+          selectItem({ ...target, kind: "curated" }, { pan: true, minZoom: 3 });
+        }
+      });
+    });
+  }
+
+  function renderSearchResults(queryRaw) {
+    const query = queryRaw.trim().toLowerCase();
+    const curatedHits = [];
+    const roadHits = [];
+    const buildingHits = [];
+    const seenCuratedNames = new Set();
+
+    state.places.forEach((p) => {
+      const hay = `${p.name} ${p.category} ${p.description || ""}`.toLowerCase();
+      if (!query || hay.includes(query)) {
+        curatedHits.push({ ...p, kind: "curated" });
+        seenCuratedNames.add(p.name.toLowerCase());
+      }
+    });
+
+    if (query) {
+      for (const r of state.majorRoads) {
+        const hay = `${r.name} ${r.label || ""} ${r.road_class || ""}`.toLowerCase();
+        if (hay.includes(query)) {
+          const px = r.label_point ? r.label_point[0] : 2048;
+          const py = r.label_point ? r.label_point[1] : 2048;
+          roadHits.push({ ...r, kind: "road", category: "road", px, py });
+          if (roadHits.length >= 12) break;
+        }
+      }
+      for (const b of state.buildings) {
+        const hay = `${b.name} ${b.class || ""}`.toLowerCase();
+        if (hay.includes(query) && !seenCuratedNames.has(b.name.toLowerCase())) {
+          buildingHits.push({ ...b, kind: "building", category: "building" });
+          if (buildingHits.length >= 25) break;
+        }
+      }
+    }
+
+    const combined = query ? [...curatedHits, ...roadHits, ...buildingHits].slice(0, 35) : curatedHits;
+    dom.searchMeta.textContent = query
+      ? `${combined.length} matching place${combined.length === 1 ? "" : "s"}`
+      : `Showing ${curatedHits.length} curated landmarks & parks — type to search ${state.majorRoads.length} roads & ${state.buildings.length.toLocaleString()} buildings`;
+
+    if (!combined.length) {
+      dom.searchResults.innerHTML = `<div class="panel-submeta">No landmarks, roads, or buildings matched "${escapeHtml(queryRaw)}".</div>`;
+      return;
+    }
+
+    dom.searchResults.innerHTML = combined
+      .map((item, idx) => {
+        const isPark = item.category === "park";
+        const isRoad = item.kind === "road";
+        const isCurated = item.kind === "curated";
+        const pillClass = isPark ? "pill-park" : isRoad ? "pill-road" : isCurated ? "pill-landmark" : "";
+        const pillLabel = isCurated
+          ? item.category
+          : isRoad
+          ? (ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary).label
+          : (item.class || "building");
+        const subText = item.description
+          || (isRoad ? "Major Downtown Atlanta corridor" : item.height_m ? `Est. height ${Math.round(item.height_m)} m` : "Named building");
+        return `
+          <button class="list-item" type="button" data-search-idx="${idx}">
+            <span class="item-main">
+              <span class="item-title">${escapeHtml(item.name)}</span>
+              <span class="item-sub">${escapeHtml(subText)}</span>
+            </span>
+            <span class="item-pill ${pillClass}">${escapeHtml(pillLabel)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    dom.searchResults.querySelectorAll("[data-search-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-search-idx"));
+        const chosen = combined[idx];
+        if (chosen) {
+          if (chosen.kind === "road" && !state.showMajorRoads) {
+            state.showMajorRoads = true;
+            dom.toggleRoads.checked = true;
+            toggleMajorRoadsLayer();
+          }
+          selectItem(chosen, { pan: true, minZoom: chosen.kind === "road" ? 2 : 3 });
+          closeAllPopovers(null);
+        }
+      });
+    });
+  }
+
+  function updateMinimapViewport() {
+    if (!state.map || !state.cityMeta) return;
+    const maxZ = state.cityMeta.max_zoom;
+    const canvasPx = state.cityMeta.canvas_px;
+    const bounds = state.map.getBounds();
+    const nw = state.map.project(bounds.getNorthWest(), maxZ);
+    const se = state.map.project(bounds.getSouthEast(), maxZ);
+
+    const leftPct = Math.max(0, Math.min(100, (nw.x / canvasPx) * 100));
+    const topPct = Math.max(0, Math.min(100, (nw.y / canvasPx) * 100));
+    const rightPct = Math.max(0, Math.min(100, (se.x / canvasPx) * 100));
+    const bottomPct = Math.max(0, Math.min(100, (se.y / canvasPx) * 100));
+
+    dom.minimapViewport.style.left = `${leftPct}%`;
+    dom.minimapViewport.style.top = `${topPct}%`;
+    dom.minimapViewport.style.width = `${Math.max(4, rightPct - leftPct)}%`;
+    dom.minimapViewport.style.height = `${Math.max(4, bottomPct - topPct)}%`;
+  }
+
+  function panFromMinimapEvent(evt) {
+    const rect = dom.minimapCard.getBoundingClientRect();
+    const relX = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
+    const relY = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
+    const px = relX * state.cityMeta.canvas_px;
+    const py = relY * state.cityMeta.canvas_px;
+    state.map.panTo(pxToLatLng(px, py), { animate: false });
+  }
+
+  function updateZoomReadout() {
+    if (!state.map) return;
+    dom.zoomBadge.textContent = `z${state.map.getZoom()}`;
+  }
+
+  function resetView() {
+    const center = state.activeCity.defaultCenterPx || [2048, 2048];
+    const z = typeof state.activeCity.defaultZoom === "number" ? state.activeCity.defaultZoom : 2;
+    state.map.flyTo(pxToLatLng(center[0], center[1]), z, { duration: 0.45 });
+  }
+
+  async function copyShareUrl() {
+    syncUrlState();
+    const shareUrl = window.location.href;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("Link copied to clipboard");
+    } catch (_) {
+      window.prompt("Copy map link:", shareUrl);
+    }
+  }
+
+  function bindUiEvents() {
+    document.getElementById("btn-city").addEventListener("click", () => togglePopover("panel-city"));
+    document.querySelectorAll(".nav-btn[data-panel]").forEach((btn) => {
+      btn.addEventListener("click", () => togglePopover(btn.getAttribute("data-panel")));
+    });
+    document.getElementById("btn-compass").addEventListener("click", () => togglePopover("panel-compass"));
+    document.getElementById("btn-share").addEventListener("click", copyShareUrl);
+
+    document.getElementById("btn-about").addEventListener("click", () => {
+      closeAllPopovers(null);
+      dom.modalAbout.hidden = false;
+    });
+    document.getElementById("about-close").addEventListener("click", () => {
+      dom.modalAbout.hidden = true;
+    });
+    dom.modalAbout.addEventListener("click", (evt) => {
+      if (evt.target === dom.modalAbout) {
+        dom.modalAbout.hidden = true;
+      }
+    });
+
+    dom.btnTheme.addEventListener("click", toggleTheme);
+    document.getElementById("btn-zoom-in").addEventListener("click", () => state.map.zoomIn());
+    document.getElementById("btn-zoom-out").addEventListener("click", () => state.map.zoomOut());
+    document.getElementById("btn-reset-view").addEventListener("click", () => {
+      resetView();
+      closeAllPopovers(null);
+    });
+    document.getElementById("btn-fullscreen").addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    dom.selectedClose.addEventListener("click", () => selectItem(null));
+    dom.selectedCenter.addEventListener("click", () => {
+      if (state.selectedItem) {
+        const px = typeof state.selectedItem.px === "number" ? state.selectedItem.px : (state.selectedItem.label_point ? state.selectedItem.label_point[0] : 2048);
+        const py = typeof state.selectedItem.py === "number" ? state.selectedItem.py : (state.selectedItem.label_point ? state.selectedItem.label_point[1] : 2048);
+        state.map.flyTo(pxToLatLng(px, py), Math.max(state.map.getZoom(), state.selectedItem.kind === "road" ? 2 : 3), { duration: 0.4 });
+      }
+    });
+    dom.selectedCopy.addEventListener("click", copyShareUrl);
+
+    dom.searchInput.addEventListener("input", (evt) => {
+      renderSearchResults(evt.target.value);
+    });
+
+    document.querySelectorAll(".seg-tab[data-filter]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".seg-tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        state.placesFilter = tab.getAttribute("data-filter") || "all";
+        renderPlacesList();
+      });
+    });
+
+    dom.toggleLandmarks.addEventListener("change", () => {
+      state.showLandmarks = dom.toggleLandmarks.checked;
+      rebuildLandmarkMarkers();
+    });
+    dom.toggleParks.addEventListener("change", () => {
+      state.showParks = dom.toggleParks.checked;
+      rebuildLandmarkMarkers();
+    });
+    dom.toggleRoads.addEventListener("change", () => {
+      state.showMajorRoads = dom.toggleRoads.checked;
+      toggleMajorRoadsLayer();
+    });
+    dom.toggleBuildings.addEventListener("change", () => {
+      state.showAllBuildings = dom.toggleBuildings.checked;
+      toggleAllBuildingsLayer();
+    });
+
+    dom.minimapCard.addEventListener("pointerdown", (evt) => {
+      state.minimapDragging = true;
+      dom.minimapCard.setPointerCapture(evt.pointerId);
+      panFromMinimapEvent(evt);
+    });
+    dom.minimapCard.addEventListener("pointermove", (evt) => {
+      if (state.minimapDragging) {
+        panFromMinimapEvent(evt);
+      }
+    });
+    dom.minimapCard.addEventListener("pointerup", () => {
+      state.minimapDragging = false;
+    });
+    dom.minimapCard.addEventListener("pointercancel", () => {
+      state.minimapDragging = false;
+    });
+
+    document.addEventListener("keydown", (evt) => {
+      const tag = document.activeElement && document.activeElement.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA";
+      if (evt.key === "Escape") {
+        dom.modalAbout.hidden = true;
+        closeAllPopovers(null);
+        return;
+      }
+      if (typing) return;
+      if (evt.key === "/") {
+        evt.preventDefault();
+        togglePopover("panel-search");
+      } else if (evt.key === "+" || evt.key === "=") {
+        state.map.zoomIn();
+      } else if (evt.key === "-") {
+        state.map.zoomOut();
+      }
+    });
+  }
+
+  async function init() {
+    applyTheme(localStorage.getItem("tinyworld_theme") || "dark");
+    const initialUrl = parseInitialUrlState();
+
+    state.citiesConfig = await fetchJson("cities.json");
+    const readyCities = state.citiesConfig.cities.filter((c) => c.status === "ready");
+    state.activeCity =
+      readyCities.find((c) => c.id === initialUrl.cityId) ||
+      readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
+      readyCities[0];
+
+    const base = state.activeCity.baseUrl;
+    const [cityMeta, stylesData, placesData] = await Promise.all([
+      fetchJson(`${base}/city_meta.json`),
+      fetchJson(`${base}/styles.json`),
+      fetchJson(`${base}/places.json`)
+    ]);
+
+    state.cityMeta = cityMeta;
+    state.stylesData = stylesData;
+    state.places = placesData.landmarks || [];
+    state.buildings = (placesData.buildings || [])
+      .filter((b) => isValidName(b.name))
+      .map((b) => ({
+        ...b,
+        name: String(b.name).trim(),
+        class: isValidName(b.class) ? String(b.class).trim().toLowerCase() : "building"
+      }));
+    state.majorRoads = (placesData.major_roads || []).filter((r) => isValidName(r.name));
+
+    const validStyles = new Set((stylesData.styles || []).map((s) => s.id));
+    state.activeStyleId =
+      initialUrl.styleId && validStyles.has(initialUrl.styleId)
+        ? initialUrl.styleId
+        : stylesData.defaultStyle || "normal";
+
+    dom.cityTitleLabel.textContent = cityMeta.title || state.activeCity.title;
+    dom.aboutTitle.textContent = cityMeta.title || state.activeCity.title;
+    document.title = `${cityMeta.title || state.activeCity.title} — Interactive Isometric Map`;
+
+    const counts = cityMeta.counts || {};
+    dom.statusText.textContent = `${state.activeCity.areaLabel || "Downtown"} · ${(counts.buildings || 0).toLocaleString()} buildings · ${(counts.trees || 0).toLocaleString()} trees`;
+    dom.majorRoadsCount.textContent = `${state.majorRoads.length.toLocaleString()} highways & downtown arteries`;
+    dom.namedBuildingsCount.textContent = `${state.buildings.length.toLocaleString()} officially named buildings`;
+    dom.attributionBar.textContent = cityMeta.attribution || "Overture Maps · USGS 3DEP";
+    dom.aboutTileStats.textContent = `${cityMeta.canvas_px} × ${cityMeta.canvas_px} px (z${cityMeta.min_zoom}–z${cityMeta.max_zoom})`;
+    if (cityMeta.camera_orientation) {
+      dom.compassCopy.textContent = `${cityMeta.camera_orientation}. North points up-left (45°).`;
+    }
+    dom.minimapImg.src = `${base}/minimap.png`;
+
+    const maxZ = cityMeta.max_zoom;
+    const canvasPx = cityMeta.canvas_px;
+    const map = L.map("map", {
+      crs: L.CRS.Simple,
+      minZoom: cityMeta.min_zoom,
+      maxZoom: maxZ + 1,
+      zoomControl: false,
+      attributionControl: false,
+      zoomSnap: 1,
+      zoomDelta: 1,
+      wheelPxPerZoomLevel: 90
+    });
+    state.map = map;
+
+    const mapBounds = L.latLngBounds(
+      map.unproject([0, canvasPx], maxZ),
+      map.unproject([canvasPx, 0], maxZ)
+    );
+    map.setMaxBounds(mapBounds.pad(0.12));
+
+    const startCenter = initialUrl.at
+      ? [initialUrl.at.px, initialUrl.at.py]
+      : state.activeCity.defaultCenterPx || [canvasPx / 2, canvasPx / 2];
+    const startZoom = initialUrl.at
+      ? Math.max(cityMeta.min_zoom, Math.min(maxZ + 1, initialUrl.at.z))
+      : state.activeCity.defaultZoom || 2;
+
+    map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
+
+    const initialStyle =
+      (stylesData.styles || []).find((s) => s.id === state.activeStyleId) ||
+      stylesData.styles[0];
+    state.tileLayer = buildTileLayer(initialStyle).addTo(map);
+
+    map.on("click", () => closeAllPopovers(null));
+    map.on("zoomend", () => {
+      updateZoomReadout();
+      rebuildLandmarkMarkers();
+      updateMinimapViewport();
+      syncUrlState();
+    });
+    map.on("moveend", () => {
+      updateMinimapViewport();
+      syncUrlState();
+    });
+
+    renderCityList();
+    renderStyleList();
+    renderPlacesList();
+    renderSearchResults("");
+    bindUiEvents();
+    updateZoomReadout();
+    rebuildLandmarkMarkers();
+    updateMinimapViewport();
+
+    if (initialUrl.hashId) {
+      const roadMatch = state.majorRoads.find((r) => r.id === initialUrl.hashId);
+      const match =
+        state.places.find((p) => p.id === initialUrl.hashId) ||
+        roadMatch ||
+        state.buildings.find((b) => b.id === initialUrl.hashId);
+      if (match) {
+        if (roadMatch) {
+          state.showMajorRoads = true;
+          dom.toggleRoads.checked = true;
+          toggleMajorRoadsLayer();
+        }
+        selectItem({
+          ...match,
+          kind: roadMatch ? "road" : match.description ? "curated" : "building",
+          category: roadMatch ? "road" : match.category || "building",
+          px: roadMatch && match.label_point ? match.label_point[0] : match.px,
+          py: roadMatch && match.label_point ? match.label_point[1] : match.py
+        }, { pan: !initialUrl.at, minZoom: roadMatch ? 2 : 3 });
+      }
+    }
+  }
+
+  init().catch((err) => {
+    console.error(err);
+    dom.statusText.textContent = `Error loading map: ${err.message}`;
+  });
+})();

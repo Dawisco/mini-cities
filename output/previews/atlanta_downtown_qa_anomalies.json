@@ -1,0 +1,331 @@
+{
+  "project_id": "atlanta_downtown",
+  "parity_ok": true,
+  "parity": {
+    "buildings": {
+      "raw_overture": 1357,
+      "gpkg": 1357,
+      "exact_match": true
+    },
+    "building_parts": {
+      "raw_overture": 409,
+      "gpkg": 409,
+      "exact_match": true
+    },
+    "segments_total": {
+      "raw_overture": 5429,
+      "gpkg_roads_plus_ped_plus_rail": 5429,
+      "exact_match": true
+    },
+    "water": {
+      "raw_overture": 42,
+      "gpkg": 42,
+      "exact_match": true
+    },
+    "places": {
+      "raw_overture": 6386,
+      "gpkg": 6386,
+      "exact_match": true
+    },
+    "parks_land": {
+      "raw_land_use_plus_cover": 419,
+      "gpkg_filtered_parks": 314,
+      "note": "Intentionally filtered to local urban parks/plazas <= 2x bbox area."
+    }
+  },
+  "crs_mismatches": [],
+  "invalid_geometry_layers": [],
+  "anomaly_count": 24,
+  "anomalies": [
+    {
+      "layer": "buildings",
+      "id": "6734a96c-651d-406a-9a1b-d76adbda79bd",
+      "name": null,
+      "height_m": 7.0,
+      "area_m2": 3.2,
+      "thin_width_m": 0.89,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "a7661a6c-82d6-4347-98fe-f0acff8b918e",
+      "name": "SkyView Atlanta",
+      "height_m": 61.0,
+      "area_m2": 114.1,
+      "thin_width_m": 2.17,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": true
+    },
+    {
+      "layer": "buildings",
+      "id": "d2b9c9d2-6162-401a-8f00-9a1c05209787",
+      "name": null,
+      "height_m": 28.8,
+      "area_m2": 109.4,
+      "thin_width_m": 3.42,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "ecca4800-24e7-4ad1-9831-6b5a4f07e852",
+      "name": null,
+      "height_m": 19.13,
+      "area_m2": 16.7,
+      "thin_width_m": 2.02,
+      "flags": [
+        "thin_tall_blade",
+        "tiny_tall_sliver"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "65eecb31-dbbb-4467-99bf-68a087d0dbca",
+      "name": null,
+      "height_m": 22.07,
+      "area_m2": 10.8,
+      "thin_width_m": 1.35,
+      "flags": [
+        "thin_tall_blade",
+        "tiny_tall_sliver"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "09149d93-50a3-4450-8ef6-1f2b3d1cccb8",
+      "name": null,
+      "height_m": 16.7,
+      "area_m2": 41.3,
+      "thin_width_m": 2.66,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "8e80bf47-5968-48ab-94f2-d571af0d6d0b",
+      "name": null,
+      "height_m": 8.0,
+      "area_m2": 5.0,
+      "thin_width_m": 1.12,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "1ca829fb-d2b3-4ee1-8f0b-b9966eaa0131",
+      "name": null,
+      "height_m": 8.0,
+      "area_m2": 5.0,
+      "thin_width_m": 1.12,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "buildings",
+      "id": "5fc8b3b1-8aac-407a-9382-cb51f0d20b6b",
+      "name": null,
+      "height_m": 17.8,
+      "area_m2": 39.9,
+      "thin_width_m": 3.1,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "58049ba7-76e7-34c9-9d0b-88ed48cd103f",
+      "name": null,
+      "height_m": null,
+      "area_m2": 5.5,
+      "thin_width_m": 1.17,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "efa5c44a-4784-3ed3-be88-3f905105f3f6",
+      "name": null,
+      "height_m": null,
+      "area_m2": 4.5,
+      "thin_width_m": 1.06,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "7b3dea97-0951-39a3-88ec-096f1a8bdabd",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.8,
+      "thin_width_m": 0.86,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "f38f8a81-0e0c-3d61-9c48-bcacf5ef7b94",
+      "name": null,
+      "height_m": null,
+      "area_m2": 2.9,
+      "thin_width_m": 0.33,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "90f07e19-ad29-32d1-800f-a2ce4c5a89bb",
+      "name": null,
+      "height_m": null,
+      "area_m2": 1.9,
+      "thin_width_m": 0.63,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "f4726602-fe2f-38e7-8a47-198d3e1771a5",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.1,
+      "thin_width_m": 0.87,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "3f687daa-4196-3664-b6d1-c7122990a6e1",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.5,
+      "thin_width_m": 0.93,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "294b3034-7fb3-3107-8e43-321fb2b32e3d",
+      "name": null,
+      "height_m": null,
+      "area_m2": 2.9,
+      "thin_width_m": 0.85,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "b64db51e-f3dd-36a1-8b3f-8afc04971cf1",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.1,
+      "thin_width_m": 0.87,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "d87e8b85-3903-34d9-9670-8a87fc66a161",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.2,
+      "thin_width_m": 0.89,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "0e435ede-81de-3c48-a7f3-55fbc1fd0d40",
+      "name": null,
+      "height_m": null,
+      "area_m2": 3.6,
+      "thin_width_m": 0.94,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "02e22dfa-eff1-349e-96a1-9f4a8854794b",
+      "name": null,
+      "height_m": null,
+      "area_m2": 4.1,
+      "thin_width_m": 1.02,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "ae251380-0fc5-37bd-a1d3-eb50ee5ebf48",
+      "name": null,
+      "height_m": null,
+      "area_m2": 4.1,
+      "thin_width_m": 1.01,
+      "flags": [
+        "micro_footprint"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "8f30b7db-a7ba-3235-9c8f-a77d99c091f6",
+      "name": null,
+      "height_m": 30.78,
+      "area_m2": 31.2,
+      "thin_width_m": 2.79,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    },
+    {
+      "layer": "building_parts",
+      "id": "5ddd2690-3fd4-36e3-983f-851fdcdcce4c",
+      "name": null,
+      "height_m": 66.45,
+      "area_m2": 75.3,
+      "thin_width_m": 3.48,
+      "flags": [
+        "thin_tall_blade"
+      ],
+      "handled_by_special_rule": false
+    }
+  ]
+}

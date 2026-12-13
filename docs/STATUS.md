@@ -12,7 +12,7 @@
 - **`[2A]` Complete (`2A.1`–`2A.3`):**
   - `2A.1` (`01f2eba`): Rendered 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`).
   - `2A.2` (`9317c46` + road graph): Built calibrated linear RG16 depth (`cam_depth_rg.png`) + connected 3D vector `traffic.json` (`331` continuous lanes: `68` motorway, `48` arterial, `214` local, `1` tram loop; `367` transitions; `0` interior open-view dead-ends/orphans).
-  - `2A.3` (`b60e2a5` + `?v=2.0`): Wired `web/traffic.js` road-graph traversal & hidden-only spawn/despawn + **Live Traffic** toggle; browser QA verified `1,400 vehicles · 331 lanes`, continuous viaduct/intersection flow, `0` console errors, `0/48` failed requests.
+  - `2A.3` (`0087a73` + `?v=2.1`): Wired `web/traffic.js` road-graph traversal, hidden-only spawn/despawn, uniform tier speeds (`24 / 16 / 11.5 m/s`), and same-lane headway spacing (`15 / 22 m`) + **Live Traffic** toggle; optional follow-up: strip static on-road Blender cars from `_build_street_life` on next tile bake (keep parking-lot cars).
 
 ---
 
@@ -36,7 +36,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `2A.3` (final) | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |
+| `2A.3` (`v2.1`) | 2026-12-13 | `2A.3` | Uniform tier speeds (`24 / 16 / 11.5 m/s`) & same-lane headway spacing (`?v=2.1`) |
+| `0087a73` | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |
 | `b60e2a5` | 2026-12-13 | `2A.3` | Added local downtown streets (`local_roads`) & ~2.2× speed (`?v=1.9`) |
 | `890bb43` | 2026-12-13 | `2A.3` | Boosted Living Motion traffic density (`950` vehicles) & sprite scale (`?v=1.8`) |
 | `70998f7` | 2026-12-13 | `2A.3` | Depth-occluded Living Motion web traffic canvas + `Live Traffic` layer (`?v=1.7`) |

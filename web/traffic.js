@@ -81,6 +81,12 @@
     return [px, py, camD, ang];
   }
 
+  function laneTierSpeed(kind) {
+    if (kind === "motorway") return 24.0;
+    if (kind === "tram") return 11.5;
+    return 16.0;
+  }
+
   function buildFleet(lanes, types, maxTotalVehicles) {
     const rng = mulberry32(20261213);
     const typeById = new Map(types.map((t) => [t.id, t]));
@@ -273,51 +279,87 @@
       const cellPx = spriteMeta.cell_px;
       const angleStep = spriteMeta.angle_step_rad || (Math.PI * 2) / cols;
 
+      if (dtSec > 0) {
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          let lane = lanes[v.laneIdx];
+          v.dist += laneTierSpeed(lane.kind) * dtSec;
+
+          let hops = 0;
+          while (v.dist >= lane.length_m && hops < 6) {
+            const excess = v.dist - lane.length_m;
+            const nextList = lane.next;
+            if (nextList && nextList.length > 0) {
+              let chosen;
+              if (nextList.length === 1) {
+                chosen = nextList[0];
+              } else if (nextList[0][2] >= 0.75) {
+                chosen =
+                  turnRng() < 0.68
+                    ? nextList[0]
+                    : nextList[1 + Math.floor(turnRng() * (nextList.length - 1))];
+              } else {
+                chosen = nextList[Math.floor(turnRng() * nextList.length)];
+              }
+              v.laneIdx = chosen[0];
+              lane = lanes[v.laneIdx];
+              v.dist = Math.min(Math.max(0, lane.length_m - 0.1), chosen[1] + excess);
+              hops++;
+            } else {
+              const bucket =
+                lane.kind === "motorway" && entryLanes.motorway.length
+                  ? entryLanes.motorway
+                  : entryLanes.surface.length
+                  ? entryLanes.surface
+                  : entryLanes.all;
+              if (bucket.length > 0) {
+                v.laneIdx = bucket[Math.floor(turnRng() * bucket.length)];
+                lane = lanes[v.laneIdx];
+              }
+              v.dist = 0;
+              break;
+            }
+          }
+          const L = lane.length_m;
+          if (v.dist >= L) {
+            v.dist = v.dist % L;
+          }
+        }
+
+        // Same-lane minimum-headway guard so merging vehicles never overtake or clip through each other.
+        const byLane = new Map();
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          let arr = byLane.get(v.laneIdx);
+          if (!arr) {
+            arr = [];
+            byLane.set(v.laneIdx, arr);
+          }
+          arr.push(v);
+        }
+        byLane.forEach((arr) => {
+          if (arr.length < 2) return;
+          arr.sort((a, b) => b.dist - a.dist);
+          for (let k = 1; k < arr.length; k++) {
+            const lead = arr[k - 1];
+            const trail = arr[k];
+            const minGap =
+              lead.type && (lead.type.kind === "bus" || lead.type.kind === "streetcar")
+                ? 22.0
+                : 15.0;
+            const maxTrailDist = lead.dist - minGap;
+            if (trail.dist > maxTrailDist) {
+              trail.dist = Math.max(0, maxTrailDist);
+            }
+          }
+        });
+      }
+
       const drawList = [];
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
-        let lane = lanes[v.laneIdx];
-        v.dist += v.speed * dtSec;
-
-        let hops = 0;
-        while (v.dist >= lane.length_m && hops < 6) {
-          const excess = v.dist - lane.length_m;
-          const nextList = lane.next;
-          if (nextList && nextList.length > 0) {
-            let chosen;
-            if (nextList.length === 1) {
-              chosen = nextList[0];
-            } else if (nextList[0][2] >= 0.75) {
-              chosen =
-                turnRng() < 0.68
-                  ? nextList[0]
-                  : nextList[1 + Math.floor(turnRng() * (nextList.length - 1))];
-            } else {
-              chosen = nextList[Math.floor(turnRng() * nextList.length)];
-            }
-            v.laneIdx = chosen[0];
-            lane = lanes[v.laneIdx];
-            v.dist = Math.min(Math.max(0, lane.length_m - 0.1), chosen[1] + excess);
-            hops++;
-          } else {
-            const bucket =
-              lane.kind === "motorway" && entryLanes.motorway.length
-                ? entryLanes.motorway
-                : entryLanes.surface.length
-                ? entryLanes.surface
-                : entryLanes.all;
-            if (bucket.length > 0) {
-              v.laneIdx = bucket[Math.floor(turnRng() * bucket.length)];
-              lane = lanes[v.laneIdx];
-            }
-            v.dist = 0;
-            break;
-          }
-        }
+        const lane = lanes[v.laneIdx];
         const L = lane.length_m;
-        if (v.dist >= L) {
-          v.dist = v.dist % L;
-        }
 
         const center = sampleLane(lane, v.dist);
         const sx = originPt.x + center[0] * scaleZ;
@@ -439,13 +481,13 @@
     window.__tinyWorldTrafficStats = getStats;
 
     Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=2.0`),
-      fetchJson("sprites/vehicles_meta.json?v=2.0"),
-      loadImage("sprites/vehicles_sheet.png?v=2.0")
+      fetchJson(`${baseUrl}/traffic.json?v=2.1`),
+      fetchJson("sprites/vehicles_meta.json?v=2.1"),
+      loadImage("sprites/vehicles_sheet.png?v=2.1")
     ])
       .then(async ([tData, sMeta, sheetImg]) => {
         if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.0`);
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.1`);
         if (destroyed) return;
 
         trafficData = tData;

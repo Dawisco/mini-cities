@@ -66,44 +66,54 @@ def _dedup_coords(coords: list[list[float]], min_step: float = 0.4) -> list[list
 def _merge_road_segments(
     raw_items: list[dict],
     directed_only: bool,
-    snap_tol_m: float = 1.5,
+    snap_tol_m: float = 2.5,
+    max_dz_m: float = 3.5,
     max_turn_deg: float = 55.0,
-    min_len_m: float = 35.0,
+    min_len_m: float = 25.0,
 ) -> list[dict]:
-    """Greedily chain connected segments with matching class/level and smooth join angles."""
+    """Greedily chain connected 3D segments across level/class seams when XY, Z, and tangent align."""
     cos_thresh = math.cos(math.radians(max_turn_deg))
     tol2 = snap_tol_m * snap_tol_m
 
-    by_bucket: dict[tuple[str, int], list[list[list[float]]]] = {}
+    segs: list[dict] = []
     for item in raw_items:
         coords = _dedup_coords(item.get("coords") or [])
         if len(coords) < 2:
             continue
-        cls = str(item.get("road_class") or "")
-        lvl = int(item.get("level") or 0)
-        by_bucket.setdefault((cls, lvl), []).append(coords)
+        segs.append(
+            {
+                "coords": coords,
+                "tier": str(item.get("tier") or item.get("road_class") or ""),
+                "road_class": str(item.get("road_class") or ""),
+                "level": int(item.get("level") or 0),
+                "len": _polyline_length(coords),
+            }
+        )
 
+    used = [False] * len(segs)
     merged: list[dict] = []
-    for (cls, lvl), segs in by_bucket.items():
-        used = [False] * len(segs)
-        for i in range(len(segs)):
-            if used[i]:
-                continue
-            used[i] = True
-            chain = [list(p) for p in segs[i]]
+    for i in range(len(segs)):
+        if used[i]:
+            continue
+        used[i] = True
+        chain = [list(p) for p in segs[i]["coords"]]
+        tier_len = {segs[i]["tier"]: segs[i]["len"]}
+        has_motorway = segs[i]["road_class"].lower() == "motorway"
+        max_lvl = segs[i]["level"]
 
-            # Extend tail repeatedly
-            while True:
-                t_end = _unit_tan(chain[-2], chain[-1])
-                if t_end is None:
-                    break
-                best_j = -1
-                best_rev = False
-                best_d2 = tol2
-                for j in range(len(segs)):
-                    if used[j]:
-                        continue
-                    c = segs[j]
+        # Extend tail repeatedly
+        while True:
+            t_end = _unit_tan(chain[-2], chain[-1])
+            if t_end is None:
+                break
+            best_j = -1
+            best_rev = False
+            best_d2 = tol2
+            for j in range(len(segs)):
+                if used[j]:
+                    continue
+                c = segs[j]["coords"]
+                if abs(chain[-1][2] - c[0][2]) <= max_dz_m:
                     d_head = _dist2(chain[-1], c[0])
                     if d_head <= best_d2:
                         t_cand = _unit_tan(c[0], c[1])
@@ -111,32 +121,37 @@ def _merge_road_segments(
                             best_d2 = d_head
                             best_j = j
                             best_rev = False
-                    if not directed_only:
-                        d_tail = _dist2(chain[-1], c[-1])
-                        if d_tail <= best_d2:
-                            t_cand = _unit_tan(c[-1], c[-2])
-                            if t_cand and (t_end[0] * t_cand[0] + t_end[1] * t_cand[1]) >= cos_thresh:
-                                best_d2 = d_tail
-                                best_j = j
-                                best_rev = True
-                if best_j < 0:
-                    break
-                used[best_j] = True
-                ext = list(reversed(segs[best_j])) if best_rev else segs[best_j]
-                chain.extend([list(p) for p in ext[1:]])
+                if not directed_only and abs(chain[-1][2] - c[-1][2]) <= max_dz_m:
+                    d_tail = _dist2(chain[-1], c[-1])
+                    if d_tail <= best_d2:
+                        t_cand = _unit_tan(c[-1], c[-2])
+                        if t_cand and (t_end[0] * t_cand[0] + t_end[1] * t_cand[1]) >= cos_thresh:
+                            best_d2 = d_tail
+                            best_j = j
+                            best_rev = True
+            if best_j < 0:
+                break
+            used[best_j] = True
+            sj = segs[best_j]
+            tier_len[sj["tier"]] = tier_len.get(sj["tier"], 0.0) + sj["len"]
+            has_motorway = has_motorway or (sj["road_class"].lower() == "motorway")
+            max_lvl = max(max_lvl, sj["level"])
+            ext = list(reversed(sj["coords"])) if best_rev else sj["coords"]
+            chain.extend([list(p) for p in ext[1:]])
 
-            # Extend head repeatedly
-            while True:
-                t_start = _unit_tan(chain[0], chain[1])
-                if t_start is None:
-                    break
-                best_j = -1
-                best_rev = False
-                best_d2 = tol2
-                for j in range(len(segs)):
-                    if used[j]:
-                        continue
-                    c = segs[j]
+        # Extend head repeatedly
+        while True:
+            t_start = _unit_tan(chain[0], chain[1])
+            if t_start is None:
+                break
+            best_j = -1
+            best_rev = False
+            best_d2 = tol2
+            for j in range(len(segs)):
+                if used[j]:
+                    continue
+                c = segs[j]["coords"]
+                if abs(c[-1][2] - chain[0][2]) <= max_dz_m:
                     d_tail = _dist2(c[-1], chain[0])
                     if d_tail <= best_d2:
                         t_cand = _unit_tan(c[-2], c[-1])
@@ -144,23 +159,37 @@ def _merge_road_segments(
                             best_d2 = d_tail
                             best_j = j
                             best_rev = False
-                    if not directed_only:
-                        d_head = _dist2(c[0], chain[0])
-                        if d_head <= best_d2:
-                            t_cand = _unit_tan(c[1], c[0])
-                            if t_cand and (t_cand[0] * t_start[0] + t_cand[1] * t_start[1]) >= cos_thresh:
-                                best_d2 = d_head
-                                best_j = j
-                                best_rev = True
-                if best_j < 0:
-                    break
-                used[best_j] = True
-                pre = list(reversed(segs[best_j])) if best_rev else segs[best_j]
-                chain = [list(p) for p in pre[:-1]] + chain
+                if not directed_only and abs(c[0][2] - chain[0][2]) <= max_dz_m:
+                    d_head = _dist2(c[0], chain[0])
+                    if d_head <= best_d2:
+                        t_cand = _unit_tan(c[1], c[0])
+                        if t_cand and (t_cand[0] * t_start[0] + t_cand[1] * t_start[1]) >= cos_thresh:
+                            best_d2 = d_head
+                            best_j = j
+                            best_rev = True
+            if best_j < 0:
+                break
+            used[best_j] = True
+            sj = segs[best_j]
+            tier_len[sj["tier"]] = tier_len.get(sj["tier"], 0.0) + sj["len"]
+            has_motorway = has_motorway or (sj["road_class"].lower() == "motorway")
+            max_lvl = max(max_lvl, sj["level"])
+            pre = list(reversed(sj["coords"])) if best_rev else sj["coords"]
+            chain = [list(p) for p in pre[:-1]] + chain
 
-            chain = _dedup_coords(chain, min_step=0.4)
-            if len(chain) >= 2 and _polyline_length(chain) >= min_len_m:
-                merged.append({"road_class": cls, "level": lvl, "coords": chain})
+        chain = _dedup_coords(chain, min_step=0.4)
+        total_len = _polyline_length(chain)
+        if len(chain) >= 2 and total_len >= min_len_m:
+            art_len = tier_len.get("arterial", 0.0)
+            dom_tier = "arterial" if art_len >= 0.35 * total_len else max(tier_len, key=tier_len.get)
+            merged.append(
+                {
+                    "tier": dom_tier,
+                    "road_class": "motorway" if has_motorway else dom_tier,
+                    "level": max_lvl,
+                    "coords": chain,
+                }
+            )
     return merged
 
 
@@ -174,6 +203,7 @@ def _build_directed_lane(
     basis: dict,
     z_mean_rel: float,
     canvas_px: int,
+    pair_key: str | None = None,
 ) -> dict | None:
     """Offset a 3D centerline to a right-hand lane and project to canvas + metric camera depth."""
     n = len(coords)
@@ -210,6 +240,7 @@ def _build_directed_lane(
         return None
 
     pts_out: list[list[float]] = []
+    world_pts: list[list[float]] = []
     cum_m = 0.0
     in_bounds = 0
     for idx, (wx, wy, wz, ang) in enumerate(offset_pts):
@@ -221,6 +252,7 @@ def _build_directed_lane(
             in_bounds += 1
         cam_d_m = 3200.0 + 0.5 * (wx + wy) - (wz - z_mean_rel) * inv_sqrt2
         pts_out.append([round(px, 2), round(py, 2), round(cam_d_m, 2), round(ang, 4), round(cum_m, 2)])
+        world_pts.append([round(wx, 3), round(wy, 3), round(wz, 3), round(ang, 4), round(cum_m, 3)])
 
     if in_bounds < 2 or cum_m < 25.0:
         return None
@@ -232,7 +264,218 @@ def _build_directed_lane(
         "length_m": round(cum_m, 2),
         "speed_mps": speed_mps,
         "pts": pts_out,
+        "world_pts": world_pts,
+        "pair_key": pair_key,
     }
+
+
+def _unpack_rg_depth(depth_rg_path: Path, d_min: float, d_max: float) -> np.ndarray:
+    with Image.open(depth_rg_path) as im:
+        rgb = np.array(im, dtype=np.uint16)
+    u16 = (rgb[:, :, 0] << 8) | rgb[:, :, 1]
+    return d_min + (u16.astype(np.float64) / 65535.0) * (d_max - d_min)
+
+
+def _classify_endpoint(
+    pt: list[float],
+    world_pt: list[float],
+    depth_m: np.ndarray,
+    canvas_px: int,
+    d_bias: float,
+    core_w: float,
+    core_h: float,
+) -> tuple[bool, bool]:
+    """Return (is_hidden, is_perimeter) for a lane endpoint."""
+    wx, wy = float(world_pt[0]), float(world_pt[1])
+    is_perimeter = abs(wx) >= (core_w * 0.5 - 25.0) or abs(wy) >= (core_h * 0.5 - 25.0)
+    px, py, cam_d_m = float(pt[0]), float(pt[1]), float(pt[2])
+    if px < 12.0 or px > canvas_px - 12.0 or py < 12.0 or py > canvas_px - 12.0:
+        is_occluded = True
+    else:
+        d_res = depth_m.shape[0]
+        scale = d_res / float(canvas_px)
+        ix = min(d_res - 1, max(0, int(round(px * scale))))
+        iy = min(d_res - 1, max(0, int(round(py * scale))))
+        is_occluded = cam_d_m > float(depth_m[iy, ix]) + d_bias + 1.2
+    return (is_occluded or is_perimeter), is_perimeter
+
+
+def _build_and_prune_lane_graph(
+    lanes: list[dict],
+    depth_m: np.ndarray,
+    canvas_px: int,
+    d_bias: float,
+    core_size_m: list[float],
+) -> tuple[list[dict], dict]:
+    """Connect 3D lane intersections and iteratively prune open-view dead-ends and orphans."""
+    n = len(lanes)
+    core_w = float(core_size_m[0])
+    core_h = float(core_size_m[1])
+    ramp_cos = math.cos(math.radians(85.0))
+    next_raw: list[list[list]] = [[] for _ in range(n)]
+
+    for i in range(n):
+        li = lanes[i]
+        wi_end = li["world_pts"][-1]
+        ex, ey, ez, e_ang = wi_end[0], wi_end[1], wi_end[2], wi_end[3]
+        tx_e, ty_e = math.cos(e_ang), math.sin(e_ang)
+        ki = li["kind"]
+        pi = li.get("pair_key")
+
+        for j in range(n):
+            lj = lanes[j]
+            kj = lj["kind"]
+            pj = lj.get("pair_key")
+
+            if ki == "tram":
+                if kj != "tram":
+                    continue
+                max_xy_start, max_xy_mid, max_dz = 8.0, 8.0, 2.5
+                min_dot = -0.30
+            elif ki == "motorway":
+                if kj == "motorway":
+                    max_xy_start, max_xy_mid, max_dz = 14.0, 11.0, 3.0
+                    min_dot = -0.25
+                elif kj in ("arterial", "local"):
+                    max_xy_start, max_xy_mid, max_dz = 13.0, 13.0, 3.0
+                    min_dot = ramp_cos
+                else:
+                    continue
+            else:
+                if kj == "motorway":
+                    max_xy_start, max_xy_mid, max_dz = 13.0, 13.0, 3.0
+                    min_dot = ramp_cos
+                elif kj in ("arterial", "local"):
+                    if pi is not None and pi == pj:
+                        continue
+                    max_xy_start, max_xy_mid, max_dz = 12.0, 10.5, 2.8
+                    min_dot = -0.30
+                else:
+                    continue
+
+            if i == j and ki != "tram":
+                continue
+
+            w_list = lj["world_pts"]
+            k_limit = 1 if i == j else len(w_list) - 1
+            best_cand = None
+            best_d2 = 1e18
+            len_j = lj["length_m"]
+
+            for k in range(k_limit):
+                wj = w_list[k]
+                if k > 0 and (len_j - wj[4]) < 8.0:
+                    continue
+                max_xy = max_xy_start if k == 0 else max_xy_mid
+                if abs(ez - wj[2]) > max_dz:
+                    continue
+                d2 = (ex - wj[0]) ** 2 + (ey - wj[1]) ** 2
+                if d2 > max_xy * max_xy:
+                    continue
+                dot = tx_e * math.cos(wj[3]) + ty_e * math.sin(wj[3])
+                if dot < min_dot:
+                    continue
+                # Slightly prefer clean lane-start joins (k==0) over mid-lane cuts
+                score_d2 = d2 if k == 0 else d2 + 2.0
+                if score_d2 < best_d2:
+                    best_d2 = score_d2
+                    best_cand = [j, round(float(wj[4]), 2), round(float(dot), 3)]
+
+            if best_cand is not None:
+                next_raw[i].append(best_cand)
+
+        next_raw[i].sort(key=lambda item: item[2], reverse=True)
+
+    start_cls = [
+        _classify_endpoint(ln["pts"][0], ln["world_pts"][0], depth_m, canvas_px, d_bias, core_w, core_h)
+        for ln in lanes
+    ]
+    end_cls = [
+        _classify_endpoint(ln["pts"][-1], ln["world_pts"][-1], depth_m, canvas_px, d_bias, core_w, core_h)
+        for ln in lanes
+    ]
+    start_hidden = [c[0] for c in start_cls]
+    start_perim = [c[1] for c in start_cls]
+    end_hidden = [c[0] for c in end_cls]
+    end_perim = [c[1] for c in end_cls]
+
+    active = [True] * n
+    while True:
+        in_deg = [0] * n
+        for i in range(n):
+            if not active[i]:
+                continue
+            for edge in next_raw[i]:
+                j = edge[0]
+                if active[j]:
+                    in_deg[j] += 1
+
+        removed_any = False
+        for i in range(n):
+            if not active[i]:
+                continue
+            out_cnt = sum(1 for edge in next_raw[i] if active[edge[0]])
+            if (not end_hidden[i] and out_cnt == 0) or (not start_hidden[i] and in_deg[i] == 0):
+                active[i] = False
+                removed_any = True
+        if not removed_any:
+            break
+
+    old_to_new: dict[int, int] = {}
+    kept_lanes: list[dict] = []
+    for i in range(n):
+        if active[i]:
+            old_to_new[i] = len(kept_lanes)
+            kept_lanes.append(lanes[i])
+
+    total_edges = 0
+    hidden_starts = 0
+    hidden_ends = 0
+    open_dead_ends = 0
+    open_orphans = 0
+    in_final = [0] * len(kept_lanes)
+
+    for old_i, new_i in old_to_new.items():
+        ln = kept_lanes[new_i]
+        remapped_next = []
+        for target_old, target_dist, dot in next_raw[old_i]:
+            if target_old in old_to_new:
+                new_j = old_to_new[target_old]
+                remapped_next.append([new_j, target_dist, dot])
+                in_final[new_j] += 1
+        total_edges += len(remapped_next)
+        sh = start_hidden[old_i]
+        eh = end_hidden[old_i]
+        if sh:
+            hidden_starts += 1
+        if eh:
+            hidden_ends += 1
+        if not eh and len(remapped_next) == 0:
+            open_dead_ends += 1
+        ln["id"] = f"lane_{new_i:04d}"
+        ln["start_hidden"] = sh
+        ln["end_hidden"] = eh
+        ln["start_perimeter"] = start_perim[old_i]
+        ln["end_perimeter"] = end_perim[old_i]
+        ln["next"] = remapped_next
+        ln.pop("world_pts", None)
+        ln.pop("pair_key", None)
+
+    for new_i, ln in enumerate(kept_lanes):
+        if not ln["start_hidden"] and in_final[new_i] == 0:
+            open_orphans += 1
+
+    stats = {
+        "raw_lanes": n,
+        "kept_lanes": len(kept_lanes),
+        "pruned_lanes": n - len(kept_lanes),
+        "transitions": total_edges,
+        "start_hidden": hidden_starts,
+        "end_hidden": hidden_ends,
+        "open_dead_ends": open_dead_ends,
+        "open_orphans": open_orphans,
+    }
+    return kept_lanes, stats
 
 
 def _pack_depth_16_to_rg(depth16_path: Path, rg_out_path: Path) -> None:
@@ -435,78 +678,86 @@ def build_traffic_layer(
     roads = [r for r in scene_data.get("roads", []) if r.get("group") == "road_major"]
     local_segs = list(scene_data.get("local_roads") or [])
     oneway_classes = {"motorway", "motorway_link", "trunk_link"}
-    oneway_segs = [r for r in roads if str(r.get("road_class") or "").lower() in oneway_classes]
-    twoway_segs = [r for r in roads if str(r.get("road_class") or "").lower() not in oneway_classes]
-    tram_segs = list(scene_data.get("tram_lines") or [])
+    mway_main_segs = [
+        {**r, "tier": "motorway"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() == "motorway"
+    ]
+    mway_link_segs = [
+        {**r, "tier": "motorway_link"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() in {"motorway_link", "trunk_link"}
+    ]
+    surface_segs = [
+        {**r, "tier": "arterial"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() not in oneway_classes
+    ] + [{**r, "tier": "local"} for r in local_segs]
+    tram_segs = [{**r, "tier": "tram"} for r in (scene_data.get("tram_lines") or [])]
 
     lanes: list[dict] = []
     lane_idx = 0
 
-    for item in _merge_road_segments(oneway_segs, directed_only=True, min_len_m=35.0):
-        r_cls = item["road_class"].lower()
+    for item in _merge_road_segments(mway_main_segs, directed_only=True, min_len_m=30.0):
         lvl = item["level"]
         coords = item["coords"]
-        if r_cls == "motorway":
-            offsets = (-1.8, 1.8)
-            spd = 19.0
-        else:
-            offsets = (0.0,)
-            spd = 14.0
-        for off in offsets:
+        for off in (-1.8, 1.8):
             lane = _build_directed_lane(
                 f"lane_{lane_idx:04d}",
                 "motorway",
                 lvl,
                 coords,
                 offset_right_m=off,
+                speed_mps=19.0,
+                basis=basis,
+                z_mean_rel=z_mean_rel,
+                canvas_px=canvas_px,
+            )
+            if lane:
+                lanes.append(lane)
+                lane_idx += 1
+
+    for item in _merge_road_segments(mway_link_segs, directed_only=True, min_len_m=30.0):
+        lane = _build_directed_lane(
+            f"lane_{lane_idx:04d}",
+            "motorway",
+            item["level"],
+            item["coords"],
+            offset_right_m=0.0,
+            speed_mps=14.0,
+            basis=basis,
+            z_mean_rel=z_mean_rel,
+            canvas_px=canvas_px,
+        )
+        if lane:
+            lanes.append(lane)
+            lane_idx += 1
+
+    for surf_i, item in enumerate(_merge_road_segments(surface_segs, directed_only=False, min_len_m=28.0)):
+        lvl = item["level"]
+        coords = item["coords"]
+        kind = "arterial" if item["tier"] == "arterial" else "local"
+        off_m = 2.0 if kind == "arterial" else 1.45
+        spd = 9.5 if kind == "arterial" else 8.0
+        pair_key = f"surf_{surf_i}"
+        for direction_coords in (coords, list(reversed(coords))):
+            lane = _build_directed_lane(
+                f"lane_{lane_idx:04d}",
+                kind,
+                lvl,
+                direction_coords,
+                offset_right_m=off_m,
                 speed_mps=spd,
                 basis=basis,
                 z_mean_rel=z_mean_rel,
                 canvas_px=canvas_px,
+                pair_key=pair_key,
             )
             if lane:
                 lanes.append(lane)
                 lane_idx += 1
 
-    for item in _merge_road_segments(twoway_segs, directed_only=False, min_len_m=40.0):
-        lvl = item["level"]
-        coords = item["coords"]
-        for direction_coords in (coords, list(reversed(coords))):
-            lane = _build_directed_lane(
-                f"lane_{lane_idx:04d}",
-                "arterial",
-                lvl,
-                direction_coords,
-                offset_right_m=2.0,
-                speed_mps=9.5,
-                basis=basis,
-                z_mean_rel=z_mean_rel,
-                canvas_px=canvas_px,
-            )
-            if lane:
-                lanes.append(lane)
-                lane_idx += 1
-
-    for item in _merge_road_segments(local_segs, directed_only=False, min_len_m=30.0):
-        lvl = item["level"]
-        coords = item["coords"]
-        for direction_coords in (coords, list(reversed(coords))):
-            lane = _build_directed_lane(
-                f"lane_{lane_idx:04d}",
-                "local",
-                lvl,
-                direction_coords,
-                offset_right_m=1.45,
-                speed_mps=8.0,
-                basis=basis,
-                z_mean_rel=z_mean_rel,
-                canvas_px=canvas_px,
-            )
-            if lane:
-                lanes.append(lane)
-                lane_idx += 1
-
-    for item in _merge_road_segments(tram_segs, directed_only=False, min_len_m=35.0):
+    for item in _merge_road_segments(tram_segs, directed_only=False, min_len_m=30.0):
         lane = _build_directed_lane(
             f"lane_{lane_idx:04d}",
             "tram",
@@ -521,6 +772,12 @@ def build_traffic_layer(
         if lane:
             lanes.append(lane)
             lane_idx += 1
+
+    depth_m = _unpack_rg_depth(depth_rg_path, DEPTH_MIN_M, DEPTH_MAX_M)
+    core_size_m = list(scene_data.get("core_size_m") or [world_span_m, world_span_m])
+    lanes, graph_stats = _build_and_prune_lane_graph(lanes, depth_m, canvas_px, DEPTH_BIAS_M, core_size_m)
+    assert graph_stats["open_dead_ends"] == 0, f"Open dead ends remain: {graph_stats}"
+    assert graph_stats["open_orphans"] == 0, f"Open orphans remain: {graph_stats}"
 
     traffic_payload = {
         "city_id": city_id,
@@ -540,7 +797,7 @@ def build_traffic_layer(
     for ln in lanes:
         by_kind[ln["kind"]] = by_kind.get(ln["kind"], 0) + 1
     print(
-        f"[TRAFFIC OK] {out_json} ({len(lanes)} lanes: {by_kind}) + {depth_rg_path} in {time.perf_counter() - t0:.1f}s",
+        f"[TRAFFIC OK] {out_json} ({len(lanes)} lanes: {by_kind}, graph={graph_stats}) + {depth_rg_path} in {time.perf_counter() - t0:.1f}s",
         flush=True,
     )
     return out_json

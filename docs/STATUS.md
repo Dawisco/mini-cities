@@ -11,8 +11,8 @@
 ## 1. Current State
 - **`[2A]` Complete (`2A.1`–`2A.3`):**
   - `2A.1` (`01f2eba`): Rendered 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`).
-  - `2A.2` (`9317c46`): Built calibrated linear RG16 depth (`cam_depth_rg.png`) + vector `traffic.json` (`690` lanes after `local_roads` expansion).
-  - `2A.3` (`890bb43` + local streets): Added `web/traffic.js` depth-occluded canvas overlay + **Live Traffic** toggle (`?v=1.9`); browser QA verified `1,400 vehicles · 690 lanes` across major & local streets, ~2.2× faster motion, `0` console errors, `0/48` failed requests.
+  - `2A.2` (`9317c46` + road graph): Built calibrated linear RG16 depth (`cam_depth_rg.png`) + connected 3D vector `traffic.json` (`331` continuous lanes: `68` motorway, `48` arterial, `214` local, `1` tram loop; `367` transitions; `0` interior open-view dead-ends/orphans).
+  - `2A.3` (`b60e2a5` + `?v=2.0`): Wired `web/traffic.js` road-graph traversal & hidden-only spawn/despawn + **Live Traffic** toggle; browser QA verified `1,400 vehicles · 331 lanes`, continuous viaduct/intersection flow, `0` console errors, `0/48` failed requests.
 
 ---
 
@@ -22,7 +22,7 @@
 | `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | `dc1c463` | `2026-12-13 12:56 PM` |
 | `output/tiles/atlanta/normal/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | `e36d730` | `2026-12-13 12:24 PM` |
 | `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | `dc1c463` | `2026-12-13 12:56 PM` |
-| `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `690` lanes (`398` local) | `2A.3` | `2026-12-13 6:09 PM` |
+| `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` graph lanes (`367` edges) | `2A.3` | `2026-12-13 6:24 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 
 ---
@@ -36,7 +36,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `2A.3++` | 2026-12-13 | `2A.3` | Added `398` local downtown lanes (`690` total), `1,400` vehicles, ~2.2× speed (`?v=1.9`) |
+| `2A.3` (final) | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |
+| `b60e2a5` | 2026-12-13 | `2A.3` | Added local downtown streets (`local_roads`) & ~2.2× speed (`?v=1.9`) |
 | `890bb43` | 2026-12-13 | `2A.3` | Boosted Living Motion traffic density (`950` vehicles) & sprite scale (`?v=1.8`) |
 | `70998f7` | 2026-12-13 | `2A.3` | Depth-occluded Living Motion web traffic canvas + `Live Traffic` layer (`?v=1.7`) |
 | `5600eaf` | 2026-12-13 | Docs | Renumbered roadmap priorities sequentially (`1A–1C`, `2A–2D`, `3A`, `4A–4D`, `5A`) |

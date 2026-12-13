@@ -186,6 +186,8 @@
     let spriteSheet = null;
     let depthArray = null;
     let vehicles = [];
+    let entryLanes = { motorway: [], surface: [], all: [] };
+    const turnRng = mulberry32(99173);
 
     const pane = map.getPane("trafficPane") || map.createPane("trafficPane");
     pane.style.zIndex = "360";
@@ -274,9 +276,48 @@
       const drawList = [];
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
-        const lane = lanes[v.laneIdx];
+        let lane = lanes[v.laneIdx];
+        v.dist += v.speed * dtSec;
+
+        let hops = 0;
+        while (v.dist >= lane.length_m && hops < 6) {
+          const excess = v.dist - lane.length_m;
+          const nextList = lane.next;
+          if (nextList && nextList.length > 0) {
+            let chosen;
+            if (nextList.length === 1) {
+              chosen = nextList[0];
+            } else if (nextList[0][2] >= 0.75) {
+              chosen =
+                turnRng() < 0.68
+                  ? nextList[0]
+                  : nextList[1 + Math.floor(turnRng() * (nextList.length - 1))];
+            } else {
+              chosen = nextList[Math.floor(turnRng() * nextList.length)];
+            }
+            v.laneIdx = chosen[0];
+            lane = lanes[v.laneIdx];
+            v.dist = Math.min(Math.max(0, lane.length_m - 0.1), chosen[1] + excess);
+            hops++;
+          } else {
+            const bucket =
+              lane.kind === "motorway" && entryLanes.motorway.length
+                ? entryLanes.motorway
+                : entryLanes.surface.length
+                ? entryLanes.surface
+                : entryLanes.all;
+            if (bucket.length > 0) {
+              v.laneIdx = bucket[Math.floor(turnRng() * bucket.length)];
+              lane = lanes[v.laneIdx];
+            }
+            v.dist = 0;
+            break;
+          }
+        }
         const L = lane.length_m;
-        v.dist = (v.dist + v.speed * dtSec) % L;
+        if (v.dist >= L) {
+          v.dist = v.dist % L;
+        }
 
         const center = sampleLane(lane, v.dist);
         const sx = originPt.x + center[0] * scaleZ;
@@ -290,9 +331,15 @@
           continue;
         }
 
-        // Smooth fade at lane entry/exit so vehicles never pop abruptly at canvas edges
-        const edgeFade = Math.min(1.0, Math.min(v.dist, L - v.dist) / 5.0);
-        if (edgeFade <= 0.02) continue;
+        // Only fade gently at the outer diorama border; interior vehicles stay 100% solid until occluded behind buildings.
+        let perimFade = 1.0;
+        if (lane.start_perimeter && v.dist < 25.0) {
+          perimFade = Math.min(perimFade, v.dist / 25.0);
+        }
+        if (lane.end_perimeter && L - v.dist < 25.0) {
+          perimFade = Math.min(perimFade, (L - v.dist) / 25.0);
+        }
+        if (perimFade <= 0.02) continue;
 
         const probeHalf = Math.max(1.2, (v.type.length_m || 4.2) * 0.45 * 0.5);
         const dBack = Math.max(0, v.dist - probeHalf);
@@ -307,7 +354,7 @@
 
         if (visCount === 0) continue;
         const occAlpha = visCount === 3 ? 1.0 : visCount === 2 ? 0.72 : 0.35;
-        const alpha = occAlpha * edgeFade;
+        const alpha = occAlpha * perimFade;
 
         const normAng = ((center[3] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
         const col = ((Math.round(normAng / angleStep) % cols) + cols) % cols;
@@ -392,13 +439,13 @@
     window.__tinyWorldTrafficStats = getStats;
 
     Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=1.9`),
-      fetchJson("sprites/vehicles_meta.json?v=1.9"),
-      loadImage("sprites/vehicles_sheet.png?v=1.9")
+      fetchJson(`${baseUrl}/traffic.json?v=2.0`),
+      fetchJson("sprites/vehicles_meta.json?v=2.0"),
+      loadImage("sprites/vehicles_sheet.png?v=2.0")
     ])
       .then(async ([tData, sMeta, sheetImg]) => {
         if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.9`);
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.0`);
         if (destroyed) return;
 
         trafficData = tData;
@@ -410,7 +457,19 @@
           tData.depth_min_m,
           tData.depth_max_m
         );
-        vehicles = buildFleet(tData.lanes || [], sMeta.types || [], maxVehicles);
+        const lanesArr = tData.lanes || [];
+        entryLanes = { motorway: [], surface: [], all: [] };
+        for (let li = 0; li < lanesArr.length; li++) {
+          const ln = lanesArr[li];
+          if (!ln.start_hidden || ln.kind === "tram") continue;
+          entryLanes.all.push(li);
+          if (ln.kind === "motorway") {
+            entryLanes.motorway.push(li);
+          } else {
+            entryLanes.surface.push(li);
+          }
+        }
+        vehicles = buildFleet(lanesArr, sMeta.types || [], maxVehicles);
         syncCanvasLayout();
         if (isEnabled) {
           drawFrame(0);

@@ -1,0 +1,68 @@
+{
+  "sheet": "sprites/vehicles_sheet.png",
+  "cell_px": 48,
+  "cols": 16,
+  "rows": 8,
+  "ortho_scale_m": 17.5,
+  "px_per_m_sprite": 2.742857,
+  "angle_zero_world_rad": 0.0,
+  "angle_step_rad": 0.39269908,
+  "types": [
+    {
+      "id": "car_0",
+      "row": 0,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "car_1",
+      "row": 1,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "car_2",
+      "row": 2,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "car_3",
+      "row": 3,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "car_4",
+      "row": 4,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "car_5",
+      "row": 5,
+      "kind": "car",
+      "length_m": 4.2,
+      "width_m": 2.0
+    },
+    {
+      "id": "bus",
+      "row": 6,
+      "kind": "bus",
+      "length_m": 10.2,
+      "width_m": 2.5
+    },
+    {
+      "id": "streetcar",
+      "row": 7,
+      "kind": "streetcar",
+      "length_m": 13.8,
+      "width_m": 2.55
+    }
+  ]
+}

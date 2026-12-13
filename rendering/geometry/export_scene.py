@@ -1008,15 +1008,25 @@ def export_scene(
                 buildings_out.append(rec)
                 if b_name and b_id not in seen_named_ids:
                     seen_named_ids.add(b_id)
+                    ht_lbl = hero_top_by_bid.get(b_id)
+                    if ht_lbl is not None and float(ht_lbl["h"]) > p_eff_h:
+                        disp_h = float(ht_lbl["h"])
+                        lx = round(float(ht_lbl["wx"] - cx), 3)
+                        ly = round(float(ht_lbl["wy"] - cy), 3)
+                        z_anc = round(z_base + min(disp_h, max(4.0, disp_h * 0.72)), 2)
+                    else:
+                        disp_h = p_eff_h
+                        lx, ly = c_rel[0], c_rel[1]
+                        z_anc = round(z_base + min(p_eff_h, max(4.0, p_eff_h * 0.55)), 2)
                     named_buildings_out.append(
                         {
                             "id": b_id,
                             "name": b_name,
                             "class": b_cls or b_sub or "building",
-                            "height_m": round(p_eff_h, 1),
-                            "x": c_rel[0],
-                            "y": c_rel[1],
-                            "z_anchor": round(z_base + min(p_eff_h, max(4.0, p_eff_h * 0.55)), 2),
+                            "height_m": round(disp_h, 1),
+                            "x": lx,
+                            "y": ly,
+                            "z_anchor": z_anc,
                         }
                     )
 

@@ -78,13 +78,14 @@ def _attach_cel_shade(
 
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.interpolation = "LINEAR"
-    e0, e1 = ramp.color_ramp.elements[0], ramp.color_ramp.elements[1]
+    e0 = ramp.color_ramp.elements[0]
+    e1 = ramp.color_ramp.elements[1]
     e0.position = 0.00
-    e0.color = _hex_to_rgba("#44476A")
+    e0.color = _hex_to_rgba("#7D86A3")
     e1.position = 0.24
-    e1.color = _hex_to_rgba("#65678B")
+    e1.color = _hex_to_rgba("#9BA3BC")
     e2 = ramp.color_ramp.elements.new(0.36)
-    e2.color = _hex_to_rgba("#CCBFA8")
+    e2.color = _hex_to_rgba("#D2C6B2")
     e3 = ramp.color_ramp.elements.new(0.54)
     e3.color = _hex_to_rgba("#F4E7CF")
     e4 = ramp.color_ramp.elements.new(0.82)
@@ -202,7 +203,7 @@ def _make_cel_plaza_mat(name: str) -> bpy.types.Material:
     brick.inputs["Mortar"].default_value = _hex_to_rgba("#9E6C52")
     nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
 
-    _attach_cel_shade(nt, brick.outputs["Color"], grain_strength=0.06, ao_strength=0.26, ao_distance=10.0)
+    _attach_cel_shade(nt, brick.outputs["Color"], grain_strength=0.06, ao_strength=0.20, ao_distance=10.0)
     return mat
 
 
@@ -324,7 +325,7 @@ def _make_punched_masonry_mat(name: str, wall_hex: str) -> bpy.types.Material:
     mix_up.inputs[7].default_value = _hex_to_rgba("#31425B")
     nt.links.new(upper_win, mix_up.inputs["Factor"])
 
-    _attach_cel_shade(nt, mix_up.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    _attach_cel_shade(nt, mix_up.outputs[2], grain_strength=0.07, ao_strength=0.14, ao_distance=10.0)
     return mat
 
 
@@ -358,7 +359,7 @@ def _make_ribbon_facade_mat(name: str, wall_hex: str) -> bpy.types.Material:
     mix_rib.inputs[7].default_value = _hex_to_rgba("#354965")
     nt.links.new(ribbon_win, mix_rib.inputs["Factor"])
 
-    _attach_cel_shade(nt, mix_rib.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    _attach_cel_shade(nt, mix_rib.outputs[2], grain_strength=0.07, ao_strength=0.14, ao_distance=10.0)
     return mat
 
 
@@ -398,7 +399,7 @@ def _make_tower_curtain_mat(name: str, glass_hex: str) -> bpy.types.Material:
     nt.links.new(glass_tint.outputs[2], mix_col.inputs[7])
     nt.links.new(is_glass, mix_col.inputs["Factor"])
 
-    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06, ao_strength=0.20, ao_distance=10.0)
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06, ao_strength=0.14, ao_distance=10.0)
     return mat
 
 
@@ -420,7 +421,7 @@ def _make_cel_parking_mat(name: str) -> bpy.types.Material:
     mix_col.inputs[7].default_value = _hex_to_rgba("#454E63")
     nt.links.new(is_bay, mix_col.inputs["Factor"])
 
-    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.07, ao_strength=0.20, ao_distance=10.0)
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.07, ao_strength=0.14, ao_distance=10.0)
     return mat
 
 
@@ -508,11 +509,11 @@ def create_materials() -> dict[str, object]:
         "lamp_glow": _make_pure_emit_mat("lc_lamp_glow", "#FFD47A", strength=2.0),
         "landmark_white": _make_cel_mat("lc_lm_white", "#FAF4E8"),
         "landmark_accent": _make_cel_mat("lc_lm_accent", "#3B7EB8"),
-        "ground": _make_cel_roof_mat("lc_ground", "#A4ABB1", "#969DA4", ao_strength=0.30, ao_distance=14.0),
+        "ground": _make_cel_roof_mat("lc_ground", "#A4ABB1", "#969DA4", ao_strength=0.22, ao_distance=14.0),
         "park": _make_cel_park_mat("lc_park", "#4C9A4B", "#62B052"),
         "plaza": _make_cel_plaza_mat("lc_plaza"),
         "water": _make_cel_roof_mat("lc_water", "#2E90B2", "#47B6D4"),
-        "sidewalk": _make_cel_roof_mat("lc_sidewalk", "#C9CFD5", "#BCC3CA", ao_strength=0.32, ao_distance=12.0),
+        "sidewalk": _make_cel_roof_mat("lc_sidewalk", "#C9CFD5", "#BCC3CA", ao_strength=0.24, ao_distance=12.0),
         "road_major": _make_cel_roof_mat("lc_road_major", "#454D5D", "#3C4453", ao_strength=0.22, ao_distance=10.0),
         "road_local": _make_cel_roof_mat("lc_road_local", "#565F70", "#4D5566", ao_strength=0.22, ao_distance=10.0),
         "parking_lot": _make_cel_roof_mat("lc_parking_lot", "#525A6B", "#474F5F", ao_strength=0.22, ao_distance=10.0),
@@ -557,7 +558,7 @@ def setup_lighting_and_render(
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs["Color"].default_value = _hex_to_rgba("#BFD4EE")
-        bg.inputs["Strength"].default_value = 0.42
+        bg.inputs["Strength"].default_value = 0.56
 
     sun_data = bpy.data.lights.new(name="Sun_Key", type="SUN")
     sun_data.energy = 3.5

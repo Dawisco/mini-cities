@@ -1,0 +1,354 @@
+{
+  "reanchored_towers_count": 0,
+  "reanchored_towers_sample": [],
+  "occluded_lowrise_removed_count": 6,
+  "occluded_lowrise_removed": [
+    {
+      "name": "Carnegie Education Pavilion",
+      "class": "building",
+      "height_m": 10.7,
+      "occluded_by_h": 30.5
+    },
+    {
+      "name": "Candyland",
+      "class": "retail",
+      "height_m": 5.3,
+      "occluded_by_h": 116.7
+    },
+    {
+      "name": "Enterprise",
+      "class": "retail",
+      "height_m": 3.4,
+      "occluded_by_h": 168.9
+    },
+    {
+      "name": "John C. Godbold Federal Building",
+      "class": "building",
+      "height_m": 6.0,
+      "occluded_by_h": 27.7
+    },
+    {
+      "name": "Express Food & Pharmacy",
+      "class": "medical",
+      "height_m": 9.7,
+      "occluded_by_h": 29.8
+    },
+    {
+      "name": "Subway",
+      "class": "commercial",
+      "height_m": 6.1,
+      "occluded_by_h": 63.6
+    }
+  ],
+  "places_corroborated_tall_buildings": 76,
+  "potential_mismatches": [
+    {
+      "building_name": "Trust Company of Georgia Building",
+      "height_m": 115.0,
+      "high_conf_pois": [
+        {
+          "name": "Gsu T Deck",
+          "cat": "college_university",
+          "conf": 0.91
+        }
+      ]
+    },
+    {
+      "building_name": "Hyatt Regency Atlanta",
+      "height_m": 104.0,
+      "high_conf_pois": [
+        {
+          "name": "Walden University Residency",
+          "cat": "college_university",
+          "conf": 0.71
+        }
+      ]
+    },
+    {
+      "building_name": "Ten Park Place",
+      "height_m": 30.6,
+      "high_conf_pois": [
+        {
+          "name": "Fulton County Board of Health",
+          "cat": "community_and_government",
+          "conf": 0.98
+        }
+      ]
+    },
+    {
+      "building_name": "Georgia State Judicial Building",
+      "height_m": 30.2,
+      "high_conf_pois": [
+        {
+          "name": "Legislative Office: GA House District 20",
+          "cat": "government_office",
+          "conf": 0.77
+        }
+      ]
+    },
+    {
+      "building_name": "Langdale Hall",
+      "height_m": 28.8,
+      "high_conf_pois": [
+        {
+          "name": "Georgia State University - Department of Sociology",
+          "cat": "college_university",
+          "conf": 0.8
+        },
+        {
+          "name": "Department of Political Science",
+          "cat": "college_university",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Charles L. Carnes Justice Center",
+      "height_m": 25.1,
+      "high_conf_pois": [
+        {
+          "name": "Government probation officer",
+          "cat": "government_office",
+          "conf": 0.85
+        },
+        {
+          "name": "Fulton County Solicitor General",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Georgia-Pacific Tower",
+      "height_m": 212.0,
+      "high_conf_pois": [
+        {
+          "name": "Invest Atlanta",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Centennial Tower",
+      "height_m": 164.0,
+      "high_conf_pois": [
+        {
+          "name": "Georgia United Credit Union",
+          "cat": "bank_or_credit_union",
+          "conf": 0.77
+        },
+        {
+          "name": "Center Parc Credit Union",
+          "cat": "bank_or_credit_union",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Georgia Power Company Corporate Headquarters",
+      "height_m": 121.5,
+      "high_conf_pois": [
+        {
+          "name": "Southern Energy Credit Union",
+          "cat": "bank_or_credit_union",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Peachtree Center Harris Tower",
+      "height_m": 116.0,
+      "high_conf_pois": [
+        {
+          "name": "Us Small Business Administration",
+          "cat": "community_and_government",
+          "conf": 0.8
+        }
+      ]
+    },
+    {
+      "building_name": "Marquis Two Tower",
+      "height_m": 115.2,
+      "high_conf_pois": [
+        {
+          "name": "German Consulate General in Atlanta",
+          "cat": "government_office",
+          "conf": 0.99
+        }
+      ]
+    },
+    {
+      "building_name": "Coastal States Building",
+      "height_m": 115.0,
+      "high_conf_pois": [
+        {
+          "name": "Fidelity Bank",
+          "cat": "bank_or_credit_union",
+          "conf": 0.92
+        },
+        {
+          "name": "Unigran Orlando",
+          "cat": "college_university",
+          "conf": 0.7
+        }
+      ]
+    },
+    {
+      "building_name": "Peachtree Center International Tower",
+      "height_m": 115.0,
+      "high_conf_pois": [
+        {
+          "name": "Georgia Real Estate Commission",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Peachtree Center South Tower",
+      "height_m": 101.0,
+      "high_conf_pois": [
+        {
+          "name": "Metro Atlanta Land Bank",
+          "cat": "government_office",
+          "conf": 0.75
+        },
+        {
+          "name": "Bank of America Financial Center",
+          "cat": "bank_or_credit_union",
+          "conf": 0.92
+        },
+        {
+          "name": "Georgia Office of State Administrative Hearings",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "270 Peachtree Building",
+      "height_m": 97.0,
+      "high_conf_pois": [
+        {
+          "name": "Georgia State Board of Workers' Compensation",
+          "cat": "government_office",
+          "conf": 1.0
+        },
+        {
+          "name": "Georgia Chamber Of Commerce",
+          "cat": "government_office",
+          "conf": 0.97
+        },
+        {
+          "name": "Partners in Action for Healthy Living, Inc.",
+          "cat": "food_bank",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Five Points Plaza",
+      "height_m": 72.8,
+      "high_conf_pois": [
+        {
+          "name": "US Housing Labor Relations",
+          "cat": "community_and_government",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "The CTR",
+      "height_m": 67.4,
+      "high_conf_pois": [
+        {
+          "name": "Wells Fargo Bank",
+          "cat": "bank_or_credit_union",
+          "conf": 0.92
+        },
+        {
+          "name": "Omni Atlanta Hotel At Centennial Park",
+          "cat": "hotel",
+          "conf": 0.97
+        },
+        {
+          "name": "Atlanta CNN Center",
+          "cat": "hotel",
+          "conf": 0.76
+        }
+      ]
+    },
+    {
+      "building_name": "House of Kube Atlanta",
+      "height_m": 52.7,
+      "high_conf_pois": [
+        {
+          "name": "Hilton Garden Inn Atlanta Downtown",
+          "cat": "hotel",
+          "conf": 1.0
+        }
+      ]
+    },
+    {
+      "building_name": "Geo Muse Building",
+      "height_m": 41.4,
+      "high_conf_pois": [
+        {
+          "name": "Chase ATM",
+          "cat": "bank_or_credit_union",
+          "conf": 0.9
+        }
+      ]
+    },
+    {
+      "building_name": "Holiday Inn Express & Suites Atlanta Downtown",
+      "height_m": 38.9,
+      "high_conf_pois": [
+        {
+          "name": "Super 8-Atlanta",
+          "cat": "hotel",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "Atlanta Journal-Constitution",
+      "height_m": 36.3,
+      "high_conf_pois": [
+        {
+          "name": "Criminal Justice Coordinating Council",
+          "cat": "government_office",
+          "conf": 0.99
+        },
+        {
+          "name": "14SB Hotels Super Bowl & Major Sports Events",
+          "cat": "hotel",
+          "conf": 0.72
+        }
+      ]
+    },
+    {
+      "building_name": "The Hub at Peachtree Center",
+      "height_m": 32.6,
+      "high_conf_pois": [
+        {
+          "name": "Atlanta Regional Commission",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    },
+    {
+      "building_name": "M. Rich Center",
+      "height_m": 28.0,
+      "high_conf_pois": [
+        {
+          "name": "Fulton County Work Force Dev",
+          "cat": "government_office",
+          "conf": 0.92
+        }
+      ]
+    }
+  ]
+}

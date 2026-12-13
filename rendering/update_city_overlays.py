@@ -4,22 +4,64 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
+import pyogrio
 from pyproj import Transformer
 import rasterio
-from shapely.geometry import LineString, MultiLineString, box
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, box
 from shapely.ops import linemerge
+from shapely.strtree import STRtree
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+
+IMPORTANT_CLASSES = {
+    "civic",
+    "hotel",
+    "museum",
+    "stadium",
+    "cathedral",
+    "church",
+    "religious",
+    "university",
+    "hospital",
+    "train_station",
+    "government",
+    "public",
+    "theatre",
+    "arena",
+    "library",
+}
+_AUDIT_STOPWORDS = {
+    "atlanta",
+    "downtown",
+    "building",
+    "center",
+    "centre",
+    "tower",
+    "plaza",
+    "street",
+    "avenue",
+    "parking",
+    "garage",
+    "deck",
+    "hotel",
+    "house",
+    "place",
+    "north",
+    "south",
+    "east",
+    "west",
+}
 
 
 _CLASS_PRIORITY = {"motorway": 3, "primary": 2, "secondary": 1}
@@ -188,17 +230,6 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     proj = city_meta["camera_projection"]
     max_lm_err = _verify_landmark_projection(landmarks, proj)
 
-    # 1. Sanitize buildings list: drop NaN/empty names and clean class values
-    raw_buildings = places_data.get("buildings", [])
-    clean_buildings: list[dict] = []
-    for b in raw_buildings:
-        clean_name = _clean_str(b.get("name"))
-        if not clean_name:
-            continue
-        clean_cls = _clean_str(b.get("class")) or "building"
-        clean_buildings.append({**b, "name": clean_name, "class": clean_cls.lower()})
-
-    # 2. Project major roads from GPKG into canvas pixel coordinates
     gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
     dem_path = resolve_path(cfg["outputs"]["dem"])
     crs_metric = city_meta["crs_metric"]
@@ -206,6 +237,170 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     canvas_px = float(city_meta["canvas_px"])
 
     sample_z_rel = _load_dem_sampler(dem_path, crs_metric)
+    avail_layers = {r[0] for r in pyogrio.list_layers(gpkg_path)}
+    bldgs_gdf = gpd.read_file(gpkg_path, layer="buildings").to_crs(crs_metric) if "buildings" in avail_layers else gpd.GeoDataFrame()
+    parts_gdf = gpd.read_file(gpkg_path, layer="building_parts").to_crs(crs_metric) if "building_parts" in avail_layers else gpd.GeoDataFrame()
+    places_gdf = gpd.read_file(gpkg_path, layer="places").to_crs(crs_metric) if "places" in avail_layers else gpd.GeoDataFrame()
+
+    # 1. Sanitize buildings list, re-anchor multi-part skyscrapers, and filter occluded low-rise labels
+    tallest_part_by_bid: dict[str, dict] = {}
+    if len(parts_gdf) > 0 and "building_id" in parts_gdf.columns:
+        for _, prow in parts_gdf.iterrows():
+            bid_p = _clean_str(prow.get("building_id"))
+            if not bid_p or prow.geometry is None or prow.geometry.is_empty:
+                continue
+            raw_ph = prow.get("height")
+            if raw_ph is None or not np.isfinite(raw_ph) or float(raw_ph) <= 0.0:
+                continue
+            ph_val = float(raw_ph)
+            prev = tallest_part_by_bid.get(bid_p)
+            if prev is None or ph_val > prev["h"]:
+                pc = prow.geometry.centroid
+                zb = float(sample_z_rel(np.array([pc.x]), np.array([pc.y]))[0])
+                tallest_part_by_bid[bid_p] = {"wx": float(pc.x), "wy": float(pc.y), "h": ph_val, "zb": zb}
+
+    raw_buildings = places_data.get("buildings", [])
+    clean_buildings: list[dict] = []
+    reanchored_towers: list[dict] = []
+    for b in raw_buildings:
+        clean_name = _clean_str(b.get("name"))
+        if not clean_name:
+            continue
+        clean_cls = (_clean_str(b.get("class")) or "building").lower()
+        b_out = {**b, "name": clean_name, "class": clean_cls}
+        bid = str(b_out.get("id") or "")
+        tp = tallest_part_by_bid.get(bid)
+        if tp is not None and tp["h"] > float(b_out.get("height_m") or 0.0) + 1.0:
+            old_h = float(b_out.get("height_m") or 0.0)
+            new_h = round(tp["h"], 1)
+            x_rel = round(tp["wx"] - cx, 3)
+            y_rel = round(tp["wy"] - cy, 3)
+            z_anc = round(tp["zb"] + min(tp["h"], max(4.0, tp["h"] * 0.72)), 2)
+            px_n, py_n = _project_xyz(np.array([x_rel]), np.array([y_rel]), np.array([z_anc]), proj)
+            b_out.update(
+                {
+                    "height_m": new_h,
+                    "x": x_rel,
+                    "y": y_rel,
+                    "z_anchor": z_anc,
+                    "px": round(float(px_n[0]), 2),
+                    "py": round(float(py_n[0]), 2),
+                }
+            )
+            if 0.0 <= b_out["px"] <= canvas_px and 0.0 <= b_out["py"] <= canvas_px:
+                reanchored_towers.append({"name": clean_name, "old_h": old_h, "new_h": new_h, "px": b_out["px"], "py": b_out["py"]})
+        clean_buildings.append(b_out)
+
+    # Build 2D screen-space silhouettes for tall structures (>= 24 m) to filter occluded low-rise labels behind them
+    occ_records: list[tuple] = []
+    def _add_occluders(gdf_src: gpd.GeoDataFrame, h_col: str) -> None:
+        if len(gdf_src) == 0 or h_col not in gdf_src.columns:
+            return
+        for _, r in gdf_src.iterrows():
+            geom = r.geometry
+            raw_h = r.get(h_col)
+            if geom is None or geom.is_empty or raw_h is None or not np.isfinite(raw_h):
+                continue
+            h_v = float(raw_h)
+            if h_v < 24.0:
+                continue
+            polys = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+            for g in polys:
+                if not hasattr(g, "exterior") or len(g.exterior.coords) < 3:
+                    continue
+                coords = list(g.exterior.coords)[:-1]
+                if len(coords) > 24:
+                    step = max(1, len(coords) // 16)
+                    coords = coords[::step]
+                xs = np.array([p[0] for p in coords], dtype=float)
+                ys = np.array([p[1] for p in coords], dtype=float)
+                zb = float(sample_z_rel(np.array([g.centroid.x]), np.array([g.centroid.y]))[0])
+                x_all = np.concatenate([xs - cx, xs - cx])
+                y_all = np.concatenate([ys - cy, ys - cy])
+                z_all = np.concatenate([np.full(len(xs), zb), np.full(len(xs), zb + h_v)])
+                pxs, pys = _project_xyz(x_all, y_all, z_all, proj)
+                hull = MultiPoint(list(zip(pxs.tolist(), pys.tolist()))).convex_hull
+                if hull.area < 4.0:
+                    continue
+                cam_d = 0.5 * (float(g.centroid.x - cx) + float(g.centroid.y - cy)) - (zb + h_v * 0.72) / math.sqrt(2.0)
+                occ_records.append((hull, h_v, cam_d))
+
+    _add_occluders(bldgs_gdf, "effective_height_m")
+    _add_occluders(parts_gdf, "height")
+
+    filtered_buildings: list[dict] = []
+    occluded_lowrise_removed: list[dict] = []
+    if occ_records:
+        occ_geoms = [o[0] for o in occ_records]
+        occ_tree = STRtree(occ_geoms)
+        for b in clean_buildings:
+            bh = float(b.get("height_m") or 0.0)
+            if bh < 12.0 and b["class"] not in IMPORTANT_CLASSES:
+                pt = Point(float(b["px"]), float(b["py"]))
+                b_cam_d = 0.5 * (float(b["x"]) + float(b["y"])) - float(b.get("z_anchor", 0.0)) / math.sqrt(2.0)
+                occluded_by = None
+                for idx_o in occ_tree.query(pt):
+                    hull, occ_h, occ_cam_d = occ_records[int(idx_o)]
+                    if occ_h >= 24.0 and occ_h >= bh + 15.0 and occ_cam_d < (b_cam_d - 8.0) and hull.contains(pt):
+                        occluded_by = occ_h
+                        break
+                if occluded_by is not None:
+                    occluded_lowrise_removed.append({"name": b["name"], "class": b["class"], "height_m": bh, "occluded_by_h": round(occluded_by, 1)})
+                    continue
+            filtered_buildings.append(b)
+    else:
+        filtered_buildings = clean_buildings
+
+    filtered_buildings.sort(
+        key=lambda b: (1 if b["class"] in IMPORTANT_CLASSES else 0, float(b.get("height_m") or 0.0)),
+        reverse=True,
+    )
+
+    # Second-source cross-check against high-confidence Overture Places POIs for towers (>= 25 m)
+    places_corroborated = 0
+    potential_mismatches: list[dict] = []
+    if len(bldgs_gdf) > 0 and len(places_gdf) > 0 and "primary_name" in places_gdf.columns:
+        p_valid = places_gdf[places_gdf["primary_name"].notna()].copy()
+        if "confidence" in p_valid.columns:
+            p_valid = p_valid[p_valid["confidence"].fillna(0.0) >= 0.70]
+        if len(p_valid) > 0:
+            tall_by_id = {str(b["id"]): b for b in filtered_buildings if float(b.get("height_m") or 0.0) >= 25.0}
+            b_tall = bldgs_gdf[bldgs_gdf["id"].astype(str).isin(tall_by_id.keys())][["id", "primary_name", "geometry"]].copy()
+            if len(b_tall) > 0:
+                p_cols = ["primary_name", "geometry"] + (["basic_category"] if "basic_category" in p_valid.columns else []) + (["confidence"] if "confidence" in p_valid.columns else [])
+                joined_p = gpd.sjoin(p_valid[p_cols], b_tall, how="inner", predicate="within")
+                poi_by_bid: dict[str, list[dict]] = {}
+                for _, jrow in joined_p.iterrows():
+                    bid_j = str(jrow["id"])
+                    poi_by_bid.setdefault(bid_j, []).append({
+                        "name": _clean_str(jrow.get("primary_name_left")) or "",
+                        "cat": (_clean_str(jrow.get("basic_category")) or "").lower(),
+                        "conf": round(float(jrow.get("confidence") or 0.0), 2),
+                    })
+                sig_cats = ("hotel", "hospital", "museum", "university", "stadium", "government", "courthouse", "college", "bank")
+                for bid_j, b_info in tall_by_id.items():
+                    pois = poi_by_bid.get(bid_j) or []
+                    if not pois:
+                        continue
+                    b_tokens = {w for w in re.findall(r"[a-z0-9]+", b_info["name"].lower()) if len(w) >= 4 and w not in _AUDIT_STOPWORDS}
+                    matched = any(
+                        bool(b_tokens & {w for w in re.findall(r"[a-z0-9]+", pr["name"].lower()) if len(w) >= 4})
+                        for pr in pois
+                    )
+                    if matched:
+                        places_corroborated += 1
+                    else:
+                        major_pois = [pr for pr in pois if any(sc in pr["cat"] for sc in sig_cats)]
+                        if major_pois:
+                            potential_mismatches.append({
+                                "building_name": b_info["name"],
+                                "height_m": b_info["height_m"],
+                                "high_conf_pois": major_pois[:4],
+                            })
+
+    clean_buildings = filtered_buildings
+
+    # 2. Project major roads from GPKG into canvas pixel coordinates
     roads_gdf = gpd.read_file(gpkg_path, layer="roads").to_crs(crs_metric)
 
     canvas_margin_box = box(-64.0, -64.0, canvas_px + 64.0, canvas_px + 64.0)
@@ -304,16 +499,34 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     }
     places_path.write_text(json.dumps(updated_payload, indent=2), encoding="utf-8")
 
+    audit_payload = {
+        "reanchored_towers_count": len(reanchored_towers),
+        "reanchored_towers_sample": reanchored_towers[:25],
+        "occluded_lowrise_removed_count": len(occluded_lowrise_removed),
+        "occluded_lowrise_removed": occluded_lowrise_removed,
+        "places_corroborated_tall_buildings": places_corroborated,
+        "potential_mismatches": potential_mismatches,
+    }
+    audit_path = resolve_path(f"output/previews/{cfg['project_id']}_label_audit.json")
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(json.dumps(audit_payload, indent=2), encoding="utf-8")
+
     summary = {
         "landmark_projection_max_err_px": round(max_lm_err, 4),
         "raw_buildings": len(raw_buildings),
         "clean_buildings": len(clean_buildings),
         "removed_bad_buildings": len(raw_buildings) - len(clean_buildings),
+        "reanchored_towers": len(reanchored_towers),
+        "occluded_lowrise_removed": len(occluded_lowrise_removed),
+        "places_corroborated": places_corroborated,
+        "potential_mismatches": len(potential_mismatches),
         "major_roads": len(major_roads_out),
     }
     print(
         f"Updated overlays in {places_path}: "
-        f"{summary['clean_buildings']} named buildings (removed {summary['removed_bad_buildings']} invalid), "
+        f"{summary['clean_buildings']} named buildings "
+        f"(reanchored {summary['reanchored_towers']} towers, hid {summary['occluded_lowrise_removed']} occluded low-rise, "
+        f"places corroborated {summary['places_corroborated']}, mismatches {summary['potential_mismatches']}), "
         f"{summary['major_roads']} major roads, "
         f"landmark check max_err={summary['landmark_projection_max_err_px']} px"
     )

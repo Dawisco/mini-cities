@@ -88,6 +88,8 @@
     const busType = typeById.get("bus") || carTypes[0];
     const tramType = typeById.get("streetcar") || busType || carTypes[0];
 
+    const carPaletteWeights = [0, 0, 1, 2, 2, 3, 4, 4, 5, 5];
+
     const rawVehicles = [];
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
@@ -109,16 +111,14 @@
       }
 
       const isMotorway = lane.kind === "motorway";
-      const spacing = isMotorway ? 115 : 150;
-      const minLen = isMotorway ? 75 : 90;
-      let count = Math.floor(L / spacing);
-      if (count === 0 && L >= minLen && rng() < 0.72) {
-        count = 1;
-      }
+      const spacing = isMotorway ? 75 : 85;
+      const minLen = isMotorway ? 40 : 45;
+      const count = L >= minLen ? Math.max(1, Math.floor(L / spacing)) : 0;
       for (let i = 0; i < count; i++) {
         const slot = (i + 0.15 + rng() * 0.7) / count;
-        const isBus = rng() < (isMotorway ? 0.07 : 0.12);
-        const spType = isBus && busType ? busType : carTypes[Math.floor(rng() * carTypes.length)];
+        const isBus = rng() < (isMotorway ? 0.09 : 0.14);
+        const wIdx = carPaletteWeights[Math.floor(rng() * carPaletteWeights.length)] % carTypes.length;
+        const spType = isBus && busType ? busType : carTypes[wIdx];
         const speedFactor = isMotorway
           ? 0.72 * (0.9 + rng() * 0.22)
           : 0.78 * (0.88 + rng() * 0.24);
@@ -153,7 +153,7 @@
       cityMeta,
       baseUrl,
       enabled = true,
-      maxVehicles = 240,
+      maxVehicles = 950,
       onReady,
       onUnavailable
     } = options;
@@ -250,7 +250,7 @@
         spriteMeta.ortho_scale_m *
         (trafficData.canvas_px / trafficData.world_span_m) *
         scaleZ;
-      const zoomBoost = z <= 1 ? 1.45 : z <= 2 ? 1.22 : 1.08;
+      const zoomBoost = z <= 1 ? 1.65 : z <= 2 ? 1.45 : 1.32;
       const drawPx = Math.max(10, baseDraw * zoomBoost);
       const halfDraw = drawPx * 0.5;
       const cullMargin = Math.max(48, drawPx);
@@ -281,7 +281,7 @@
         }
 
         // Smooth fade at lane entry/exit so vehicles never pop abruptly at canvas edges
-        const edgeFade = Math.min(1.0, Math.min(v.dist, L - v.dist) / 10.0);
+        const edgeFade = Math.min(1.0, Math.min(v.dist, L - v.dist) / 5.0);
         if (edgeFade <= 0.02) continue;
 
         const probeHalf = Math.max(1.2, (v.type.length_m || 4.2) * 0.45 * 0.5);
@@ -382,13 +382,13 @@
     window.__tinyWorldTrafficStats = getStats;
 
     Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=1.7`),
-      fetchJson("sprites/vehicles_meta.json?v=1.7"),
-      loadImage("sprites/vehicles_sheet.png?v=1.7")
+      fetchJson(`${baseUrl}/traffic.json?v=1.8`),
+      fetchJson("sprites/vehicles_meta.json?v=1.8"),
+      loadImage("sprites/vehicles_sheet.png?v=1.8")
     ])
       .then(async ([tData, sMeta, sheetImg]) => {
         if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.7`);
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.8`);
         if (destroyed) return;
 
         trafficData = tData;

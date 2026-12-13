@@ -12,7 +12,7 @@
 - **`[2A]` Complete (`2A.1`–`2A.3`):**
   - `2A.1` (`01f2eba`): Rendered 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`).
   - `2A.2` (`9317c46`): Built calibrated linear RG16 depth (`cam_depth_rg.png`) + vector `traffic.json` (`292` lanes).
-  - `2A.3`: Added `web/traffic.js` depth-occluded canvas overlay + **Live Traffic** toggle in `web/` (`?v=1.7`); browser QA verified `240 vehicles · 292 lanes`, live animation & occlusion at `z4`, `0` console errors, `0/50` failed requests.
+  - `2A.3` (`70998f7` + boost): Added `web/traffic.js` depth-occluded canvas overlay + **Live Traffic** toggle in `web/` (`?v=1.8`); browser QA verified `950 vehicles · 292 lanes`, live animation & occlusion at `z4`, `0` console errors, `0/48` failed requests.
 
 ---
 
@@ -36,7 +36,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `2A.3` | 2026-12-13 | `2A.3` | Depth-occluded Living Motion web traffic canvas + `Live Traffic` layer (`?v=1.7`) |
+| `2A.3+` | 2026-12-13 | `2A.3` | Boosted Living Motion traffic density (`950` vehicles) & sprite scale (`?v=1.8`) |
+| `70998f7` | 2026-12-13 | `2A.3` | Depth-occluded Living Motion web traffic canvas + `Live Traffic` layer (`?v=1.7`) |
 | `5600eaf` | 2026-12-13 | Docs | Renumbered roadmap priorities sequentially (`1A–1C`, `2A–2D`, `3A`, `4A–4D`, `5A`) |
 | `9317c46` | 2026-12-13 | `2A.2` | Calibrated linear depth pass (`cam_depth_rg.png`) and vector `traffic.json` (`292` lanes) |
 | `01f2eba` | 2026-12-13 | `2A.1` | 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/`) |

@@ -68,14 +68,17 @@
 - [x] **Multi-Level Bridges, Ramps & Underground Tunnel Filtering**: Split `roads`, `rail`, and `pedestrian` via Overture `level_rules` + `road_flags`/`rail_flags`, removed underground tunnels (`113` spans in Downtown), lifted `L1–L4` overpass viaducts with smoothstep ramp transitions, solidified 3D decks, and added concrete `Bridge_Piers`.
 - [x] **Local Git Checkpoints**: Saved `db7f8c8` and `9ff962f` on `main`.
 - [x] **1A — Parallel Cell Workers (`--workers 2`)**: Added concurrent chunk execution (default `2` workers, clamped `1–3`, with thread-safe export lock and `minimap.png` safeguard) in `rendering/build_city_chunks.py` (`5m 14s` for 16-cell `ligne_claire` vs. `8m 51s` single-worker and `~27m` v1).
-- [x] **1B — Full 16-Cell `ligne_claire` ("Illustrated") Re-Bake & Cache Bump**: Baked and stitched all 16 Downtown cells (`4096×4096`, `341` PNGs, `z=0..4`, `314.1s`) with multi-level ramps, tunnel cleanup, and non-green buildings + bumped web cache (`?v=1.5`).
-- [x] **1C — Full 16-Cell `normal` ("Basic") Refresh**: Baked and stitched all 16 `normal` cells (`4096×4096`, `341` PNGs, `z=0..4`, `290.6s`) so both active styles match (`defaultStyle: "ligne_claire"` preserved).
+- [x] **1B — Full 16-Cell `ligne_claire` ("Illustrated") Re-Bake & Cache Bump**: Baked and stitched all 16 Downtown cells (`4096×4096`, `341` PNGs, `z=0..4`, `314.1s`) with multi-level ramps, tunnel cleanup, and non-green buildings + bumped web cache (`?v=1.5`); followed by post-P1 `v4` lighter cast shadows, 7 multi-part tower anchors, 6 occluded low-rises filtered, and Overture `places` audit (`dc1c463`, `?v=1.6`).
+- [x] **1C — Full 16-Cell `normal` ("Basic") Refresh**: Baked and stitched all 16 `normal` cells (`4096×4096`, `341` PNGs, `z=0..4`, `290.6s`, `e36d730`) so both active styles match (`defaultStyle: "ligne_claire"` preserved).
 
 ---
 
-## Milestone 6 *(Priority 2)* — Living Motion Layer & Atlanta Midtown Expansion
-- [ ] **4A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/depth_full.png`) animated road traffic cars/dots on the Leaflet map using `city_meta.json` road/projection data.
-- [ ] **4B — Live Transit, Weather & Aircraft Overlays**:
+## Milestone 6 *(Priority 2)* — Living Motion Layer & Atlanta Midtown Expansion *(Active)*
+- [ ] **2A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/cam_depth_rg.png`) animated road traffic cars, buses, and streetcars on the Leaflet map using `traffic.json` and Blender-matched sprites.
+  - [x] **2A.1** — 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`, commit `01f2eba`).
+  - [x] **2A.2** — Calibrated linear depth map (`cam_depth_rg.png`) + vector `traffic.json` (`292` lanes, commit `9317c46`).
+  - [ ] **2A.3** — Wire depth-occluded animated traffic canvas into `web/` + browser QA.
+- [ ] **2B — Live Transit, Weather & Aircraft Overlays**:
   - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar** rendered with Blender-matched isometric vehicle sprites.
   - Optional live **NWS weather** (`api.weather.gov` precipitation/clouds + live daylight sync) and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).
 - [ ] **2C — Expand `Tiny World: Atlanta` to Midtown (`8×8` Cells, ~4 km × 4 km)**: Expand north from Downtown (`8192×8192` px, `z0–z5`) covering Georgia Tech, Fox Theatre, Colony Square, Piedmont Park, and Old Fourth Ward / BeltLine, with expanded `landmarks.json` and `heroes.json`.
@@ -84,16 +87,19 @@
 ---
 
 ## Milestone 7 *(Priority 3)* — Public Cloudflare Launch
-- [ ] **4D — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked tile pyramids to **Cloudflare R2** (\$0/month free tier), connect custom domain, and deploy a lightweight Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
+- [ ] **3A — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked tile pyramids to **Cloudflare R2** (\$0/month free tier), connect custom domain, and deploy a lightweight Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
 
 ---
 
 ## Milestone 8 *(Priority 4 — Secondary)* — Extra Styles & Second City
-- [ ] **2A — Pre-Rendered Dusk/Night Tile Twin *(Future Add #3)***: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Day / Night switcher.
-- [ ] **2B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
-- [ ] **4C & 3A–3D — Second City (`Tiny World: Pensacola` / `Chattanooga`) & Live Feature Verification**:
-  - Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
-  - Live-test already-implemented coastal/river/EPT code: **3A** elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`), **3B** `biome: "coastal"` palm prototype & sandy ground shader, **3C** `waterfront_pier`, and **3D** non-Georgia USGS 3DEP EPT LiDAR configs.
+- [ ] **4A — Pre-Rendered Dusk/Night Tile Twin *(Future Add #3)***: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Day / Night switcher.
+- [ ] **4B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
+- [ ] **4C — Second City (`Tiny World: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
+- [ ] **4D — Live Feature Verification for Coastal/River/Non-GA Code *(already implemented, untested on a coastal/non-GA city)***:
+  - **4D.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
+  - **4D.2** — `biome: "coastal"` palm prototype & sandy ground shader.
+  - **4D.3** — `waterfront_pier` geometry.
+  - **4D.4** — Non-Georgia USGS 3DEP EPT LiDAR configs.
 
 ---
 

@@ -90,39 +90,44 @@
 
     const carPaletteWeights = [0, 0, 1, 2, 2, 3, 4, 4, 5, 5];
 
-    const rawVehicles = [];
+    const byKind = { motorway: [], arterial: [], local: [], tram: [] };
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
       const L = lane.length_m;
-      if (L < 35 || !lane.pts || lane.pts.length < 2) continue;
+      if (L < 30 || !lane.pts || lane.pts.length < 2) continue;
 
       if (lane.kind === "tram") {
-        const count = 2;
+        const count = 3;
         for (let i = 0; i < count; i++) {
           const dist = ((i + 0.15 + rng() * 0.25) / count) * L;
-          rawVehicles.push({
+          byKind.tram.push({
             laneIdx: li,
             type: tramType,
             dist: dist % L,
-            speed: lane.speed_mps * 0.85
+            speed: lane.speed_mps * 1.55
           });
         }
         continue;
       }
 
-      const isMotorway = lane.kind === "motorway";
-      const spacing = isMotorway ? 75 : 85;
-      const minLen = isMotorway ? 40 : 45;
+      const kind = lane.kind === "motorway" || lane.kind === "local" ? lane.kind : "arterial";
+      const spacing = kind === "motorway" ? 70 : kind === "arterial" ? 75 : 95;
+      const minLen = kind === "motorway" ? 35 : kind === "arterial" ? 40 : 35;
+      const busProb = kind === "motorway" ? 0.09 : kind === "arterial" ? 0.13 : 0.02;
       const count = L >= minLen ? Math.max(1, Math.floor(L / spacing)) : 0;
+
       for (let i = 0; i < count; i++) {
         const slot = (i + 0.15 + rng() * 0.7) / count;
-        const isBus = rng() < (isMotorway ? 0.09 : 0.14);
+        const isBus = rng() < busProb;
         const wIdx = carPaletteWeights[Math.floor(rng() * carPaletteWeights.length)] % carTypes.length;
         const spType = isBus && busType ? busType : carTypes[wIdx];
-        const speedFactor = isMotorway
-          ? 0.72 * (0.9 + rng() * 0.22)
-          : 0.78 * (0.88 + rng() * 0.24);
-        rawVehicles.push({
+        const speedFactor =
+          kind === "motorway"
+            ? 1.55 + rng() * 0.3
+            : kind === "arterial"
+            ? 1.65 + rng() * 0.4
+            : 1.45 + rng() * 0.35;
+        byKind[kind].push({
           laneIdx: li,
           type: spType,
           dist: (slot * L) % L,
@@ -131,18 +136,23 @@
       }
     }
 
-    if (rawVehicles.length <= maxTotalVehicles) {
-      return rawVehicles;
+    const totalRaw =
+      byKind.tram.length + byKind.motorway.length + byKind.arterial.length + byKind.local.length;
+    if (totalRaw <= maxTotalVehicles) {
+      return [...byKind.tram, ...byKind.motorway, ...byKind.arterial, ...byKind.local];
     }
-    // Keep all trams, then deterministically thin road vehicles down to cap.
-    const trams = rawVehicles.filter((v) => v.type && v.type.kind === "streetcar");
-    const road = rawVehicles.filter((v) => !v.type || v.type.kind !== "streetcar");
-    const keepBudget = Math.max(0, maxTotalVehicles - trams.length);
-    const step = road.length / Math.max(1, keepBudget);
-    const kept = [...trams];
-    for (let i = 0; i < keepBudget; i++) {
-      const idx = Math.min(road.length - 1, Math.floor(i * step));
-      kept.push(road[idx]);
+
+    // Keep all trams, then thin each road tier proportionally so local streets stay populated.
+    const kept = [...byKind.tram];
+    const roadRaw = byKind.motorway.length + byKind.arterial.length + byKind.local.length;
+    const roadBudget = Math.max(0, maxTotalVehicles - byKind.tram.length);
+    for (const tier of [byKind.motorway, byKind.arterial, byKind.local]) {
+      if (!tier.length || roadRaw === 0) continue;
+      const tierKeep = Math.min(tier.length, Math.max(1, Math.round((tier.length / roadRaw) * roadBudget)));
+      const step = tier.length / tierKeep;
+      for (let i = 0; i < tierKeep && kept.length < maxTotalVehicles; i++) {
+        kept.push(tier[Math.min(tier.length - 1, Math.floor(i * step))]);
+      }
     }
     return kept;
   }
@@ -153,7 +163,7 @@
       cityMeta,
       baseUrl,
       enabled = true,
-      maxVehicles = 950,
+      maxVehicles = 1400,
       onReady,
       onUnavailable
     } = options;
@@ -382,13 +392,13 @@
     window.__tinyWorldTrafficStats = getStats;
 
     Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=1.8`),
-      fetchJson("sprites/vehicles_meta.json?v=1.8"),
-      loadImage("sprites/vehicles_sheet.png?v=1.8")
+      fetchJson(`${baseUrl}/traffic.json?v=1.9`),
+      fetchJson("sprites/vehicles_meta.json?v=1.9"),
+      loadImage("sprites/vehicles_sheet.png?v=1.9")
     ])
       .then(async ([tData, sMeta, sheetImg]) => {
         if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.8`);
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=1.9`);
         if (destroyed) return;
 
         trafficData = tData;

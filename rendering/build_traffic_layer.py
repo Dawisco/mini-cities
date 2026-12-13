@@ -433,6 +433,7 @@ def build_traffic_layer(
     _pack_depth_16_to_rg(depth_16_path, depth_rg_path)
 
     roads = [r for r in scene_data.get("roads", []) if r.get("group") == "road_major"]
+    local_segs = list(scene_data.get("local_roads") or [])
     oneway_classes = {"motorway", "motorway_link", "trunk_link"}
     oneway_segs = [r for r in roads if str(r.get("road_class") or "").lower() in oneway_classes]
     twoway_segs = [r for r in roads if str(r.get("road_class") or "").lower() not in oneway_classes]
@@ -478,6 +479,25 @@ def build_traffic_layer(
                 direction_coords,
                 offset_right_m=2.0,
                 speed_mps=9.5,
+                basis=basis,
+                z_mean_rel=z_mean_rel,
+                canvas_px=canvas_px,
+            )
+            if lane:
+                lanes.append(lane)
+                lane_idx += 1
+
+    for item in _merge_road_segments(local_segs, directed_only=False, min_len_m=30.0):
+        lvl = item["level"]
+        coords = item["coords"]
+        for direction_coords in (coords, list(reversed(coords))):
+            lane = _build_directed_lane(
+                f"lane_{lane_idx:04d}",
+                "local",
+                lvl,
+                direction_coords,
+                offset_right_m=1.45,
+                speed_mps=8.0,
                 basis=basis,
                 z_mean_rel=z_mean_rel,
                 canvas_px=canvas_px,

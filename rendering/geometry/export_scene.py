@@ -1185,6 +1185,8 @@ def export_scene(
     surface_road_geoms: list[LineString] = []
     surface_major_lines: list[tuple[LineString, str, str, int]] = []
     elev_major_lines: list[tuple[LineString, str, str, int]] = []
+    surface_local_lines: list[tuple[LineString, str, str, int]] = []
+    elev_local_lines: list[tuple[LineString, str, str, int]] = []
     visible_motorway_spines: list[tuple[LineString, int]] = []
     trans_pts_raw: dict[int, list[tuple[float, float]]] = {}
 
@@ -1231,6 +1233,8 @@ def export_scene(
             if grp == "road_major":
                 surface_road_major_lw.append((seg, 5.4))
                 surface_major_lines.append((seg, grp, r_cls, 0))
+            elif grp == "road_local":
+                surface_local_lines.append((seg, grp, r_cls, 0))
             if grp in ("road_major", "road_local"):
                 surface_non_access_lw.append((seg, 5.4 if grp == "road_major" else 3.6))
             if not is_mway and not is_aisle:
@@ -1246,6 +1250,8 @@ def export_scene(
                 trans_pts_raw.setdefault(lvl, []).append((float(c1[0]), float(c1[1])))
             if grp == "road_major":
                 elev_major_lines.append((seg, grp, r_cls, lvl))
+            elif grp == "road_local":
+                elev_local_lines.append((seg, grp, r_cls, lvl))
         if is_mway and r_sub != "link" and seg.length >= 45.0:
             visible_motorway_spines.append((seg, lvl))
 
@@ -1337,6 +1343,7 @@ def export_scene(
 
     net_seg_m = 5.0
     roads_out = _export_split_lines(surface_major_lines + elev_major_lines, trans_xy_by_lvl)
+    local_roads_out = _export_split_lines(surface_local_lines + elev_local_lines, trans_xy_by_lvl)
     tram_lines_out = _export_split_lines([(ln, "", "tram", lvl) for ln, lvl in tram_split_lines], rail_trans_xy)
 
     roads_poly = _union_lines_geom(surface_road_lw)
@@ -1834,6 +1841,7 @@ def export_scene(
         "special_landmarks": special_landmarks,
         "named_buildings": named_buildings_out,
         "roads": roads_out,
+        "local_roads": local_roads_out,
         "tram_lines": tram_lines_out,
         "roads_tris": roads_tris,
         "roads_major_tris": roads_major_tris,

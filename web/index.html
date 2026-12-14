@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tiny World: Atlanta — Interactive Isometric City Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=2.5">
+  <link rel="stylesheet" href="style.css?v=2.6">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -104,18 +104,20 @@
             <div class="atmo-row">
               <span class="atmo-label">Time of Day</span>
               <div class="segmented-tabs" role="group" aria-label="Time of day">
-                <button class="seg-tab active" type="button">Day</button>
-                <button class="seg-tab" type="button" disabled title="Coming in Milestone 5">Night <span class="atmo-soon">Soon</span></button>
-                <button class="seg-tab" type="button" disabled title="Coming in Milestone 6">Live <span class="atmo-soon">Soon</span></button>
+                <button class="seg-tab active" type="button" data-time="day">Day</button>
+                <button class="seg-tab" type="button" data-time="dusk">Dusk</button>
+                <button class="seg-tab" type="button" data-time="night">Night</button>
+                <button class="seg-tab" type="button" data-time="live">Live</button>
               </div>
             </div>
             <div class="atmo-row">
               <span class="atmo-label">Weather</span>
               <div class="segmented-tabs" role="group" aria-label="Weather overlay">
-                <button class="seg-tab active" type="button">Clear</button>
-                <button class="seg-tab" type="button" disabled title="Live NWS weather in Milestone 6">Live <span class="atmo-soon">Soon</span></button>
+                <button class="seg-tab active" type="button" data-weather="clear">Clear</button>
+                <button class="seg-tab" type="button" data-weather="live">Live</button>
               </div>
             </div>
+            <div id="weather-summary" class="atmo-weather-meta">Fetching live NWS conditions…</div>
           </div>
         </section>
 
@@ -152,6 +154,13 @@
                 <small id="transit-count">MARTA buses, streetcar &amp; rail</small>
               </span>
               <input id="toggle-transit" type="checkbox" checked>
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>Live Aircraft</strong>
+                <small id="aircraft-count">ADS-B flights &amp; ground shadows</small>
+              </span>
+              <input id="toggle-aircraft" type="checkbox" checked>
             </label>
             <label class="toggle-row">
               <span>
@@ -233,6 +242,9 @@
         <span class="status-sep" aria-hidden="true">&middot;</span>
         <span id="zoom-badge" class="zoom-badge">z2</span>
       </div>
+      <button id="weather-pill" class="weather-pill glass-panel" type="button" hidden title="Open Style &amp; Atmosphere controls">
+        <span id="weather-pill-text"></span>
+      </button>
     </div>
 
     <!-- Bottom-right tracking minimap + attribution -->
@@ -287,9 +299,11 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="geo.js?v=2.5"></script>
-  <script src="traffic.js?v=2.5"></script>
-  <script src="transit.js?v=2.5"></script>
-  <script src="app.js?v=2.5"></script>
+  <script src="geo.js?v=2.6"></script>
+  <script src="traffic.js?v=2.6"></script>
+  <script src="transit.js?v=2.6"></script>
+  <script src="aircraft.js?v=2.6"></script>
+  <script src="weather.js?v=2.6"></script>
+  <script src="app.js?v=2.6"></script>
 </body>
 </html>

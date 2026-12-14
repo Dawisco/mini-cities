@@ -759,6 +759,10 @@ kbd {
   bottom: 14px;
   left: 14px;
   z-index: 880;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .status-pill {
@@ -770,6 +774,27 @@ kbd {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.weather-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.weather-pill:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.weather-pill[hidden] {
+  display: none;
 }
 
 .zoom-badge {
@@ -938,6 +963,62 @@ kbd {
   }
 }
 
-.tw-traffic-canvas {
+.tw-traffic-canvas,
+.tw-transit-canvas,
+.tw-aircraft-canvas {
   pointer-events: none;
+}
+
+/* Atmosphere & Daylight Overlays */
+.tw-atmosphere-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 385;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tw-daylight-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease, background 0.45s ease;
+}
+
+.tw-daylight-tint[data-phase="dusk"] {
+  opacity: 1;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(251, 146, 60, 0.24), transparent 56%),
+    linear-gradient(180deg, rgba(88, 28, 135, 0.16) 0%, rgba(234, 88, 12, 0.14) 55%, rgba(30, 41, 59, 0.22) 100%);
+}
+
+.tw-daylight-tint[data-phase="night"] {
+  opacity: 1;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.08) 0%, rgba(15, 23, 42, 0.34) 68%, rgba(2, 6, 23, 0.52) 100%),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.32) 0%, rgba(30, 27, 75, 0.36) 100%);
+}
+
+.tw-weather-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.atmo-weather-meta {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.08);
+  border: 1px solid var(--hud-border);
+}
+
+.cat-badge.is-aircraft {
+  background: rgba(56, 189, 248, 0.20);
+  color: #38bdf8;
 }

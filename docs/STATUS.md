@@ -3,13 +3,17 @@
 
 - **Last Updated:** 2026-12-13
 - **Active Priority:** Priority 2 (Milestone 6)
-- **Active Item:** `2B.3` — Live Aircraft & NWS Weather / Daylight Overlays (Next)
-- **Last Clean Commit:** `5ec39c2` (`2B.2`) + Traffic Sim Polish (`?v=2.5`)
+- **Active Item:** `2C` — Expand `Tiny World: Atlanta` to Midtown (`8×8` cells, ~4 km × 4 km) (Next)
+- **Last Clean Commit:** `2B.3` (`?v=2.6`) — Live Aircraft & NWS Weather / Daylight Overlays
 
 ---
 
 ## 1. Current State
-- **`[2B.2]` Complete (`?v=2.4`):**
+- **`[2B.3]` Complete (`?v=2.6`):**
+  - Built `web/aircraft.js`: polls `/api/aircraft` (`adsb.lol`, `8 nm`, `10 s`), projects ground shadows at `z=0` and compressed isometric visual altitude with dashed nadir tether, jet/light/helicopter Ligne-Claire silhouettes, callsign+altitude pills, and click-to-inspect `SELECTED` card.
+  - Built `web/weather.js`: polls `/api/weather` (NWS, `5 min`), adds **Time of Day** (`Day` / `Dusk` / `Night` / `Live` solar elevation) and **Weather** (`Clear` / `Live` animated cloud shadows, fog veil, wind-angled rain/storm + subtle lightning, snow) + `?weather=` / `?time=` preview params.
+  - Wired `Live Aircraft` toggle, `#panel-style` Atmosphere controls, bottom-left live `#weather-pill`, and fixed `#panel-places .seg-tab` scoping in `web/app.js` (`0` console/HTTP errors verified live: `33` aircraft within `8 nm`, NWS `KFTY` `54°F` `Fog/Mist`).
+- **`[2B.2]` Complete (`5ec39c2`, `4ed17aa`):**
   - Built static MARTA GTFS lookup (`engine/export/build_marta_lookup.py` → `web/data/marta_routes.json`, `86` routes, `12` rail corridor anchors).
   - Upgraded `web/live_feeds.py` with public Route Number translation (`route_short_name`) and heavy-rail corridor interpolation (`trains[]`, plus opt-in `?demo_rail=1`).
   - Built `web/transit.js` + `Live Transit` toggle & `SELECTED` card wiring (`web/index.html`, `style.css`, `app.js`): depth-occluded MARTA buses/streetcar with Route Number pills, and `RED`/`GOLD`/`BLUE`/`GREEN` rail trains with `Underground` tunnel tag.
@@ -36,15 +40,16 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[2B.3]`** Add live aircraft (`adsb.lol` + ground shadows) and NWS weather / daylight overlays.
-2. **`[2C]`** Expand `Tiny World: Atlanta` north to Midtown (`8×8` cells, ~4 km × 4 km).
+1. **`[2C]`** Expand `Tiny World: Atlanta` north to Midtown (`8×8` cells, ~4 km × 4 km).
+2. **`[2D]`** Drop-in custom hero landmark models (Fox Theatre, Bank of America spire, High Museum).
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `Traffic Sim` (`v2.5`) | 2026-12-13 | `2B.2` Polish | Renamed `Live Traffic` → `Traffic Sim`, removed simulated/static road buses so only live MARTA buses show (`?v=2.5`) |
+| `2B.3` (`v2.6`) | 2026-12-13 | `2B.3` | Live Aircraft (`adsb.lol` + ground shadows) & NWS Weather / Daylight overlays (`?v=2.6`) |
+| `4ed17aa` | 2026-12-13 | `2B.2` Polish | Renamed `Live Traffic` → `Traffic Sim`, removed simulated/static road buses so only live MARTA buses show (`?v=2.5`) |
 | `5ec39c2` | 2026-12-13 | `2B.2` | Live MARTA buses/streetcar/rail overlay with Route Number pills, line badges & `Underground` tag (`?v=2.4`) |
 | `797e953` | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
 | `474219b` | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |

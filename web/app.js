@@ -53,11 +53,14 @@
     showParks: true,
     showTraffic: true,
     showTransit: true,
+    showAircraft: true,
     showMajorRoads: false,
     showAllBuildings: false,
     geoProjector: null,
     trafficController: null,
     transitController: null,
+    aircraftController: null,
+    weatherController: null,
     minimapDragging: false,
     toastTimer: null
   };
@@ -74,10 +77,15 @@
     toggleParks: document.getElementById("toggle-parks"),
     toggleTraffic: document.getElementById("toggle-traffic"),
     toggleTransit: document.getElementById("toggle-transit"),
+    toggleAircraft: document.getElementById("toggle-aircraft"),
     toggleRoads: document.getElementById("toggle-roads"),
     toggleBuildings: document.getElementById("toggle-buildings"),
     trafficCount: document.getElementById("traffic-count"),
     transitCount: document.getElementById("transit-count"),
+    aircraftCount: document.getElementById("aircraft-count"),
+    weatherSummary: document.getElementById("weather-summary"),
+    weatherPill: document.getElementById("weather-pill"),
+    weatherPillText: document.getElementById("weather-pill-text"),
     majorRoadsCount: document.getElementById("major-roads-count"),
     namedBuildingsCount: document.getElementById("named-buildings-count"),
     selectedCard: document.getElementById("selected-card"),
@@ -223,7 +231,7 @@
     } else {
       url.searchParams.delete("style");
     }
-    if (state.selectedItem && state.selectedItem.id && state.selectedItem.kind !== "transit") {
+    if (state.selectedItem && state.selectedItem.id && state.selectedItem.kind !== "transit" && state.selectedItem.kind !== "aircraft") {
       url.hash = encodeURIComponent(state.selectedItem.id);
     } else {
       url.hash = "";
@@ -346,6 +354,9 @@
       if (state.transitController) {
         state.transitController.clearSelection();
       }
+      if (state.aircraftController) {
+        state.aircraftController.clearSelection();
+      }
       updateLandmarkPillSelection();
       updatePlacesListSelection();
       syncUrlState();
@@ -353,8 +364,12 @@
     }
 
     const isTransit = item.kind === "transit";
+    const isAircraft = item.kind === "aircraft";
     if (!isTransit && state.transitController) {
       state.transitController.clearSelection();
+    }
+    if (!isAircraft && state.aircraftController) {
+      state.aircraftController.clearSelection();
     }
     const isPark = item.category === "park";
     const isRoad = item.category === "road" || item.kind === "road";
@@ -363,6 +378,8 @@
 
     dom.selectedCategory.textContent = isTransit
       ? (item.category || "MARTA Transit")
+      : isAircraft
+      ? (item.category || "Live Aircraft")
       : isPark
       ? "Park"
       : isRoad
@@ -374,6 +391,7 @@
     dom.selectedCategory.classList.toggle("is-road", isRoad);
     dom.selectedCategory.classList.toggle("is-transit", isTransit && !item.underground);
     dom.selectedCategory.classList.toggle("is-underground", isTransit && Boolean(item.underground));
+    dom.selectedCategory.classList.toggle("is-aircraft", isAircraft);
     if (isTransit && item.lineColor && !item.underground) {
       dom.selectedCategory.style.background = item.lineColor;
       dom.selectedCategory.style.color = item.lineColor === "#D4A723" ? "#111827" : "#ffffff";
@@ -384,7 +402,7 @@
     dom.selectedTitle.textContent = item.name;
 
     const metaParts = [];
-    if (isTransit && item.metaLine) {
+    if ((isTransit || isAircraft) && item.metaLine) {
       metaParts.push(item.metaLine);
     } else if (isRoad) {
       const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
@@ -395,7 +413,7 @@
       const dim = formatMetersFeet(item.height_m);
       if (dim) metaParts.push(`Est. height ${dim}`);
     }
-    if (!isRoad && !isTransit && item.class) {
+    if (!isRoad && !isTransit && !isAircraft && item.class) {
       metaParts.push(item.class);
     }
     if (typeof pxVal === "number" && typeof pyVal === "number") {
@@ -817,14 +835,42 @@
       renderSearchResults(evt.target.value);
     });
 
-    document.querySelectorAll(".seg-tab[data-filter]").forEach((tab) => {
+    document.querySelectorAll("#panel-places .seg-tab[data-filter]").forEach((tab) => {
       tab.addEventListener("click", () => {
-        document.querySelectorAll(".seg-tab").forEach((t) => t.classList.remove("active"));
+        document.querySelectorAll("#panel-places .seg-tab[data-filter]").forEach((t) => t.classList.remove("active"));
         tab.classList.add("active");
         state.placesFilter = tab.getAttribute("data-filter") || "all";
         renderPlacesList();
       });
     });
+
+    document.querySelectorAll("#panel-style .seg-tab[data-time]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const mode = tab.getAttribute("data-time") || "day";
+        document.querySelectorAll("#panel-style .seg-tab[data-time]").forEach((t) => {
+          t.classList.toggle("active", t === tab);
+        });
+        if (state.weatherController) {
+          state.weatherController.setTimeMode(mode);
+        }
+      });
+    });
+
+    document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const mode = tab.getAttribute("data-weather") || "clear";
+        document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((t) => {
+          t.classList.toggle("active", t === tab);
+        });
+        if (state.weatherController) {
+          state.weatherController.setWeatherMode(mode);
+        }
+      });
+    });
+
+    if (dom.weatherPill) {
+      dom.weatherPill.addEventListener("click", () => togglePopover("panel-style"));
+    }
 
     dom.toggleLandmarks.addEventListener("change", () => {
       state.showLandmarks = dom.toggleLandmarks.checked;
@@ -847,6 +893,14 @@
         state.showTransit = dom.toggleTransit.checked;
         if (state.transitController) {
           state.transitController.setEnabled(state.showTransit);
+        }
+      });
+    }
+    if (dom.toggleAircraft) {
+      dom.toggleAircraft.addEventListener("change", () => {
+        state.showAircraft = dom.toggleAircraft.checked;
+        if (state.aircraftController) {
+          state.aircraftController.setEnabled(state.showAircraft);
         }
       });
     }
@@ -1041,6 +1095,85 @@
           dom.toggleTransit.disabled = true;
           if (dom.transitCount) {
             dom.transitCount.textContent = "Not available for this city";
+          }
+        }
+      });
+    }
+
+    if (window.TinyWorldAircraft && dom.toggleAircraft && state.geoProjector) {
+      state.showAircraft = dom.toggleAircraft.checked;
+      state.aircraftController = window.TinyWorldAircraft.create({
+        map,
+        cityMeta,
+        projector: state.geoProjector,
+        cityId: state.activeCity.id,
+        radiusNm: 8,
+        enabled: state.showAircraft,
+        onUpdate(stats) {
+          if (!dom.aircraftCount) return;
+          const overTxt = `${stats.visibleCount} over Downtown`;
+          const metroTxt = `${stats.metroCount} within ${stats.radiusNm} nm`;
+          dom.aircraftCount.textContent = `${overTxt} · ${metroTxt}`;
+        },
+        onSelect(item) {
+          closeAllPopovers(null);
+          selectItem(item, { pan: false });
+        },
+        onUnavailable() {
+          state.showAircraft = false;
+          dom.toggleAircraft.checked = false;
+          dom.toggleAircraft.disabled = true;
+          if (dom.aircraftCount) {
+            dom.aircraftCount.textContent = "Not available for this city";
+          }
+        }
+      });
+    }
+
+    if (window.TinyWorldWeather) {
+      const weatherIcon = {
+        clear: "☀",
+        partly_cloudy: "⛅",
+        cloudy: "☁",
+        fog: "🌫",
+        rain: "🌧",
+        snow: "❄",
+        storm: "⛈"
+      };
+      state.weatherController = window.TinyWorldWeather.create({
+        map,
+        cityId: state.activeCity.id,
+        cityCenter: [33.7565, -84.393],
+        initialTimeMode: "day",
+        initialWeatherMode: "clear",
+        onUpdate(wState) {
+          document.querySelectorAll("#panel-style .seg-tab[data-time]").forEach((t) => {
+            t.classList.toggle("active", t.getAttribute("data-time") === wState.timeMode);
+          });
+          document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((t) => {
+            t.classList.toggle("active", t.getAttribute("data-weather") === wState.weatherMode);
+          });
+          const live = wState.live;
+          if (!live) return;
+          const tempStr = typeof live.temp_f === "number" ? `${Math.round(live.temp_f)}°F` : "";
+          const windStr = typeof live.wind_mph === "number" ? `${Math.round(live.wind_mph)} mph` : "";
+          const icon =
+            wState.resolvedPhase === "night" && live.category === "clear"
+              ? "🌙"
+              : weatherIcon[wState.previewCategory || live.category] || "☀";
+          const condLabel = wState.previewCategory
+            ? `${wState.previewCategory.replace("_", " ")} (preview)`
+            : live.condition || "Clear";
+
+          if (dom.weatherSummary) {
+            const parts = [live.station || "NWS", tempStr, condLabel];
+            if (windStr) parts.push(`Wind ${windStr}`);
+            dom.weatherSummary.textContent = parts.filter(Boolean).join(" · ");
+          }
+          if (dom.weatherPill && dom.weatherPillText) {
+            const pillParts = [`${icon} ${tempStr}`.trim(), condLabel];
+            dom.weatherPillText.textContent = pillParts.filter(Boolean).join(" · ");
+            dom.weatherPill.hidden = false;
           }
         }
       });

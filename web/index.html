@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tiny World: Atlanta — Interactive Isometric City Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=2.6">
+  <link rel="stylesheet" href="style.css?v=2.7">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -104,17 +104,17 @@
             <div class="atmo-row">
               <span class="atmo-label">Time of Day</span>
               <div class="segmented-tabs" role="group" aria-label="Time of day">
+                <button class="seg-tab" type="button" data-time="live">Live</button>
                 <button class="seg-tab active" type="button" data-time="day">Day</button>
                 <button class="seg-tab" type="button" data-time="dusk">Dusk</button>
                 <button class="seg-tab" type="button" data-time="night">Night</button>
-                <button class="seg-tab" type="button" data-time="live">Live</button>
               </div>
             </div>
             <div class="atmo-row">
               <span class="atmo-label">Weather</span>
               <div class="segmented-tabs" role="group" aria-label="Weather overlay">
-                <button class="seg-tab active" type="button" data-weather="clear">Clear</button>
                 <button class="seg-tab" type="button" data-weather="live">Live</button>
+                <button class="seg-tab active" type="button" data-weather="clear">Clear</button>
               </div>
             </div>
             <div id="weather-summary" class="atmo-weather-meta">Fetching live NWS conditions…</div>
@@ -143,7 +143,7 @@
             </label>
             <label class="toggle-row">
               <span>
-                <strong>Traffic Sim</strong>
+                <strong>Traffic Sim (not live)</strong>
                 <small id="traffic-count">Animated cars &amp; streetcar simulation</small>
               </span>
               <input id="toggle-traffic" type="checkbox" checked>
@@ -299,11 +299,11 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="geo.js?v=2.6"></script>
-  <script src="traffic.js?v=2.6"></script>
-  <script src="transit.js?v=2.6"></script>
-  <script src="aircraft.js?v=2.6"></script>
-  <script src="weather.js?v=2.6"></script>
-  <script src="app.js?v=2.6"></script>
+  <script src="geo.js?v=2.7"></script>
+  <script src="traffic.js?v=2.7"></script>
+  <script src="transit.js?v=2.7"></script>
+  <script src="aircraft.js?v=2.7"></script>
+  <script src="weather.js?v=2.7"></script>
+  <script src="app.js?v=2.7"></script>
 </body>
 </html>

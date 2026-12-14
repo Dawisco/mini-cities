@@ -235,7 +235,7 @@
       state.map.unproject([0, canvasPx], maxZ),
       state.map.unproject([canvasPx, 0], maxZ)
     );
-    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=2.1`;
+    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=2.3`;
     return L.tileLayer(tileUrl, {
       tileSize: tilePx,
       minZoom: state.cityMeta.min_zoom,

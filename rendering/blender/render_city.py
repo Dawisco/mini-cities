@@ -69,7 +69,9 @@ def _sample_grid_z(grid: dict, x: float, y: float) -> float:
     z10 = float(z_rows[iy][ix + 1])
     z01 = float(z_rows[iy + 1][ix])
     z11 = float(z_rows[iy + 1][ix + 1])
-    return (1.0 - ty) * ((1.0 - tx) * z00 + tx * z10) + ty * ((1.0 - tx) * z01 + tx * z11)
+    if tx >= ty:
+        return z00 + tx * (z10 - z00) + ty * (z11 - z10)
+    return z00 + tx * (z11 - z01) + ty * (z01 - z00)
 
 
 def _build_terrain(grid: dict, mat: bpy.types.Material) -> bpy.types.Object:
@@ -94,7 +96,8 @@ def _build_terrain(grid: dict, mat: bpy.types.Material) -> bpy.types.Object:
             v10 = verts_grid[iy][ix + 1]
             v11 = verts_grid[iy + 1][ix + 1]
             v01 = verts_grid[iy + 1][ix]
-            bm.faces.new((v00, v10, v11, v01))
+            bm.faces.new((v00, v10, v11))
+            bm.faces.new((v00, v11, v01))
 
     mesh = bpy.data.meshes.new("Terrain_Mesh")
     bm.to_mesh(mesh)
@@ -229,6 +232,9 @@ def _build_tris_mesh(
             pass
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.05)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        if f.normal.z < 0.0:
+            f.normal_flip()
     mesh = bpy.data.meshes.new(f"{name}_Mesh")
     bm.to_mesh(mesh)
     bm.free()

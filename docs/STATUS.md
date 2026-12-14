@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-13
 - **Active Priority:** Priority 2 (Milestone 6)
 - **Active Item:** `2B.2` — Live MARTA Transit Overlay (Next)
-- **Last Clean Commit:** `2B.1` (`web/live_feeds.py` + `web/geo.js`, pending commit hash)
+- **Last Clean Commit:** `474219b` (`2B.1`) + Road Polish (`?v=2.3`)
 
 ---
 
@@ -23,9 +23,9 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
-| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | `dc1c463` | `2026-12-13 12:56 PM` |
+| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | Road Polish (`?v=2.3`) | `2026-12-13 7:31 PM` (`16/16` cells) |
 | `output/tiles/atlanta/normal/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | `e36d730` | `2026-12-13 12:24 PM` |
-| `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | `dc1c463` | `2026-12-13 12:56 PM` |
+| `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | Road Polish (`?v=2.3`) | `2026-12-13 7:31 PM` |
 | `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` graph lanes (`367` edges) | `2A.3` | `2026-12-13 6:24 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 
@@ -41,7 +41,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `2B.1` (`v2.2`) | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |
+| `Road Polish` (`v2.3`) | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
+| `474219b` | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |
 | `ca7a54f` | 2026-12-13 | `2A.3` | Uniform tier speeds (`24 / 16 / 11.5 m/s`) & same-lane headway spacing (`?v=2.1`) |
 | `0087a73` | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |
 | `b60e2a5` | 2026-12-13 | `2A.3` | Added local downtown streets (`local_roads`) & ~2.2× speed (`?v=1.9`) |

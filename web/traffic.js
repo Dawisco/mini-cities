@@ -119,14 +119,12 @@
       const kind = lane.kind === "motorway" || lane.kind === "local" ? lane.kind : "arterial";
       const spacing = kind === "motorway" ? 70 : kind === "arterial" ? 75 : 95;
       const minLen = kind === "motorway" ? 35 : kind === "arterial" ? 40 : 35;
-      const busProb = kind === "motorway" ? 0.09 : kind === "arterial" ? 0.13 : 0.02;
       const count = L >= minLen ? Math.max(1, Math.floor(L / spacing)) : 0;
 
       for (let i = 0; i < count; i++) {
         const slot = (i + 0.15 + rng() * 0.7) / count;
-        const isBus = rng() < busProb;
         const wIdx = carPaletteWeights[Math.floor(rng() * carPaletteWeights.length)] % carTypes.length;
-        const spType = isBus && busType ? busType : carTypes[wIdx];
+        const spType = carTypes[wIdx];
         const speedFactor =
           kind === "motorway"
             ? 1.55 + rng() * 0.3

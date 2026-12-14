@@ -1680,13 +1680,7 @@ def _build_street_life(
                 px = vx + nx * 1.9 * lane_sign
                 py = vy + ny * 1.9 * lane_sign
 
-                if (r_idx + step_idx) % 7 == 0:
-                    ca_b, sa_b = math.cos(ang), math.sin(ang)
-                    _stamp_proto(bm_buses, bus_body_v, bus_body_f, px, py, vz, ca_b, sa_b, 1.0, mat_idx=0)
-                    _stamp_proto(bm_buses, bus_stripe_v, bus_stripe_f, px, py, vz, ca_b, sa_b, 1.0, mat_idx=1)
-                    veh_count += 1
-                else:
-                    moving_car_cands.append((px, py, vz, ang))
+                moving_car_cands.append((px, py, vz, ang))
                 step_idx += 1
                 d += 68.0
 

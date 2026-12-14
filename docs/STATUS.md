@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-13
 - **Active Priority:** Priority 2 (Milestone 6)
 - **Active Item:** `2B.3` — Live Aircraft & NWS Weather / Daylight Overlays (Next)
-- **Last Clean Commit:** `2B.2` (`?v=2.4`, pending commit hash) + `797e953` (`2B.1` + Road Polish `?v=2.3`)
+- **Last Clean Commit:** `5ec39c2` (`2B.2`) + Traffic Sim Polish (`?v=2.5`)
 
 ---
 
@@ -44,7 +44,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `2B.2` (`v2.4`) | 2026-12-13 | `2B.2` | Live MARTA buses/streetcar/rail overlay with Route Number pills, line badges & `Underground` tag (`?v=2.4`) |
+| `Traffic Sim` (`v2.5`) | 2026-12-13 | `2B.2` Polish | Renamed `Live Traffic` → `Traffic Sim`, removed simulated/static road buses so only live MARTA buses show (`?v=2.5`) |
+| `5ec39c2` | 2026-12-13 | `2B.2` | Live MARTA buses/streetcar/rail overlay with Route Number pills, line badges & `Underground` tag (`?v=2.4`) |
 | `797e953` | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
 | `474219b` | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |
 | `ca7a54f` | 2026-12-13 | `2A.3` | Uniform tier speeds (`24 / 16 / 11.5 m/s`) & same-lane headway spacing (`?v=2.1`) |

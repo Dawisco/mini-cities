@@ -35,7 +35,7 @@ CITIES: dict[str, dict[str, Any]] = {
 
 TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
-RAIL_TTL_S = 20.0
+RAIL_TTL_S = 10.0
 AIRCRAFT_TTL_S = 8.0
 AIRCRAFT_MAX_STALE_S = 120.0
 WEATHER_TTL_S = 300.0
@@ -428,11 +428,16 @@ def _fetch_marta_rail(rail_url: str, api_key: str) -> list[dict[str, Any]]:
         arrivals.append(
             {
                 "train_id": str(row.get("TRAIN_ID") or "").strip(),
+                "is_realtime": str(row.get("IS_REALTIME") or "").strip().lower(),
                 "line": str(row.get("LINE") or "").strip(),
                 "direction": str(row.get("DIRECTION") or "").strip(),
                 "station": str(row.get("STATION") or "").strip(),
                 "destination": str(row.get("DESTINATION") or "").strip(),
                 "waiting_time": str(row.get("WAITING_TIME") or "").strip(),
+                "waiting_seconds_raw": str(row.get("WAITING_SECONDS") or "").strip(),
+                "delay_raw": str(row.get("DELAY") or "").strip(),
+                "lat_raw": str(row.get("LATITUDE") or "").strip(),
+                "lon_raw": str(row.get("LONGITUDE") or "").strip(),
                 "next_arr": str(row.get("NEXT_ARR") or "").strip(),
                 "event_time": str(row.get("EVENT_TIME") or "").strip(),
             }
@@ -440,7 +445,26 @@ def _fetch_marta_rail(rail_url: str, api_key: str) -> list[dict[str, Any]]:
     return arrivals
 
 
-def _parse_waiting_seconds(waiting_time: str) -> int:
+def _parse_rail_delay_seconds(delay_raw: str) -> int | None:
+    txt = (delay_raw or "").strip().upper()
+    if not txt:
+        return None
+    m = re.fullmatch(r"(-?)T(-?\d+)S", txt)
+    if m:
+        sign = -1 if m.group(1) == "-" else 1
+        return sign * int(m.group(2))
+    try:
+        return int(txt)
+    except ValueError:
+        return None
+
+
+def _parse_waiting_seconds(waiting_time: str, waiting_seconds_raw: str = "") -> int:
+    if waiting_seconds_raw:
+        try:
+            return max(0, int(float(waiting_seconds_raw)))
+        except ValueError:
+            pass
     txt = (waiting_time or "").strip().lower()
     if not txt or "arriving" in txt or "boarding" in txt:
         return 0
@@ -567,7 +591,11 @@ def _interpolate_rail_trains(
         line_up = str(row.get("line") or "").upper().strip()
         dir_up = str(row.get("direction") or "").upper().strip()[:1]
         st_up = str(row.get("station") or "").upper().strip()
-        train_id = str(row.get("train_id") or "").strip() or f"{line_up}_{dir_up}_{st_up}"
+        train_id = str(row.get("train_id") or "").strip()
+        is_rt = str(row.get("is_realtime") or "true").lower()
+        # Skip static future timetable rows that have no live TRAIN_ID
+        if not train_id or is_rt == "false":
+            continue
         if not line_up or not st_up:
             continue
 
@@ -581,7 +609,10 @@ def _interpolate_rail_trains(
         if matched_c is None:
             continue
 
-        wait_s = _parse_waiting_seconds(str(row.get("waiting_time") or ""))
+        wait_s = _parse_waiting_seconds(
+            str(row.get("waiting_time") or ""),
+            str(row.get("waiting_seconds_raw") or ""),
+        )
         key = (train_id, line_up, dir_up)
         prev_best = best_by_train.get(key)
         if prev_best is None or wait_s < prev_best[0]:
@@ -608,7 +639,30 @@ def _interpolate_rail_trains(
         st_targ = stations[target_idx]
         frac = max(0.0, min(1.0, 1.0 - (wait_s / seg_travel_s)))
 
-        if prev_idx != target_idx:
+        # Prefer real MARTA track-circuit GPS telemetry snapped to the GTFS rail polyline
+        gps_lat = _to_float(row.get("lat_raw"))
+        gps_lon = _to_float(row.get("lon_raw"))
+        has_live_gps = (
+            gps_lat is not None
+            and gps_lon is not None
+            and 33.4 <= gps_lat <= 34.2
+            and -84.8 <= gps_lon <= -84.0
+        )
+
+        polys = rail_shapes.get(line_up) or []
+        best_poly = max(polys, key=len) if polys else []
+
+        if has_live_gps and len(best_poly) >= 2:
+            cum = _poly_cum_lengths_m(best_poly)
+            s_gps = _project_point_to_poly_s(best_poly, cum, gps_lat, gps_lon)
+            a_i = max(0, target_idx - 1) if dir_up != rev else min(len(stations) - 1, target_idx + 1)
+            b_i = target_idx
+            if a_i == b_i:
+                b_i = min(len(stations) - 1, target_idx + 1) if dir_up != rev else max(0, target_idx - 1)
+            s_a = _project_point_to_poly_s(best_poly, cum, float(stations[a_i]["lat"]), float(stations[a_i]["lon"]))
+            s_b = _project_point_to_poly_s(best_poly, cum, float(stations[b_i]["lat"]), float(stations[b_i]["lon"]))
+            lat, lon, bearing_deg = _sample_poly_at_s(best_poly, cum, s_gps, reverse_tangent=(s_b < s_a))
+        elif prev_idx != target_idx:
             lat_a, lon_a = float(st_prev["lat"]), float(st_prev["lon"])
             lat_b, lon_b = float(st_targ["lat"]), float(st_targ["lon"])
             snapped = _interpolate_along_rail_shape(rail_shapes, line_up, lat_a, lon_a, lat_b, lon_b, frac)
@@ -619,7 +673,6 @@ def _interpolate_rail_trains(
                 lon = lon_a + (lon_b - lon_a) * frac
                 bearing_deg = _compass_bearing_deg(lat_a, lon_a, lat_b, lon_b)
         else:
-            # At corridor boundary anchor: snap to rail track tangent in travel direction
             a_i = max(0, target_idx - 1)
             b_i = min(len(stations) - 1, target_idx + 1)
             if dir_up == rev:
@@ -643,11 +696,21 @@ def _interpolate_rail_trains(
                     float(stations[b_i]["lat"]), float(stations[b_i]["lon"]),
                 )
 
-        if prev_idx == target_idx or frac >= 0.92:
-            is_underground = bool(st_targ.get("underground", False))
+        # Determine underground flag from nearest corridor segment to actual train position
+        best_st_i = target_idx
+        best_st_d2 = float("inf")
+        for s_idx, st_cand in enumerate(stations):
+            d2 = (lat - float(st_cand["lat"])) ** 2 + (lon - float(st_cand["lon"])) ** 2
+            if d2 < best_st_d2:
+                best_st_d2 = d2
+                best_st_i = s_idx
+        if best_st_d2 <= (0.0012 ** 2):
+            is_underground = bool(stations[best_st_i].get("underground", False))
         else:
-            seg_i = min(prev_idx, target_idx)
+            seg_i = min(max(0, best_st_i - (1 if dir_up == fwd else 0)), max(0, len(seg_ug) - 1))
             is_underground = bool(seg_ug[seg_i]) if seg_i < len(seg_ug) else bool(st_targ.get("underground", False))
+
+        delay_sec = _parse_rail_delay_seconds(str(row.get("delay_raw") or ""))
 
         trains.append(
             {
@@ -661,11 +724,14 @@ def _interpolate_rail_trains(
                 "destination": str(row.get("destination") or "").strip(),
                 "waiting_time": str(row.get("waiting_time") or "").strip() or "Arriving",
                 "waiting_seconds": wait_s,
+                "delay_sec": delay_sec,
+                "schedule_status": _format_schedule_status(delay_sec),
+                "has_live_gps": has_live_gps,
                 "underground": is_underground,
                 "lat": round(lat, 6),
                 "lon": round(lon, 6),
                 "bearing_deg": round(bearing_deg, 1),
-                "speed_mps": 0.0 if wait_s <= 10 else 11.5,
+                "speed_mps": 0.0 if wait_s <= 8 else 6.5,
                 "event_time": str(row.get("event_time") or "").strip(),
             }
         )

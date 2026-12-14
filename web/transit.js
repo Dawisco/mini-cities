@@ -108,6 +108,7 @@
     let depthArray = null;
     let martaShapes = null;
     const projectedShapesCache = new Map();
+    const railTrackCache = new Map();
     let assetsReady = false;
 
     let lastPayloadMeta = {
@@ -167,42 +168,53 @@
       return depthArray[iy * dRes + ix];
     }
 
-    function snapToRailPolyline(line, lat, lon, fallbackBearing) {
-      if (!martaShapes || !martaShapes.rail) {
-        return { lat, lon, bearingDeg: fallbackBearing };
-      }
-      const polys = martaShapes.rail[String(line || "").toUpperCase()];
+    function getRailTrack(line) {
+      if (!martaShapes || !martaShapes.rail) return null;
+      const key = String(line || "").toUpperCase();
+      if (railTrackCache.has(key)) return railTrackCache.get(key);
+      const polys = martaShapes.rail[key];
       if (!Array.isArray(polys) || !polys.length) {
-        return { lat, lon, bearingDeg: fallbackBearing };
+        railTrackCache.set(key, null);
+        return null;
       }
       let poly = polys[0];
       for (let i = 1; i < polys.length; i++) {
         if (polys[i].length > poly.length) poly = polys[i];
       }
       if (!poly || poly.length < 2) {
-        return { lat, lon, bearingDeg: fallbackBearing };
+        railTrackCache.set(key, null);
+        return null;
       }
+      const cum = [0];
+      for (let i = 1; i < poly.length; i++) {
+        const lat1 = poly[i - 1][0];
+        const lon1 = poly[i - 1][1];
+        const lat2 = poly[i][0];
+        const lon2 = poly[i][1];
+        const cosLat = Math.max(0.2, Math.cos(((lat1 + lat2) * 0.5 * Math.PI) / 180.0));
+        const dy = (lat2 - lat1) * 111320.0;
+        const dx = (lon2 - lon1) * 111320.0 * cosLat;
+        cum.push(cum[i - 1] + Math.hypot(dx, dy));
+      }
+      const track = { poly, cum, total: cum[cum.length - 1] };
+      railTrackCache.set(key, track);
+      return track;
+    }
 
+    function projectToRailS(track, lat, lon, fallbackBearing) {
+      const { poly, cum } = track;
       const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180.0));
       const px = lon * cosLat;
       const py = lat;
       let bestD2 = Infinity;
-      let bestLat = lat;
-      let bestLon = lon;
-      let segLat1 = lat;
-      let segLon1 = lon;
-      let segLat2 = lat;
-      let segLon2 = lon;
+      let bestS = 0;
+      let bestIdx = 0;
 
       for (let i = 0; i < poly.length - 1; i++) {
-        const aLat = poly[i][0];
-        const aLon = poly[i][1];
-        const bLat = poly[i + 1][0];
-        const bLon = poly[i + 1][1];
-        const ax = aLon * cosLat;
-        const ay = aLat;
-        const bx = bLon * cosLat;
-        const by = bLat;
+        const ax = poly[i][1] * cosLat;
+        const ay = poly[i][0];
+        const bx = poly[i + 1][1] * cosLat;
+        const by = poly[i + 1][0];
         const dx = bx - ax;
         const dy = by - ay;
         const seg2 = dx * dx + dy * dy;
@@ -212,28 +224,68 @@
         const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
         if (d2 < bestD2) {
           bestD2 = d2;
-          bestLat = aLat + (bLat - aLat) * t;
-          bestLon = aLon + (bLon - aLon) * t;
-          segLat1 = aLat;
-          segLon1 = aLon;
-          segLat2 = bLat;
-          segLon2 = bLon;
+          bestS = cum[i] + t * (cum[i + 1] - cum[i]);
+          bestIdx = i;
         }
       }
 
-      // Align segment tangent with the train's travel bearing
-      const dLat = segLat2 - segLat1;
-      const dLon = (segLon2 - segLon1) * cosLat;
-      let segBearing = fallbackBearing;
-      if (Math.abs(dLat) > 1e-9 || Math.abs(dLon) > 1e-9) {
+      const dLat = poly[bestIdx + 1][0] - poly[bestIdx][0];
+      const dLon = (poly[bestIdx + 1][1] - poly[bestIdx][1]) * cosLat;
+      let dirSign = 1;
+      if (Number.isFinite(fallbackBearing) && (Math.abs(dLat) > 1e-9 || Math.abs(dLon) > 1e-9)) {
         const fwd = ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
         const diff = Math.abs((((fwd - fallbackBearing) + 540) % 360) - 180);
-        segBearing = diff <= 90 ? fwd : (fwd + 180) % 360;
+        dirSign = diff <= 90 ? 1 : -1;
       }
-      return { lat: bestLat, lon: bestLon, bearingDeg: segBearing };
+      return { s: bestS, dirSign };
+    }
+
+    function sampleRailAtS(track, s, dirSign) {
+      const { poly, cum, total } = track;
+      const sc = Math.max(0, Math.min(total, s));
+      let idx = 0;
+      for (let i = 0; i < cum.length - 1; i++) {
+        if (sc <= cum[i + 1] || i === cum.length - 2) {
+          idx = i;
+          break;
+        }
+      }
+      const segLen = cum[idx + 1] - cum[idx];
+      const t = segLen <= 1e-9 ? 0 : (sc - cum[idx]) / segLen;
+      const aLat = poly[idx][0];
+      const aLon = poly[idx][1];
+      const bLat = poly[idx + 1][0];
+      const bLon = poly[idx + 1][1];
+      const lat = aLat + (bLat - aLat) * t;
+      const lon = aLon + (bLon - aLon) * t;
+      const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180.0));
+      const dLat = (bLat - aLat) * (dirSign >= 0 ? 1 : -1);
+      const dLon = (bLon - aLon) * cosLat * (dirSign >= 0 ? 1 : -1);
+      const bearingDeg = ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
+      return { lat, lon, bearingDeg };
+    }
+
+    function getCurrentRailS(entry, nowMs) {
+      const RAIL_BLEND_MS = 2400;
+      const elapsed = Math.max(0, nowMs - entry.updateTs);
+      const tBlend = Math.min(1.0, elapsed / RAIL_BLEND_MS);
+      const smooth = tBlend * tBlend * (3.0 - 2.0 * tBlend);
+      const baseS = entry.prevS + (entry.targetS - entry.prevS) * smooth;
+      if (tBlend < 1.0 || !entry.railSpeedMps || entry.railSpeedMps <= 0.2) {
+        return baseS;
+      }
+      const drSec = Math.max(0, (elapsed - RAIL_BLEND_MS) / 1000.0);
+      const maxGlide = 95.0;
+      const glide = maxGlide * (1.0 - Math.exp(-(drSec * entry.railSpeedMps) / maxGlide));
+      return baseS + entry.dirSign * glide;
     }
 
     function getInterpolatedLatLon(entry, nowMs) {
+      if (entry.kind === "rail" && entry.railTrack && Number.isFinite(entry.targetS)) {
+        const s = getCurrentRailS(entry, nowMs);
+        return sampleRailAtS(entry.railTrack, s, entry.dirSign);
+      }
+
       const elapsed = Math.max(0, nowMs - entry.updateTs);
       const tBlend = Math.min(1.0, elapsed / BLEND_MS);
       const smooth = tBlend * tBlend * (3.0 - 2.0 * tBlend);
@@ -242,19 +294,85 @@
 
       let pos = { lat: baseLat, lon: baseLon };
       if (tBlend >= 1.0 && Number.isFinite(entry.speedMps) && entry.speedMps > 0.4) {
-        const drSec = Math.min(entry.kind === "rail" ? 15.0 : 14.0, (elapsed - BLEND_MS) / 1000.0);
-        const maxDist = entry.kind === "rail" ? 120.0 : 90.0;
-        const drDist = Math.min(maxDist, entry.speedMps * drSec);
+        const drSec = Math.min(14.0, (elapsed - BLEND_MS) / 1000.0);
+        const drDist = Math.min(90.0, entry.speedMps * drSec);
         pos = advanceLatLon(baseLat, baseLon, entry.bearingDeg, drDist);
-      }
-      if (entry.kind === "rail" && entry.data && entry.data.line) {
-        return snapToRailPolyline(entry.data.line, pos.lat, pos.lon, entry.bearingDeg);
       }
       return { lat: pos.lat, lon: pos.lon, bearingDeg: entry.bearingDeg };
     }
 
     function upsertTrackedItem(id, kind, raw, nowMs) {
       const existing = tracked.get(id);
+      if (kind === "rail") {
+        const track = getRailTrack(raw.line);
+        const bearing = Number.isFinite(raw.bearing_deg) ? raw.bearing_deg : 0;
+        if (track) {
+          const projS = projectToRailS(track, raw.lat, raw.lon, bearing);
+          if (existing && existing.railTrack === track && existing.railDirection === raw.direction) {
+            const curS = getCurrentRailS(existing, nowMs);
+            existing.lastSeenTs = nowMs;
+            existing.data = raw;
+            // Ignore unchanged track-circuit coordinate so train doesn't reset/rewind
+            if (Math.abs(projS.s - existing.lastRawS) < 1.5) {
+              if (raw.waiting_seconds <= 8) {
+                existing.prevS = curS;
+                existing.targetS = curS;
+                existing.railSpeedMps = 0;
+                existing.updateTs = nowMs;
+              }
+              return;
+            }
+            const dtSec = Math.max(5.0, (nowMs - existing.lastRawTs) / 1000.0);
+            const obsSpeed = Math.min(16.0, Math.abs(projS.s - existing.lastRawS) / dtSec);
+            const forwardDelta = (projS.s - curS) * projS.dirSign;
+            existing.lastRawS = projS.s;
+            existing.lastRawTs = nowMs;
+            existing.dirSign = projS.dirSign;
+            existing.bearingDeg = bearing;
+
+            if (forwardDelta < 0 && forwardDelta > -220.0) {
+              // Never reverse backward if optimistic glide slightly led the track circuit
+              existing.prevS = curS;
+              existing.targetS = curS;
+              existing.railSpeedMps = 0;
+              existing.updateTs = nowMs;
+            } else {
+              existing.prevS = curS;
+              existing.targetS = projS.s;
+              existing.railSpeedMps =
+                raw.waiting_seconds <= 8
+                  ? 0
+                  : Math.max(4.5, Math.min(11.5, obsSpeed * 0.75 || 6.0));
+              existing.updateTs = nowMs;
+            }
+            return;
+          }
+
+          tracked.set(id, {
+            id,
+            kind,
+            data: raw,
+            railTrack: track,
+            railDirection: raw.direction,
+            prevS: projS.s,
+            targetS: projS.s,
+            lastRawS: projS.s,
+            lastRawTs: nowMs,
+            dirSign: projS.dirSign,
+            railSpeedMps: raw.waiting_seconds <= 8 ? 0 : 6.0,
+            prevLat: raw.lat,
+            prevLon: raw.lon,
+            targetLat: raw.lat,
+            targetLon: raw.lon,
+            updateTs: nowMs,
+            lastSeenTs: nowMs,
+            bearingDeg: bearing,
+            speedMps: Number.isFinite(raw.speed_mps) ? raw.speed_mps : 0
+          });
+          return;
+        }
+      }
+
       if (existing) {
         const cur = getInterpolatedLatLon(existing, nowMs);
         existing.prevLat = cur.lat;
@@ -524,6 +642,7 @@
         const stFmt = formatStationName(d.station);
         const ugTag = d.underground ? "Underground tunnel" : "Above-ground corridor";
         const eta = d.waiting_time || "Live";
+        const schedPart = d.schedule_status ? ` · ${d.schedule_status}` : "";
         return {
           id: entry.id,
           kind: "transit",
@@ -532,8 +651,8 @@
           lineColor: d.line_color,
           name: `${lineName} · Train ${d.train_id}`,
           category: d.underground ? "MARTA Rail · Underground" : "MARTA Rail",
-          metaLine: `${dirWord}${d.destination ? ` to ${d.destination}` : ""} · ${eta} @ ${stFmt}`,
-          description: `Live MARTA ${lineName} train interpolated along Downtown tracks (${ugTag}).`,
+          metaLine: `${dirWord}${d.destination ? ` to ${d.destination}` : ""}${schedPart} · ${eta} @ ${stFmt}`,
+          description: `Live MARTA ${lineName} track-circuit telemetry (${ugTag}).`,
           px: proj.px,
           py: proj.py
         };
@@ -899,7 +1018,7 @@
       fetchJson("sprites/vehicles_meta.json?v=2.1"),
       loadImage("sprites/vehicles_sheet.png?v=2.1"),
       fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null),
-      fetchJson("data/marta_shapes.json?v=2.9").catch(() => null)
+      fetchJson("data/marta_shapes.json?v=3.0").catch(() => null)
     ])
       .then(async ([sMeta, sheetImg, tData, shapesData]) => {
         if (destroyed) return;

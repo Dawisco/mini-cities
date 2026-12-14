@@ -73,36 +73,50 @@
 
 ---
 
-## Milestone 6 *(Priority 2)* — Living Motion Layer & Atlanta Midtown Expansion *(Active)*
-- [x] **2A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/cam_depth_rg.png`) animated road traffic cars, buses, and streetcars on the Leaflet map using `traffic.json` and Blender-matched sprites (`?v=1.7`).
+## Milestone 6 *(Priority 2)* — Living Motion Layer & Live City Feeds *(Complete)*
+- [x] **2A — Living Motion Web Canvas *(Downtown First -> Scales Automatically)***: Overlay depth-occluded (`_depth/cam_depth_rg.png`) animated road traffic cars and streetcars on the Leaflet map using `traffic.json` and Blender-matched sprites (`?v=1.7`–`?v=2.5`).
   - [x] **2A.1** — 16-angle Ligne-Claire vehicle sprite sheet (`web/sprites/vehicles_sheet.png` + `vehicles_meta.json`, commit `01f2eba`).
-  - [x] **2A.2** — Calibrated linear depth map (`cam_depth_rg.png`) + vector `traffic.json` (`292` lanes, commit `9317c46`).
-  - [x] **2A.3** — Wire depth-occluded animated traffic canvas into `web/` + browser QA (`web/traffic.js`, `Live Traffic` toggle, `240 vehicles · 292 lanes`, `0` console/HTTP errors).
+  - [x] **2A.2** — Calibrated linear depth map (`cam_depth_rg.png`) + vector `traffic.json` (`331` lanes, `367` edges, commit `9317c46` + `0087a73`).
+  - [x] **2A.3** — Wire depth-occluded animated traffic canvas into `web/` + browser QA (`web/traffic.js`, `Traffic Sim (not live)` toggle, uniform speeds & headway spacing, `0` console/HTTP errors).
 - [x] **2B — Live Transit, Weather & Aircraft Overlays**:
-  - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar** rendered with Blender-matched isometric vehicle sprites.
-  - Optional live **NWS weather** (`api.weather.gov` precipitation/clouds + live daylight sync) and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).
-  - [x] **2B.1** — Unified `/api/*` live feed proxy (`web/live_feeds.py` + `web/serve_local.py`: MARTA GTFS-RT protobuf, `adsb.lol`, NWS weather) & shared WGS84→UTM→Isometric projector (`web/geo.js`, `?v=2.2`).
-  - [x] **2B.2** — Live MARTA Transit overlay (depth-occluded buses, streetcar & full rail interpolation with Route Number callouts, `RED`/`GOLD`/`BLUE`/`GREEN` line badges, `Underground` tag, and HUD cards, `?v=2.4`).
-  - [x] **2B.3** — Live Aircraft (`adsb.lol` altitude projection & ground shadows) & NWS Weather / Daylight overlays (`web/aircraft.js`, `web/weather.js`, `?v=2.6`).
-- [ ] **2C — Expand `Tiny World: Atlanta` to Midtown (`8×8` Cells, ~4 km × 4 km)**: Expand north from Downtown (`8192×8192` px, `z0–z5`) covering Georgia Tech, Fox Theatre, Colony Square, Piedmont Park, and Old Fourth Ward / BeltLine, with expanded `landmarks.json` and `heroes.json`.
-- [ ] **2D — Drop-In Custom Hero Landmark Models**: Sculpt/import signature buildings (e.g. Fox Theatre, Bank of America spire, High Museum) from photo references via `heroes.json` / `.glb` assets and re-render only the 1–2 touched cells (`--cells` + `--stitch-only`).
+  - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar**, live **NWS weather** (`api.weather.gov` precipitation/clouds + live solar daylight), and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).
+  - [x] **2B.1** — Unified `/api/*` live feed proxy (`web/live_feeds.py` + `web/serve_local.py`: MARTA GTFS-RT protobuf, `adsb.lol`, NWS weather) & shared WGS84→UTM→Isometric projector (`web/geo.js`, `?v=2.2`, commit `474219b`).
+  - [x] **2B.2** — Live MARTA Transit overlay (depth-occluded buses, streetcar & full rail interpolation with Route Number callouts, `RED`/`GOLD`/`BLUE`/`GREEN` line badges, `Underground` tag, and HUD cards, `?v=2.4`–`?v=2.5`, commits `5ec39c2` / `4ed17aa`).
+  - [x] **2B.3** — Live Aircraft (`adsb.lol` altitude projection & ground shadows) & NWS Weather / Daylight overlays (`web/aircraft.js`, `web/weather.js`, `?v=2.6`–`?v=2.7`, commits `af764f4` / `5b7407b`).
 
 ---
 
-## Milestone 7 *(Priority 3)* — Public Cloudflare Launch
-- [ ] **3A — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked tile pyramids to **Cloudflare R2** (\$0/month free tier), connect custom domain, and deploy a lightweight Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
+## Milestone 7 *(Priority 3 — Next)* — Atlanta Inside-the-Perimeter (I-285) Master Grid & Expansion
+**Goal**: Upgrade the tiling and GIS architecture to an immutable `64×64` (`32.77 km × 32.77 km`, `z0–z8`, `ligne_claire` only) master grid of `8×8` sectors clipped to I-285 (+500 m buffer, expandable outside later without re-rendering), starting with Sector 1 (**Downtown + Midtown**) and expanding outward ring-by-ring.
+
+- [ ] **7A — ITP Master-Grid Engine, Style Cleanup & Neighborhood Labels**:
+  - Lock immutable Atlanta ITP global frame (`world_span_m: 32768`, `grid_n: 64`, fixed `origin_utm` & elevation baseline) + I-285 skip-list clip mask (`projects/atlanta_itp/`).
+  - Upgrade `rendering/build_city_chunks.py` to **streaming bottom-up tile pyramid slicing** (`<20 MB` RAM, sparse-sector ready) and per-sector (`8×8`) GIS / DEM / LiDAR / NAIP caching (full USGS 3DEP LiDAR + USDA NAIP everywhere for Atlanta tree canopy, true heights, penthouses, and roof colors).
+  - Retire `Basic` (`normal`) style from `web/` (Illustrated `ligne_claire` only) and add zoom-adaptive **Neighborhood Labels** (`Downtown`, `Midtown`, `Georgia Tech`, `Old Fourth Ward`, etc.) + Layers toggle.
+  - Back up current `4×4` Downtown tiles safely before switching.
+- [ ] **7B — Sector 1: Downtown + Midtown Core (`8×8` = 64 Cells, ~4.1 km × 4.1 km)**:
+  - Prep full Overture + DEM + LiDAR + NAIP for Sector 1 (Downtown, Midtown, Georgia Tech, O4W West) and render locally on `Ether` in four `4×4` (16-cell, ~5 min) sub-blocks with `--resume`.
+  - Add viewport-tiled depth/traffic support + expanded Midtown `landmarks.json` (Fox Theatre, Georgia Tech, Piedmont Park, Ponce City Market, Colony Square, High Museum, Bank of America Plaza) and browser QA.
+- [ ] **7C — Ring-by-Ring ITP Rollout & Drop-In Hero Models**:
+  - Expand outward in `8×8` sectors: Intown Ring (Piedmont Park/Atlantic Station, BeltLine/Inman Park/VaHi, West Midtown, Grant Park) → Inner Suburbs (Buckhead, Decatur, Emory, East Point) → Perimeter Ring (Hartsfield-Jackson Airport, PDK, Brookhaven, Sandy Springs South).
+  - Optional drop-in custom `.glb` / `heroes.json` landmark models (Fox Theatre, Bank of America spire, High Museum), re-rendering only touched cells (`--cells` + `--stitch-only`).
 
 ---
 
-## Milestone 8 *(Priority 4 — Secondary)* — Extra Styles & Second City
-- [ ] **4A — Pre-Rendered Dusk/Night Tile Twin *(Future Add #3)***: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Day / Night switcher.
-- [ ] **4B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
-- [ ] **4C — Second City (`Tiny World: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
-- [ ] **4D — Live Feature Verification for Coastal/River/Non-GA Code *(already implemented, untested on a coastal/non-GA city)***:
-  - **4D.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
-  - **4D.2** — `biome: "coastal"` palm prototype & sandy ground shader.
-  - **4D.3** — `waterfront_pier` geometry.
-  - **4D.4** — Non-Georgia USGS 3DEP EPT LiDAR configs.
+## Milestone 8 *(Priority 4)* — Public Cloudflare Launch *(Can run anytime after 7B)*
+- [ ] **8A — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked `ligne_claire` tile pyramid to **Cloudflare R2** (`~4.5–5.5 GB` full ITP, fits inside R2's 10 GB free tier), connect custom domain, and deploy Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
+
+---
+
+## Milestone 9 *(Priority 5 — Secondary)* — Extra Styles & Second City
+- [ ] **9A — Pre-Rendered Dusk/Night Tile Twin**: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Time of Day switcher.
+- [ ] **9B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
+- [ ] **9C — Second City (`Tiny World: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
+- [ ] **9D — Live Feature Verification for Coastal/River/Non-GA Code *(already implemented, untested on a coastal/non-GA city)***:
+  - **9D.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
+  - **9D.2** — `biome: "coastal"` palm prototype & sandy ground shader.
+  - **9D.3** — `waterfront_pier` geometry.
+  - **9D.4** — Non-Georgia USGS 3DEP EPT LiDAR configs.
 
 ---
 

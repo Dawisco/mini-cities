@@ -411,7 +411,14 @@ def _decode_gtfs_rt_vehicles(raw_bytes: bytes) -> tuple[int | None, list[dict[st
 def _fetch_marta_rail(rail_url: str, api_key: str) -> list[dict[str, Any]]:
     sep = "&" if "?" in rail_url else "?"
     url = f"{rail_url}{sep}apiKey={quote(api_key)}"
-    data = _http_get_json(url, timeout_s=6.0)
+    data = _http_get_json(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "application/json",
+        },
+        timeout_s=6.0,
+    )
     if not isinstance(data, list):
         return []
     arrivals: list[dict[str, Any]] = []

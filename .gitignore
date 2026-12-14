@@ -13,3 +13,7 @@ docs/import/style_refs/
 .DS_Store
 Thumbs.db
 .gemini/
+.env
+.env.local
+web/.env
+web/.env.local

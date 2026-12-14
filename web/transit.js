@@ -106,6 +106,8 @@
     let spriteMeta = null;
     let depthMeta = null;
     let depthArray = null;
+    let martaShapes = null;
+    const projectedShapesCache = new Map();
     let assetsReady = false;
 
     let lastPayloadMeta = {
@@ -472,8 +474,21 @@
       const routeTitle = isSc ? "Atlanta Streetcar" : `MARTA Route ${routeNum}`;
       const spdMph = Number.isFinite(d.speed_mps) ? `${Math.round(d.speed_mps * 2.23694)} mph` : null;
       const metaParts = [isSc ? "Downtown Loop" : `Bus #${d.label || d.vehicle_id || d.id}`];
+      if (d.schedule_status) metaParts.push(d.schedule_status);
       if (spdMph) metaParts.push(spdMph);
       if (d.route_long_name && !isSc) metaParts.push(d.route_long_name);
+
+      let nextStopPhrase = "";
+      if (d.next_stop_name) {
+        const etaTag =
+          typeof d.next_stop_eta_min === "number"
+            ? d.next_stop_eta_min <= 0
+              ? "Due"
+              : `${d.next_stop_eta_min} min`
+            : "";
+        nextStopPhrase = `Next stop: ${d.next_stop_name}${etaTag ? ` (${etaTag})` : ""}. `;
+      }
+
       return {
         id: entry.id,
         kind: "transit",
@@ -484,11 +499,100 @@
         category: isSc ? "Atlanta Streetcar" : "MARTA Bus",
         metaLine: metaParts.join(" · "),
         description: isSc
-          ? "Live Atlanta Streetcar GPS position via MARTA GTFS-Realtime feed."
-          : `Live MARTA Bus GPS position${d.route_long_name ? ` along ${d.route_long_name}` : ""} (MARTA GTFS-Realtime).`,
+          ? `${nextStopPhrase}Live Atlanta Streetcar GPS position via MARTA GTFS-Realtime feed.`
+          : `${nextStopPhrase}Live MARTA Bus GPS position${d.route_long_name ? ` along ${d.route_long_name}` : ""} (MARTA GTFS-Realtime).`,
         px: proj.px,
         py: proj.py
       };
+    }
+
+    function getProjectedRoutePolys(entry) {
+      if (!martaShapes || !entry || !entry.data) return null;
+      const d = entry.data;
+      const cacheKey =
+        entry.kind === "rail"
+          ? `rail:${String(d.line || "").toUpperCase()}`
+          : `route:${String(d.route_id || "")}`;
+      if (projectedShapesCache.has(cacheKey)) {
+        return projectedShapesCache.get(cacheKey);
+      }
+
+      const rawPolys =
+        entry.kind === "rail"
+          ? (martaShapes.rail || {})[String(d.line || "").toUpperCase()]
+          : (martaShapes.routes || {})[String(d.route_id || "")];
+
+      if (!Array.isArray(rawPolys) || !rawPolys.length) {
+        projectedShapesCache.set(cacheKey, null);
+        return null;
+      }
+
+      const projected = [];
+      for (let i = 0; i < rawPolys.length; i++) {
+        const poly = rawPolys[i];
+        if (!Array.isArray(poly) || poly.length < 2) continue;
+        const pts = [];
+        for (let j = 0; j < poly.length; j++) {
+          const p = projector.projectLatLon(poly[j][0], poly[j][1]);
+          pts.push([p.px, p.py]);
+        }
+        projected.push(pts);
+      }
+      const res = projected.length ? projected : null;
+      projectedShapesCache.set(cacheKey, res);
+      return res;
+    }
+
+    function drawSelectedRouteHighlight(selectedEntry, originPt, scaleZ, nowMs) {
+      const polys = getProjectedRoutePolys(selectedEntry);
+      if (!polys || !polys.length) return;
+      const d = selectedEntry.data || {};
+      const accent =
+        selectedEntry.kind === "rail"
+          ? d.line_color || "#38bdf8"
+          : d.route_color || (selectedEntry.kind === "streetcar" ? "#f59e0b" : "#38bdf8");
+
+      const haloW = Math.max(5.5, Math.min(9.5, 7.2 * Math.sqrt(scaleZ * 2)));
+      const coreW = Math.max(2.6, Math.min(4.8, 3.6 * Math.sqrt(scaleZ * 2)));
+
+      ctx.save();
+      // Clip route ribbon cleanly to the rendered map square bounds
+      const mapSpanPx = cityMeta.canvas_px * scaleZ;
+      ctx.beginPath();
+      ctx.rect(originPt.x, originPt.y, mapSpanPx, mapSpanPx);
+      ctx.clip();
+
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      // Pass A: Dark contrast halo
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.lineWidth = haloW;
+      ctx.beginPath();
+      for (let i = 0; i < polys.length; i++) {
+        const pts = polys[i];
+        for (let j = 0; j < pts.length; j++) {
+          const sx = originPt.x + pts[j][0] * scaleZ;
+          const sy = originPt.y + pts[j][1] * scaleZ;
+          if (j === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+      }
+      ctx.stroke();
+
+      // Pass B: Route-colored core ribbon
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = coreW;
+      ctx.globalAlpha = 0.92;
+      ctx.stroke();
+
+      // Pass C: Subtle animated highlight dashes
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = Math.max(1.2, coreW * 0.42);
+      ctx.setLineDash([7, 11]);
+      ctx.lineDashOffset = -(nowMs * 0.02);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawFrame() {
@@ -540,6 +644,11 @@
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
+
+      // Pass 0: Selected route highlight polyline (drawn beneath vehicles)
+      if (selectedId && tracked.has(selectedId)) {
+        drawSelectedRouteHighlight(tracked.get(selectedId), originPt, scaleZ, nowMs);
+      }
 
       // Pass 1: Vehicles & trains
       for (let i = 0; i < drawList.length; i++) {
@@ -699,6 +808,7 @@
       return {
         enabled: isEnabled,
         assetsReady,
+        shapesLoaded: Boolean(martaShapes),
         ...lastPayloadMeta
       };
     }
@@ -716,12 +826,14 @@
     Promise.all([
       fetchJson("sprites/vehicles_meta.json?v=2.1"),
       loadImage("sprites/vehicles_sheet.png?v=2.1"),
-      fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null)
+      fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null),
+      fetchJson("data/marta_shapes.json?v=2.8").catch(() => null)
     ])
-      .then(async ([sMeta, sheetImg, tData]) => {
+      .then(async ([sMeta, sheetImg, tData, shapesData]) => {
         if (destroyed) return;
         spriteMeta = sMeta;
         spriteSheet = sheetImg;
+        martaShapes = shapesData;
         if (tData && tData.depth_map) {
           try {
             const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.1`);

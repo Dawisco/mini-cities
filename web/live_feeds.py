@@ -27,6 +27,7 @@ CITIES: dict[str, dict[str, Any]] = {
         "bbox": (33.7420, -84.4100, 33.7720, -84.3760),
         "default_aircraft_radius_nm": 10,
         "marta_gtfs_rt_vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
+        "marta_gtfs_rt_tripupdates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
         "marta_rail_url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
         "nws_user_agent": "TinyWorldMap/1.0 (local-dev; contact@tinyworldmap.local)",
     }
@@ -53,6 +54,35 @@ _CACHE: dict[str, _CacheEntry] = {}
 _MARTA_LOOKUP_LOCK = threading.Lock()
 _MARTA_LOOKUP: dict[str, Any] | None = None
 _MARTA_LOOKUP_PATH = Path(__file__).resolve().parent / "data" / "marta_routes.json"
+_ENV_CANDIDATES = (
+    Path(__file__).resolve().parents[1] / ".env",
+    Path(__file__).resolve().parents[1] / ".env.local",
+    Path(__file__).resolve().parent / ".env",
+    Path(__file__).resolve().parent / ".env.local",
+)
+
+
+def _get_env_secret(key: str) -> str:
+    """Read secret from environment or gitignored local .env file."""
+    val = os.environ.get(key, "").strip()
+    if val:
+        return val
+    for env_path in _ENV_CANDIDATES:
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == key:
+                    cleaned = v.strip().strip('"').strip("'").strip()
+                    if cleaned:
+                        return cleaned
+        except Exception:
+            continue
+    return ""
 
 
 def _get_marta_lookup() -> dict[str, Any]:
@@ -163,6 +193,113 @@ def _decode_f32(raw: bytes) -> float | None:
         return None
     val = struct.unpack("<f", raw)[0]
     return val if math.isfinite(val) else None
+
+
+def _decode_i32(val: int) -> int:
+    val32 = val & 0xFFFFFFFF
+    return val32 - 0x100000000 if val32 >= 0x80000000 else val32
+
+
+def _decode_gtfs_rt_trip_updates(raw_bytes: bytes) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Parse GTFS-RT TripUpdates protobuf into (by_trip_id, by_vehicle_id) dicts."""
+    by_trip: dict[str, dict[str, Any]] = {}
+    by_vehicle: dict[str, dict[str, Any]] = {}
+    now_ts = int(time.time())
+
+    for fn, wt, val in _iter_fields(raw_bytes):
+        if fn != 2 or wt != 2:
+            continue
+        tu_bytes: bytes | None = None
+        for e_fn, e_wt, e_val in _iter_fields(val):
+            if e_fn == 3 and e_wt == 2:
+                tu_bytes = e_val
+        if tu_bytes is None:
+            continue
+
+        trip_id = ""
+        vehicle_id = ""
+        trip_delay: int | None = None
+        stop_updates: list[tuple[int | None, str, int | None, int | None]] = []
+
+        for t_fn, t_wt, t_val in _iter_fields(tu_bytes):
+            if t_fn == 1 and t_wt == 2:
+                for td_fn, td_wt, td_val in _iter_fields(t_val):
+                    if td_fn == 1 and td_wt == 2:
+                        trip_id = _decode_utf8(td_val)
+            elif t_fn == 2 and t_wt == 2:
+                stop_seq: int | None = None
+                stop_id = ""
+                ev_delay: int | None = None
+                ev_time: int | None = None
+                for st_fn, st_wt, st_val in _iter_fields(t_val):
+                    if st_fn == 1 and st_wt == 0:
+                        stop_seq = int(st_val)
+                    elif st_fn == 4 and st_wt == 2:
+                        stop_id = _decode_utf8(st_val)
+                    elif st_fn in (2, 3) and st_wt == 2:
+                        d_tmp: int | None = None
+                        t_tmp: int | None = None
+                        for ev_fn, ev_wt, ev_val in _iter_fields(st_val):
+                            if ev_fn == 1 and ev_wt == 0:
+                                d_tmp = _decode_i32(int(ev_val))
+                            elif ev_fn == 2 and ev_wt == 0:
+                                t_tmp = int(ev_val)
+                        if ev_delay is None and d_tmp is not None:
+                            ev_delay = d_tmp
+                        if ev_time is None and t_tmp is not None:
+                            ev_time = t_tmp
+                if stop_id or ev_delay is not None or ev_time is not None:
+                    stop_updates.append((stop_seq, stop_id, ev_delay, ev_time))
+            elif t_fn == 3 and t_wt == 2:
+                for v_fn, v_wt, v_val in _iter_fields(t_val):
+                    if v_fn == 1 and v_wt == 2:
+                        vehicle_id = _decode_utf8(v_val)
+            elif t_fn == 5 and t_wt == 0:
+                trip_delay = _decode_i32(int(t_val))
+
+        next_stop_id = ""
+        next_stop_time: int | None = None
+        next_delay: int | None = trip_delay
+
+        # Prefer first upcoming stop (arrival/departure >= now - 30s)
+        chosen: tuple[int | None, str, int | None, int | None] | None = None
+        for su in stop_updates:
+            if su[3] is not None and su[3] >= now_ts - 30:
+                chosen = su
+                break
+        if chosen is None and stop_updates:
+            chosen = stop_updates[0]
+
+        if chosen is not None:
+            next_stop_id = chosen[1]
+            if next_delay is None and chosen[2] is not None:
+                next_delay = chosen[2]
+            next_stop_time = chosen[3]
+
+        # Clamp absurd sensor outliers (> 3 hours)
+        if next_delay is not None and abs(next_delay) > 10800:
+            next_delay = None
+
+        rec = {
+            "delay_sec": next_delay,
+            "next_stop_id": next_stop_id or None,
+            "next_stop_time": next_stop_time,
+        }
+        if trip_id:
+            by_trip[trip_id] = rec
+        if vehicle_id:
+            by_vehicle[vehicle_id] = rec
+
+    return by_trip, by_vehicle
+
+
+def _format_schedule_status(delay_sec: int | None) -> str | None:
+    if delay_sec is None:
+        return None
+    if -60 <= delay_sec <= 90:
+        return "On time"
+    mins = max(1, round(abs(delay_sec) / 60.0))
+    return f"+{mins} min late" if delay_sec > 0 else f"{mins} min early"
 
 
 def _decode_gtfs_rt_vehicles(raw_bytes: bytes) -> tuple[int | None, list[dict[str, Any]]]:
@@ -450,19 +587,54 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
 
     marta_lookup = _get_marta_lookup()
     routes_map = marta_lookup.get("routes") or {}
+    stops_map = marta_lookup.get("stops") or {}
+
+    tu_by_trip: dict[str, dict[str, Any]] = {}
+    tu_by_vehicle: dict[str, dict[str, Any]] = {}
+    tu_url = city.get("marta_gtfs_rt_tripupdates_url")
+    if tu_url:
+        try:
+            def _fetch_tu() -> dict[str, Any]:
+                raw_tu = _http_get_bytes(tu_url, timeout_s=8.0)
+                by_t, by_v = _decode_gtfs_rt_trip_updates(raw_tu)
+                return {"by_trip": by_t, "by_vehicle": by_v}
+
+            tu_data, _, _, _, _ = _cached_fetch(
+                f"tripupdates:{city_id}", TRANSIT_TTL_S, TRANSIT_MAX_STALE_S, _fetch_tu
+            )
+            tu_by_trip = tu_data.get("by_trip") or {}
+            tu_by_vehicle = tu_data.get("by_vehicle") or {}
+        except Exception:
+            pass
 
     all_vehicles: list[dict[str, Any]] = data["all_vehicles"]
     min_lat, min_lon, max_lat, max_lon = city["bbox"]
+    now_ts = int(time.time())
 
     def _enrich_vehicle(v: dict[str, Any]) -> dict[str, Any]:
         rid = str(v.get("route_id") or "")
         rmeta = routes_map.get(rid) or {}
+        tid = str(v.get("trip_id") or "")
+        vid = str(v.get("vehicle_id") or "")
+        tu = tu_by_trip.get(tid) or tu_by_vehicle.get(vid) or {}
+        delay_sec = tu.get("delay_sec")
+        next_stop_id = tu.get("next_stop_id")
+        next_stop_name = stops_map.get(next_stop_id) if next_stop_id else None
+        next_stop_time = tu.get("next_stop_time")
+        next_stop_eta_min: int | None = None
+        if isinstance(next_stop_time, int) and (now_ts - 60) <= next_stop_time <= (now_ts + 5400):
+            next_stop_eta_min = max(0, round((next_stop_time - now_ts) / 60.0))
         return {
             **v,
             "route_short_name": rmeta.get("short_name") or rid or "BUS",
             "route_long_name": rmeta.get("long_name") or "",
             "route_color": rmeta.get("color") or ("#F59E0B" if v.get("mode") == "streetcar" else "#38BDF8"),
             "mode": rmeta.get("mode") or v.get("mode") or "bus",
+            "delay_sec": delay_sec,
+            "schedule_status": _format_schedule_status(delay_sec),
+            "next_stop_id": next_stop_id,
+            "next_stop_name": next_stop_name,
+            "next_stop_eta_min": next_stop_eta_min,
         }
 
     in_area = [
@@ -472,8 +644,9 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
     ]
     vehicles = in_area if scope == "bbox" else [_enrich_vehicle(v) for v in all_vehicles]
 
-    api_key = os.environ.get("MARTA_API_KEY", "").strip()
+    api_key = _get_env_secret("MARTA_API_KEY")
     rail_configured = bool(api_key)
+    rail_status = "unconfigured"
     rail_arrivals: list[dict[str, Any]] = []
     if rail_configured:
         try:
@@ -484,7 +657,9 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
                 lambda: {"arrivals": _fetch_marta_rail(city["marta_rail_url"], api_key)},
             )
             rail_arrivals = rail_data["arrivals"]
+            rail_status = "active" if rail_arrivals else "active_empty"
         except Exception as exc:
+            rail_status = "pending_or_error"
             warning = warning or f"Rail feed error: {exc}"
 
     rail_demo = False
@@ -547,6 +722,7 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
         "total_metro_count": len(all_vehicles),
         "in_area_count": len(in_area),
         "rail_configured": rail_configured,
+        "rail_status": rail_status,
         "rail_demo": rail_demo,
         "vehicles": vehicles,
         "rail_arrivals": rail_arrivals,

@@ -1,16 +1,17 @@
 # Tiny World — Live Status & Crash-Recovery Checkpoint
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
-- **Last Updated:** 2026-12-13
+- **Last Updated:** 2026-12-14
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
 - **Active Item:** `7A` — ITP `64×64` Master Frame, Streaming Tile Pyramid, Retire `Basic` Style & Neighborhood Labels (Next)
-- **Last Clean Commit:** `5b7407b` (Milestone 6 Complete — `2B.3` + HUD Polish `?v=2.7`)
+- **Last Clean Commit:** `pending` (MARTA GTFS-RT `tripupdates.pb` ETAs, full-ITP static GTFS shapes/corridors, `.env` `MARTA_API_KEY` support, `?v=2.8`)
 
 ---
 
 ## 1. Current State
-- **Milestone 6 Complete (`2A` + `2B`, `?v=2.7`):**
-  - **`[2B.3]` (`af764f4`, `5b7407b`):** Live Aircraft (`web/aircraft.js`, `adsb.lol`, altitude projection + ground shadows, user-verified live flyover) & NWS Weather/Daylight (`web/weather.js`, `Live` first in Atmosphere tabs, bottom-left `#weather-pill`, `Traffic Sim (not live)` label).
+- **Milestone 6 Complete (`2A` + `2B`, `?v=2.8`):**
+  - **`[2B.4]` (MARTA Enhancements, `?v=2.8`):** Added `engine/acquisition/sync_marta_gtfs.py` (`86` routes, `7,033` stops, `86` simplified route shapes, full-metro `RED`/`GOLD`/`BLUE`/`GREEN` rail corridors), GTFS-RT `tripupdates.pb` next-stop ETAs & delay decoder in `web/live_feeds.py`, gitignored `.env` `MARTA_API_KEY` auto-loader, and map-clipped selected-route polyline highlighting in `web/transit.js`.
+  - **`[2B.3]` (`af764f4`, `5b7407b`):** Live Aircraft (`adsb.lol`, altitude projection + ground shadows, user-verified live flyover) & NWS Weather/Daylight (`web/weather.js`, `Live` first in Atmosphere tabs, bottom-left `#weather-pill`, `Traffic Sim (not live)` label).
   - **`[2B.2]` (`5ec39c2`, `4ed17aa`):** Live MARTA buses/streetcar/rail (`web/transit.js`, Route Number pills, line badges, `Underground` tag).
   - **`[2B.1]` (`474219b`):** Unified `/api/*` proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error).
   - **`[2A]` (`01f2eba`, `9317c46`, `0087a73`, `ca7a54f`):** 16-angle vehicle sprites, calibrated RG16 depth, `331`-lane road graph, `web/traffic.js`.

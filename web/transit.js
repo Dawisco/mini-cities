@@ -1,0 +1,800 @@
+(function () {
+  "use strict";
+
+  const POLL_INTERVAL_MS = 15000;
+  const BLEND_MS = 1800;
+  const STALE_DROP_MS = 60000;
+  const DEPTH_BIAS_GPS_M = 4.2;
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+      img.src = url;
+    });
+  }
+
+  async function fetchJson(url) {
+    const res = await fetch(url, { cache: "no-cache" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} loading ${url}`);
+    }
+    return res.json();
+  }
+
+  function decodeDepthRg(img, depthRes, dMin, dMax) {
+    const off = document.createElement("canvas");
+    off.width = depthRes;
+    off.height = depthRes;
+    const octx = off.getContext("2d", { willReadFrequently: true });
+    octx.drawImage(img, 0, 0, depthRes, depthRes);
+    const data = octx.getImageData(0, 0, depthRes, depthRes).data;
+    const depths = new Float32Array(depthRes * depthRes);
+    const span = dMax - dMin;
+    for (let i = 0, p = 0; i < depths.length; i++, p += 4) {
+      const u16 = (data[p] << 8) | data[p + 1];
+      depths[i] = dMin + (u16 / 65535.0) * span;
+    }
+    return depths;
+  }
+
+  function roundedRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function advanceLatLon(lat, lon, bearingDeg, distM) {
+    if (!Number.isFinite(bearingDeg) || distM <= 0.1) {
+      return { lat, lon };
+    }
+    const rad = (bearingDeg * Math.PI) / 180.0;
+    const dNorth = Math.cos(rad) * distM;
+    const dEast = Math.sin(rad) * distM;
+    const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180.0));
+    return {
+      lat: lat + dNorth / 111320.0,
+      lon: lon + dEast / (111320.0 * cosLat)
+    };
+  }
+
+  function formatStationName(raw) {
+    return String(raw || "")
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .replace(/\bGwcc\b/g, "GWCC")
+      .replace(/\bCnn\b/g, "CNN");
+  }
+
+  function create(options) {
+    const {
+      map,
+      cityMeta,
+      projector,
+      baseUrl,
+      cityId = "atlanta",
+      enabled = true,
+      onUpdate = null,
+      onSelect = null,
+      onUnavailable = null
+    } = options;
+
+    if (!map || !cityMeta || !projector) {
+      if (typeof onUnavailable === "function") onUnavailable();
+      return null;
+    }
+
+    let destroyed = false;
+    let isEnabled = Boolean(enabled);
+    let isZooming = false;
+    let rafId = 0;
+    let pollTimer = 0;
+    let selectedId = null;
+
+    let spriteSheet = null;
+    let spriteMeta = null;
+    let depthMeta = null;
+    let depthArray = null;
+    let assetsReady = false;
+
+    let lastPayloadMeta = {
+      busCount: 0,
+      streetcarCount: 0,
+      railCount: 0,
+      railConfigured: false,
+      railDemo: false,
+      stale: false
+    };
+
+    const tracked = new Map();
+    let hitTargets = [];
+
+    const pane = map.getPane("transitPane") || map.createPane("transitPane");
+    pane.style.zIndex = "365";
+    pane.style.pointerEvents = "none";
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "tw-transit-canvas";
+    pane.appendChild(canvas);
+    const ctx = canvas.getContext("2d");
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let viewW = 0;
+    let viewH = 0;
+
+    function syncCanvasLayout() {
+      if (destroyed) return;
+      const size = map.getSize();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = size.x;
+      viewH = size.y;
+      const targetW = Math.max(1, Math.round(viewW * dpr));
+      const targetH = Math.max(1, Math.round(viewH * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      const topLeft = map.containerPointToLayerPoint([0, 0]);
+      L.DomUtil.setPosition(canvas, topLeft);
+    }
+
+    function clearCanvas() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function sampleDepth(px, py) {
+      if (!depthArray || !depthMeta) return Infinity;
+      const dRes = depthMeta.depth_res;
+      const scale = dRes / depthMeta.canvas_px;
+      const ix = Math.min(dRes - 1, Math.max(0, Math.round(px * scale)));
+      const iy = Math.min(dRes - 1, Math.max(0, Math.round(py * scale)));
+      return depthArray[iy * dRes + ix];
+    }
+
+    function getInterpolatedLatLon(entry, nowMs) {
+      const elapsed = Math.max(0, nowMs - entry.updateTs);
+      const tBlend = Math.min(1.0, elapsed / BLEND_MS);
+      const smooth = tBlend * tBlend * (3.0 - 2.0 * tBlend);
+      const baseLat = entry.prevLat + (entry.targetLat - entry.prevLat) * smooth;
+      const baseLon = entry.prevLon + (entry.targetLon - entry.prevLon) * smooth;
+
+      if (tBlend < 1.0 || !Number.isFinite(entry.speedMps) || entry.speedMps <= 0.4) {
+        return { lat: baseLat, lon: baseLon };
+      }
+      const drSec = Math.min(entry.kind === "rail" ? 15.0 : 14.0, (elapsed - BLEND_MS) / 1000.0);
+      const maxDist = entry.kind === "rail" ? 120.0 : 90.0;
+      const drDist = Math.min(maxDist, entry.speedMps * drSec);
+      return advanceLatLon(baseLat, baseLon, entry.bearingDeg, drDist);
+    }
+
+    function upsertTrackedItem(id, kind, raw, nowMs) {
+      const existing = tracked.get(id);
+      if (existing) {
+        const cur = getInterpolatedLatLon(existing, nowMs);
+        existing.prevLat = cur.lat;
+        existing.prevLon = cur.lon;
+        existing.targetLat = raw.lat;
+        existing.targetLon = raw.lon;
+        existing.updateTs = nowMs;
+        existing.lastSeenTs = nowMs;
+        if (Number.isFinite(raw.bearing_deg)) {
+          existing.bearingDeg = raw.bearing_deg;
+        }
+        existing.speedMps = Number.isFinite(raw.speed_mps) ? raw.speed_mps : 0;
+        existing.data = raw;
+      } else {
+        tracked.set(id, {
+          id,
+          kind,
+          data: raw,
+          prevLat: raw.lat,
+          prevLon: raw.lon,
+          targetLat: raw.lat,
+          targetLon: raw.lon,
+          updateTs: nowMs,
+          lastSeenTs: nowMs,
+          bearingDeg: Number.isFinite(raw.bearing_deg) ? raw.bearing_deg : 0,
+          speedMps: Number.isFinite(raw.speed_mps) ? raw.speed_mps : 0
+        });
+      }
+    }
+
+    async function pollTransit() {
+      if (destroyed || !isEnabled) return;
+      const params = new URLSearchParams(window.location.search);
+      const demoParam = params.get("demo_rail") === "1" ? "&demo_rail=1" : "";
+      const url = `/api/transit?city=${encodeURIComponent(cityId)}${demoParam}`;
+      try {
+        const payload = await fetchJson(url);
+        if (destroyed || !payload || !payload.ok) return;
+        const nowMs = performance.now();
+
+        let busCount = 0;
+        let streetcarCount = 0;
+        const vehicles = payload.vehicles || [];
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          const id = `v_${v.id || v.vehicle_id || i}`;
+          const mode = v.mode === "streetcar" ? "streetcar" : "bus";
+          if (mode === "streetcar") streetcarCount++;
+          else busCount++;
+          upsertTrackedItem(id, mode, v, nowMs);
+        }
+
+        const trains = payload.trains || [];
+        for (let i = 0; i < trains.length; i++) {
+          const tr = trains[i];
+          const id = tr.id || `rail_${tr.train_id || i}`;
+          upsertTrackedItem(id, "rail", tr, nowMs);
+        }
+
+        tracked.forEach((entry, key) => {
+          if (nowMs - entry.lastSeenTs > STALE_DROP_MS) {
+            tracked.delete(key);
+          }
+        });
+
+        lastPayloadMeta = {
+          busCount,
+          streetcarCount,
+          railCount: trains.length,
+          railConfigured: Boolean(payload.rail_configured),
+          railDemo: Boolean(payload.rail_demo),
+          stale: Boolean(payload.stale)
+        };
+
+        if (typeof onUpdate === "function") {
+          onUpdate(getStats());
+        }
+      } catch (_) {
+        // Keep previously cached positions on transient network hiccup
+      }
+    }
+
+    function worldAngleToScreenUnit(worldRad) {
+      const proj = cityMeta.camera_projection;
+      const dx = proj.dx_per_m;
+      const dy = proj.dy_per_m;
+      const vx = dx[0] * Math.cos(worldRad) + dy[0] * Math.sin(worldRad);
+      const vy = dx[1] * Math.cos(worldRad) + dy[1] * Math.sin(worldRad);
+      const mag = Math.hypot(vx, vy) || 1;
+      return { ux: vx / mag, uy: vy / mag };
+    }
+
+    function drawTrainGraphic(sx, sy, worldRad, scaleZ, lineColor, underground, isSelected) {
+      const { ux, uy } = worldAngleToScreenUnit(worldRad);
+      const nx = -uy;
+      const ny = ux;
+      const carLen = Math.max(11, 14.0 * scaleZ);
+      const carWid = Math.max(4.5, 4.6 * scaleZ);
+      const gap = Math.max(1.8, 2.2 * scaleZ);
+      const halfSpan = carLen + gap * 0.5;
+
+      ctx.save();
+      ctx.globalAlpha = underground ? 0.72 : 1.0;
+
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, halfSpan + 6, 0, Math.PI * 2);
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+
+      const angle = Math.atan2(uy, ux);
+      ctx.translate(sx, sy);
+      ctx.rotate(angle);
+
+      const offsets = [-(carLen * 0.5 + gap * 0.5), carLen * 0.5 + gap * 0.5];
+      for (let i = 0; i < offsets.length; i++) {
+        const cx = offsets[i];
+        const x0 = cx - carLen * 0.5;
+        const y0 = -carWid * 0.5;
+
+        if (!underground) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+          roundedRectPath(ctx, x0 + 1.5, y0 + 2.5, carLen, carWid, 2.2);
+          ctx.fill();
+        }
+
+        roundedRectPath(ctx, x0, y0, carLen, carWid, 2.2);
+        ctx.fillStyle = underground ? "#cbd5e1" : "#e2e8f0";
+        ctx.fill();
+
+        ctx.strokeStyle = underground ? "#818cf8" : "#0f172a";
+        ctx.lineWidth = underground ? 1.5 : 1.4;
+        if (underground) ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Line-color roof & side stripe
+        ctx.fillStyle = lineColor;
+        ctx.fillRect(x0 + 1.4, -carWid * 0.24, carLen - 2.8, carWid * 0.48);
+      }
+
+      // Connector coupler
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-gap * 0.6, -carWid * 0.2, gap * 1.2, carWid * 0.4);
+      ctx.restore();
+      void nx;
+      void ny;
+    }
+
+    function drawBusCallout(sx, sy, label, accentColor, isSelected, compact) {
+      ctx.save();
+      ctx.font = compact ? "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace" : "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const padX = compact ? 4.5 : 6;
+      const h = compact ? 15 : 18;
+      const textW = ctx.measureText(label).width;
+      const w = Math.max(compact ? 18 : 22, textW + padX * 2);
+      const x = sx - w * 0.5;
+      const y = sy - h;
+
+      // Shadow
+      ctx.fillStyle = "rgba(2, 6, 23, 0.45)";
+      roundedRectPath(ctx, x, y + 1.5, w, h, 4.5);
+      ctx.fill();
+
+      // Pill body
+      roundedRectPath(ctx, x, y, w, h, 4.5);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 2.0 : 1.4;
+      ctx.strokeStyle = isSelected ? "#fde047" : accentColor;
+      ctx.stroke();
+
+      // Tiny downward pointer
+      ctx.beginPath();
+      ctx.moveTo(sx - 3.5, y + h);
+      ctx.lineTo(sx + 3.5, y + h);
+      ctx.lineTo(sx, y + h + 4);
+      ctx.closePath();
+      ctx.fillStyle = isSelected ? "#fde047" : accentColor;
+      ctx.fill();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, sx, y + h * 0.5 + 0.5);
+      ctx.restore();
+
+      return { x, y, w, h: h + 4 };
+    }
+
+    function drawRailCallout(sx, sy, line, lineColor, underground, isSelected, compact) {
+      ctx.save();
+      const lineText = compact ? line[0] : line;
+      const ugText = compact ? "UG" : "Underground";
+      ctx.font = compact ? "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace" : "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+
+      const padX = compact ? 5 : 6.5;
+      const h = compact ? 16 : 19;
+      const lineW = ctx.measureText(lineText).width + padX * 2;
+      let ugW = 0;
+      if (underground) {
+        ctx.font = compact ? "600 9px ui-sans-serif, system-ui, sans-serif" : "600 10px ui-sans-serif, system-ui, sans-serif";
+        ugW = ctx.measureText(ugText).width + (compact ? 7 : 10);
+      }
+      const totalW = lineW + ugW;
+      const x = sx - totalW * 0.5;
+      const y = sy - h;
+
+      // Shadow
+      ctx.fillStyle = "rgba(2, 6, 23, 0.48)";
+      roundedRectPath(ctx, x, y + 1.5, totalW, h, 5);
+      ctx.fill();
+
+      // Clip unified pill
+      ctx.save();
+      roundedRectPath(ctx, x, y, totalW, h, 5);
+      ctx.clip();
+
+      ctx.fillStyle = lineColor;
+      ctx.fillRect(x, y, lineW, h);
+
+      if (underground) {
+        ctx.fillStyle = "rgba(23, 22, 54, 0.96)";
+        ctx.fillRect(x + lineW, y, ugW, h);
+      }
+      ctx.restore();
+
+      // Outer border
+      roundedRectPath(ctx, x, y, totalW, h, 5);
+      ctx.lineWidth = isSelected ? 2.1 : 1.4;
+      ctx.strokeStyle = isSelected ? "#fde047" : underground ? "#818cf8" : "rgba(255,255,255,0.65)";
+      ctx.stroke();
+
+      // Pointer
+      ctx.beginPath();
+      ctx.moveTo(sx - 3.5, y + h);
+      ctx.lineTo(sx + 3.5, y + h);
+      ctx.lineTo(sx, y + h + 4);
+      ctx.closePath();
+      ctx.fillStyle = isSelected ? "#fde047" : underground ? "#818cf8" : lineColor;
+      ctx.fill();
+
+      // Text
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = compact ? "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace" : "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = line === "GOLD" ? "#111827" : "#ffffff";
+      ctx.fillText(lineText, x + lineW * 0.5, y + h * 0.5 + 0.5);
+
+      if (underground) {
+        ctx.font = compact ? "600 9px ui-sans-serif, system-ui, sans-serif" : "600 10px ui-sans-serif, system-ui, sans-serif";
+        ctx.fillStyle = "#c7d2fe";
+        ctx.fillText(ugText, x + lineW + ugW * 0.5, y + h * 0.5 + 0.5);
+      }
+      ctx.restore();
+
+      return { x, y, w: totalW, h: h + 4 };
+    }
+
+    function buildSelectPayload(entry, proj) {
+      const d = entry.data;
+      if (entry.kind === "rail") {
+        const lineName = `${d.line.charAt(0)}${d.line.slice(1).toLowerCase()} Line`;
+        const dirWord = { N: "Northbound", S: "Southbound", E: "Eastbound", W: "Westbound" }[d.direction] || d.direction;
+        const stFmt = formatStationName(d.station);
+        const ugTag = d.underground ? "Underground tunnel" : "Above-ground corridor";
+        const eta = d.waiting_time || "Live";
+        return {
+          id: entry.id,
+          kind: "transit",
+          transitMode: "rail",
+          underground: Boolean(d.underground),
+          lineColor: d.line_color,
+          name: `${lineName} · Train ${d.train_id}`,
+          category: d.underground ? "MARTA Rail · Underground" : "MARTA Rail",
+          metaLine: `${dirWord}${d.destination ? ` to ${d.destination}` : ""} · ${eta} @ ${stFmt}`,
+          description: `Live MARTA ${lineName} train interpolated along Downtown tracks (${ugTag}).`,
+          px: proj.px,
+          py: proj.py
+        };
+      }
+
+      const isSc = entry.kind === "streetcar";
+      const routeNum = d.route_short_name || d.route_id || "Bus";
+      const routeTitle = isSc ? "Atlanta Streetcar" : `MARTA Route ${routeNum}`;
+      const spdMph = Number.isFinite(d.speed_mps) ? `${Math.round(d.speed_mps * 2.23694)} mph` : null;
+      const metaParts = [isSc ? "Downtown Loop" : `Bus #${d.label || d.vehicle_id || d.id}`];
+      if (spdMph) metaParts.push(spdMph);
+      if (d.route_long_name && !isSc) metaParts.push(d.route_long_name);
+      return {
+        id: entry.id,
+        kind: "transit",
+        transitMode: entry.kind,
+        underground: false,
+        lineColor: d.route_color || (isSc ? "#f59e0b" : "#38bdf8"),
+        name: routeTitle,
+        category: isSc ? "Atlanta Streetcar" : "MARTA Bus",
+        metaLine: metaParts.join(" · "),
+        description: isSc
+          ? "Live Atlanta Streetcar GPS position via MARTA GTFS-Realtime feed."
+          : `Live MARTA Bus GPS position${d.route_long_name ? ` along ${d.route_long_name}` : ""} (MARTA GTFS-Realtime).`,
+        px: proj.px,
+        py: proj.py
+      };
+    }
+
+    function drawFrame() {
+      if (!assetsReady) return;
+      syncCanvasLayout();
+      clearCanvas();
+      hitTargets = [];
+
+      if (!isEnabled || isZooming) return;
+
+      const nowMs = performance.now();
+      const maxZ = cityMeta.max_zoom;
+      const z = map.getZoom();
+      const scaleZ = Math.pow(2, z - maxZ);
+      const originPt = map.latLngToContainerPoint(map.unproject([0, 0], maxZ));
+
+      const baseDraw = spriteMeta.ortho_scale_m * (cityMeta.canvas_px / cityMeta.world_span_m) * scaleZ;
+      const zoomBoost = z <= 1 ? 1.68 : z <= 2 ? 1.48 : 1.35;
+      const drawPx = Math.max(12, baseDraw * zoomBoost * 1.15);
+      const halfDraw = drawPx * 0.5;
+      const cullMargin = Math.max(64, drawPx + 32);
+      const compactLabels = z <= 1;
+
+      const cols = spriteMeta.cols;
+      const cellPx = spriteMeta.cell_px;
+      const angleStep = spriteMeta.angle_step_rad || (Math.PI * 2) / cols;
+
+      const drawList = [];
+      tracked.forEach((entry) => {
+        const pos = getInterpolatedLatLon(entry, nowMs);
+        const proj = projector.projectLatLon(pos.lat, pos.lon);
+        const sx = originPt.x + proj.px * scaleZ;
+        const sy = originPt.y + proj.py * scaleZ;
+        if (sx < -cullMargin || sx > viewW + cullMargin || sy < -cullMargin || sy > viewH + cullMargin) {
+          return;
+        }
+
+        let occluded = false;
+        if (entry.kind !== "rail" && depthArray) {
+          const dVal = sampleDepth(proj.px, proj.py);
+          occluded = proj.camD > dVal + DEPTH_BIAS_GPS_M;
+        }
+
+        const worldRad = projector.bearingDegToWorldRad(entry.bearingDeg);
+        drawList.push({ entry, proj, sx, sy, worldRad, occluded });
+      });
+
+      drawList.sort((a, b) => b.proj.camD - a.proj.camD);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+
+      // Pass 1: Vehicles & trains
+      for (let i = 0; i < drawList.length; i++) {
+        const item = drawList[i];
+        const isSel = item.entry.id === selectedId;
+        if (item.entry.kind === "rail") {
+          drawTrainGraphic(
+            item.sx,
+            item.sy,
+            item.worldRad,
+            scaleZ,
+            item.entry.data.line_color || "#38bdf8",
+            Boolean(item.entry.data.underground),
+            isSel
+          );
+          continue;
+        }
+
+        const row = item.entry.kind === "streetcar" ? 7 : 6;
+        const col = ((Math.round(item.worldRad / angleStep) % cols) + cols) % cols;
+        ctx.save();
+        ctx.globalAlpha = item.occluded ? 0.28 : 1.0;
+
+        if (!item.occluded || isSel) {
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy + 1, Math.max(5, drawPx * 0.26), 0, Math.PI * 2);
+          ctx.strokeStyle = isSel
+            ? "#fde047"
+            : item.entry.kind === "streetcar"
+            ? "rgba(245, 158, 11, 0.85)"
+            : "rgba(56, 189, 248, 0.85)";
+          ctx.lineWidth = isSel ? 2.2 : 1.5;
+          ctx.stroke();
+        }
+
+        ctx.drawImage(
+          spriteSheet,
+          col * cellPx,
+          row * cellPx,
+          cellPx,
+          cellPx,
+          item.sx - halfDraw,
+          item.sy - halfDraw,
+          drawPx,
+          drawPx
+        );
+        ctx.restore();
+      }
+
+      // Pass 2: Callout pills (drawn above sprites for readability)
+      for (let i = 0; i < drawList.length; i++) {
+        const item = drawList[i];
+        const isSel = item.entry.id === selectedId;
+        if (item.occluded && !isSel) continue;
+
+        let pillBox = null;
+        if (item.entry.kind === "rail") {
+          const d = item.entry.data;
+          pillBox = drawRailCallout(
+            item.sx,
+            item.sy - Math.max(9, 10 * scaleZ),
+            d.line || "RAIL",
+            d.line_color || "#38bdf8",
+            Boolean(d.underground),
+            isSel,
+            compactLabels
+          );
+        } else {
+          const d = item.entry.data;
+          const label = d.route_short_name || d.route_id || "BUS";
+          const accent = item.entry.kind === "streetcar" ? "#f59e0b" : "#38bdf8";
+          pillBox = drawBusCallout(
+            item.sx,
+            item.sy - Math.max(8, drawPx * 0.34),
+            label,
+            accent,
+            isSel,
+            compactLabels
+          );
+        }
+
+        hitTargets.push({
+          id: item.entry.id,
+          sx: item.sx,
+          sy: item.sy,
+          pillBox,
+          entry: item.entry,
+          proj: item.proj
+        });
+      }
+    }
+
+    function tick() {
+      if (destroyed) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (!isEnabled || document.hidden || isZooming) return;
+      drawFrame();
+    }
+
+    function onMapClick(evt) {
+      if (!isEnabled || !hitTargets.length) return;
+      const pt = evt.containerPoint;
+      let best = null;
+      let bestDist = Infinity;
+
+      for (let i = hitTargets.length - 1; i >= 0; i--) {
+        const h = hitTargets[i];
+        const pb = h.pillBox;
+        const inPill =
+          pb &&
+          pt.x >= pb.x - 6 &&
+          pt.x <= pb.x + pb.w + 6 &&
+          pt.y >= pb.y - 6 &&
+          pt.y <= pb.y + pb.h + 6;
+        const dSprite = Math.hypot(pt.x - h.sx, pt.y - h.sy);
+        if (inPill || dSprite <= 16) {
+          const score = inPill ? 0 : dSprite;
+          if (score < bestDist) {
+            bestDist = score;
+            best = h;
+          }
+        }
+      }
+
+      if (best) {
+        selectedId = best.id;
+        drawFrame();
+        if (typeof onSelect === "function") {
+          onSelect(buildSelectPayload(best.entry, best.proj));
+        }
+      }
+    }
+
+    function onZoomStart() {
+      isZooming = true;
+      clearCanvas();
+    }
+
+    function onZoomEnd() {
+      isZooming = false;
+      drawFrame();
+    }
+
+    function onMoveOrResize() {
+      if (!isZooming) {
+        drawFrame();
+      }
+    }
+
+    function onVisibilityChange() {
+      if (!document.hidden && isEnabled) {
+        pollTransit();
+      }
+    }
+
+    function getStats() {
+      return {
+        enabled: isEnabled,
+        assetsReady,
+        ...lastPayloadMeta
+      };
+    }
+
+    map.on("zoomstart", onZoomStart);
+    map.on("zoomend", onZoomEnd);
+    map.on("move", onMoveOrResize);
+    map.on("viewreset", onMoveOrResize);
+    map.on("resize", onMoveOrResize);
+    map.on("click", onMapClick);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    window.__tinyWorldTransitStats = getStats;
+
+    Promise.all([
+      fetchJson("sprites/vehicles_meta.json?v=2.1"),
+      loadImage("sprites/vehicles_sheet.png?v=2.1"),
+      fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null)
+    ])
+      .then(async ([sMeta, sheetImg, tData]) => {
+        if (destroyed) return;
+        spriteMeta = sMeta;
+        spriteSheet = sheetImg;
+        if (tData && tData.depth_map) {
+          try {
+            const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.1`);
+            if (!destroyed) {
+              depthMeta = tData;
+              depthArray = decodeDepthRg(
+                depthImg,
+                tData.depth_res,
+                tData.depth_min_m,
+                tData.depth_max_m
+              );
+            }
+          } catch (_) {
+            // Optional depth occlusion fallback
+          }
+        }
+        assetsReady = true;
+        syncCanvasLayout();
+        if (isEnabled) {
+          await pollTransit();
+          drawFrame();
+        }
+        pollTimer = window.setInterval(() => {
+          if (!document.hidden && isEnabled) {
+            pollTransit();
+          }
+        }, POLL_INTERVAL_MS);
+        rafId = window.requestAnimationFrame(tick);
+      })
+      .catch(() => {
+        if (destroyed) return;
+        isEnabled = false;
+        clearCanvas();
+        if (typeof onUnavailable === "function") {
+          onUnavailable();
+        }
+      });
+
+    return {
+      setEnabled(flag) {
+        isEnabled = Boolean(flag);
+        if (!isEnabled) {
+          clearCanvas();
+        } else {
+          pollTransit();
+          drawFrame();
+        }
+      },
+      isEnabled() {
+        return isEnabled;
+      },
+      clearSelection() {
+        selectedId = null;
+        drawFrame();
+      },
+      getStats,
+      destroy() {
+        destroyed = true;
+        if (rafId) window.cancelAnimationFrame(rafId);
+        if (pollTimer) window.clearInterval(pollTimer);
+        map.off("zoomstart", onZoomStart);
+        map.off("zoomend", onZoomEnd);
+        map.off("move", onMoveOrResize);
+        map.off("viewreset", onMoveOrResize);
+        map.off("resize", onMoveOrResize);
+        map.off("click", onMapClick);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        if (canvas.parentNode) {
+          canvas.parentNode.removeChild(canvas);
+        }
+      }
+    };
+  }
+
+  window.TinyWorldTransit = { create };
+})();

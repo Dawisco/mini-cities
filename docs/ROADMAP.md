@@ -82,7 +82,7 @@
   - Live **MARTA GTFS-RT buses / rail & Atlanta Streetcar** rendered with Blender-matched isometric vehicle sprites.
   - Optional live **NWS weather** (`api.weather.gov` precipitation/clouds + live daylight sync) and **live aircraft** (`adsb.lol`), served cleanly via a unified `/api/*` proxy (`web/serve_local.py` locally, Cloudflare Worker in production).
   - [x] **2B.1** — Unified `/api/*` live feed proxy (`web/live_feeds.py` + `web/serve_local.py`: MARTA GTFS-RT protobuf, `adsb.lol`, NWS weather) & shared WGS84→UTM→Isometric projector (`web/geo.js`, `?v=2.2`).
-  - [ ] **2B.2** — Live MARTA Transit overlay (depth-occluded buses, streetcar & optional rail + HUD cards).
+  - [x] **2B.2** — Live MARTA Transit overlay (depth-occluded buses, streetcar & full rail interpolation with Route Number callouts, `RED`/`GOLD`/`BLUE`/`GREEN` line badges, `Underground` tag, and HUD cards, `?v=2.4`).
   - [ ] **2B.3** — Live Aircraft (`adsb.lol`) & NWS Weather / Daylight overlays.
 - [ ] **2C — Expand `Tiny World: Atlanta` to Midtown (`8×8` Cells, ~4 km × 4 km)**: Expand north from Downtown (`8192×8192` px, `z0–z5`) covering Georgia Tech, Fox Theatre, Colony Square, Piedmont Park, and Old Fourth Ward / BeltLine, with expanded `landmarks.json` and `heroes.json`.
 - [ ] **2D — Drop-In Custom Hero Landmark Models**: Sculpt/import signature buildings (e.g. Fox Theatre, Bank of America spire, High Museum) from photo references via `heroes.json` / `.glb` assets and re-render only the 1–2 touched cells (`--cells` + `--stitch-only`).

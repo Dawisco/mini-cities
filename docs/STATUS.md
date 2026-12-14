@@ -3,13 +3,17 @@
 
 - **Last Updated:** 2026-12-13
 - **Active Priority:** Priority 2 (Milestone 6)
-- **Active Item:** `2B.2` — Live MARTA Transit Overlay (Next)
-- **Last Clean Commit:** `474219b` (`2B.1`) + Road Polish (`?v=2.3`)
+- **Active Item:** `2B.3` — Live Aircraft & NWS Weather / Daylight Overlays (Next)
+- **Last Clean Commit:** `2B.2` (`?v=2.4`, pending commit hash) + `797e953` (`2B.1` + Road Polish `?v=2.3`)
 
 ---
 
 ## 1. Current State
-- **`[2B.1]` Complete:**
+- **`[2B.2]` Complete (`?v=2.4`):**
+  - Built static MARTA GTFS lookup (`engine/export/build_marta_lookup.py` → `web/data/marta_routes.json`, `86` routes, `12` rail corridor anchors).
+  - Upgraded `web/live_feeds.py` with public Route Number translation (`route_short_name`) and heavy-rail corridor interpolation (`trains[]`, plus opt-in `?demo_rail=1`).
+  - Built `web/transit.js` + `Live Transit` toggle & `SELECTED` card wiring (`web/index.html`, `style.css`, `app.js`): depth-occluded MARTA buses/streetcar with Route Number pills, and `RED`/`GOLD`/`BLUE`/`GREEN` rail trains with `Underground` tunnel tag.
+- **`[2B.1]` Complete (`474219b`):**
   - Built stdlib-only `/api/*` proxy (`web/live_feeds.py` + `web/serve_local.py`) with pure-Python GTFS-RT protobuf decoding, TTL caching + stale-on-error fallback (`/api/health`, `/api/transit`, `/api/aircraft`, `/api/weather`).
   - Verified live responses from Python & browser (`0` console/HTTP errors): MARTA (`159–161` metro, `9–13` Downtown), `adsb.lol` (`40–42` aircraft), NWS `KFTY` (`54.0 °F`, `Chance Rain Showers`).
   - Built shared WGS84→UTM→Isometric projector (`web/geo.js`, `?v=2.2`, max error `0.0067 px` across all `21` landmarks).
@@ -32,16 +36,16 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[2B.2]`** Render live MARTA buses/streetcar (& optional rail) on the isometric map using `web/geo.js` + `cam_depth_rg.png` depth occlusion, **Live Transit** toggle, and clickable status cards.
-2. **`[2B.3]`** Add live aircraft (`adsb.lol` + ground shadows) and NWS weather / daylight overlays.
-3. **`[2C]`** Expand `Tiny World: Atlanta` north to Midtown (`8×8` cells, ~4 km × 4 km).
+1. **`[2B.3]`** Add live aircraft (`adsb.lol` + ground shadows) and NWS weather / daylight overlays.
+2. **`[2C]`** Expand `Tiny World: Atlanta` north to Midtown (`8×8` cells, ~4 km × 4 km).
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `Road Polish` (`v2.3`) | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
+| `2B.2` (`v2.4`) | 2026-12-13 | `2B.2` | Live MARTA buses/streetcar/rail overlay with Route Number pills, line badges & `Underground` tag (`?v=2.4`) |
+| `797e953` | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
 | `474219b` | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |
 | `ca7a54f` | 2026-12-13 | `2A.3` | Uniform tier speeds (`24 / 16 / 11.5 m/s`) & same-lane headway spacing (`?v=2.1`) |
 | `0087a73` | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |

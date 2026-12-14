@@ -14,6 +14,7 @@ import struct
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote
@@ -49,6 +50,21 @@ class _CacheEntry:
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, _CacheEntry] = {}
+_MARTA_LOOKUP_LOCK = threading.Lock()
+_MARTA_LOOKUP: dict[str, Any] | None = None
+_MARTA_LOOKUP_PATH = Path(__file__).resolve().parent / "data" / "marta_routes.json"
+
+
+def _get_marta_lookup() -> dict[str, Any]:
+    global _MARTA_LOOKUP
+    with _MARTA_LOOKUP_LOCK:
+        if _MARTA_LOOKUP is not None:
+            return _MARTA_LOOKUP
+        try:
+            _MARTA_LOOKUP = json.loads(_MARTA_LOOKUP_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _MARTA_LOOKUP = {"routes": {}, "rail_corridors": {}, "line_colors": {}}
+        return _MARTA_LOOKUP
 
 
 def _cached_fetch(
@@ -266,6 +282,145 @@ def _fetch_marta_rail(rail_url: str, api_key: str) -> list[dict[str, Any]]:
     return arrivals
 
 
+def _parse_waiting_seconds(waiting_time: str) -> int:
+    txt = (waiting_time or "").strip().lower()
+    if not txt or "arriving" in txt or "boarding" in txt:
+        return 0
+    m = re.search(r"(\d+)", txt)
+    if not m:
+        return 90
+    val = int(m.group(1))
+    if "sec" in txt:
+        return val
+    if "min" in txt or val <= 30:
+        return val * 60
+    return val
+
+
+def _compass_bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    dlat = lat2 - lat1
+    dlon = (lon2 - lon1) * math.cos(math.radians(0.5 * (lat1 + lat2)))
+    if abs(dlat) < 1e-9 and abs(dlon) < 1e-9:
+        return 0.0
+    ang = math.degrees(math.atan2(dlon, dlat))
+    return (ang + 360.0) % 360.0
+
+
+def _interpolate_rail_trains(
+    rail_arrivals: list[dict[str, Any]],
+    marta_lookup: dict[str, Any],
+) -> list[dict[str, Any]]:
+    corridors = marta_lookup.get("rail_corridors") or {}
+    line_colors = marta_lookup.get("line_colors") or {
+        "RED": "#CE242B",
+        "GOLD": "#D4A723",
+        "BLUE": "#0075B2",
+        "GREEN": "#009D4B",
+    }
+
+    corridor_index: list[tuple[dict[str, Any], set[str], dict[str, int]]] = []
+    for cdata in corridors.values():
+        lines_set = {str(ln).upper() for ln in cdata.get("lines") or []}
+        st_map: dict[str, int] = {}
+        for idx, st in enumerate(cdata.get("stations") or []):
+            st_map[str(st["name"]).upper().strip()] = idx
+            for al in st.get("aliases") or []:
+                st_map[str(al).upper().strip()] = idx
+        corridor_index.append((cdata, lines_set, st_map))
+
+    best_by_train: dict[tuple[str, str, str], tuple[int, dict[str, Any], dict[str, Any], int]] = {}
+    for row in rail_arrivals:
+        line_up = str(row.get("line") or "").upper().strip()
+        dir_up = str(row.get("direction") or "").upper().strip()[:1]
+        st_up = str(row.get("station") or "").upper().strip()
+        train_id = str(row.get("train_id") or "").strip() or f"{line_up}_{dir_up}_{st_up}"
+        if not line_up or not st_up:
+            continue
+
+        matched_c = None
+        matched_idx = -1
+        for cdata, lines_set, st_map in corridor_index:
+            if line_up in lines_set and st_up in st_map:
+                matched_c = cdata
+                matched_idx = st_map[st_up]
+                break
+        if matched_c is None:
+            continue
+
+        wait_s = _parse_waiting_seconds(str(row.get("waiting_time") or ""))
+        key = (train_id, line_up, dir_up)
+        prev_best = best_by_train.get(key)
+        if prev_best is None or wait_s < prev_best[0]:
+            best_by_train[key] = (wait_s, row, matched_c, matched_idx)
+
+    trains: list[dict[str, Any]] = []
+    seg_travel_s = 110.0
+    for (train_id, line_up, dir_up), (wait_s, row, cdata, target_idx) in best_by_train.items():
+        stations = cdata.get("stations") or []
+        seg_ug = cdata.get("segment_underground") or []
+        if not stations:
+            continue
+
+        fwd = str(cdata.get("forward_dir") or "").upper()
+        rev = str(cdata.get("reverse_dir") or "").upper()
+        if dir_up == fwd:
+            prev_idx = max(0, target_idx - 1)
+        elif dir_up == rev:
+            prev_idx = min(len(stations) - 1, target_idx + 1)
+        else:
+            prev_idx = target_idx
+
+        st_prev = stations[prev_idx]
+        st_targ = stations[target_idx]
+        frac = max(0.0, min(1.0, 1.0 - (wait_s / seg_travel_s)))
+        lat = float(st_prev["lat"]) + (float(st_targ["lat"]) - float(st_prev["lat"])) * frac
+        lon = float(st_prev["lon"]) + (float(st_targ["lon"]) - float(st_prev["lon"])) * frac
+
+        if prev_idx != target_idx:
+            bearing_deg = _compass_bearing_deg(
+                float(st_prev["lat"]), float(st_prev["lon"]),
+                float(st_targ["lat"]), float(st_targ["lon"]),
+            )
+        else:
+            # Fallback tangent along corridor if at corridor boundary anchor
+            a_i = max(0, target_idx - 1)
+            b_i = min(len(stations) - 1, target_idx + 1)
+            if dir_up == rev:
+                a_i, b_i = b_i, a_i
+            bearing_deg = _compass_bearing_deg(
+                float(stations[a_i]["lat"]), float(stations[a_i]["lon"]),
+                float(stations[b_i]["lat"]), float(stations[b_i]["lon"]),
+            )
+
+        if prev_idx == target_idx or frac >= 0.92:
+            is_underground = bool(st_targ.get("underground", False))
+        else:
+            seg_i = min(prev_idx, target_idx)
+            is_underground = bool(seg_ug[seg_i]) if seg_i < len(seg_ug) else bool(st_targ.get("underground", False))
+
+        trains.append(
+            {
+                "id": f"rail_{train_id}",
+                "train_id": train_id,
+                "mode": "rail",
+                "line": line_up,
+                "line_color": line_colors.get(line_up, "#38BDF8"),
+                "direction": dir_up,
+                "station": str(st_targ["name"]),
+                "destination": str(row.get("destination") or "").strip(),
+                "waiting_time": str(row.get("waiting_time") or "").strip() or "Arriving",
+                "waiting_seconds": wait_s,
+                "underground": is_underground,
+                "lat": round(lat, 6),
+                "lon": round(lon, 6),
+                "bearing_deg": round(bearing_deg, 1),
+                "speed_mps": 0.0 if wait_s <= 10 else 11.5,
+                "event_time": str(row.get("event_time") or "").strip(),
+            }
+        )
+    return trains
+
+
 def get_health() -> tuple[int, dict[str, Any]]:
     return (
         200,
@@ -277,7 +432,7 @@ def get_health() -> tuple[int, dict[str, Any]]:
     )
 
 
-def get_transit(city_id: str, scope: str = "bbox") -> tuple[int, dict[str, Any]]:
+def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> tuple[int, dict[str, Any]]:
     city = CITIES.get(city_id)
     if city is None:
         return 400, {"ok": False, "error": f"Unsupported city: {city_id}"}
@@ -293,14 +448,29 @@ def get_transit(city_id: str, scope: str = "bbox") -> tuple[int, dict[str, Any]]
         f"transit:{city_id}", TRANSIT_TTL_S, TRANSIT_MAX_STALE_S, _fetch
     )
 
+    marta_lookup = _get_marta_lookup()
+    routes_map = marta_lookup.get("routes") or {}
+
     all_vehicles: list[dict[str, Any]] = data["all_vehicles"]
     min_lat, min_lon, max_lat, max_lon = city["bbox"]
+
+    def _enrich_vehicle(v: dict[str, Any]) -> dict[str, Any]:
+        rid = str(v.get("route_id") or "")
+        rmeta = routes_map.get(rid) or {}
+        return {
+            **v,
+            "route_short_name": rmeta.get("short_name") or rid or "BUS",
+            "route_long_name": rmeta.get("long_name") or "",
+            "route_color": rmeta.get("color") or ("#F59E0B" if v.get("mode") == "streetcar" else "#38BDF8"),
+            "mode": rmeta.get("mode") or v.get("mode") or "bus",
+        }
+
     in_area = [
-        v
+        _enrich_vehicle(v)
         for v in all_vehicles
         if min_lat <= v["lat"] <= max_lat and min_lon <= v["lon"] <= max_lon
     ]
-    vehicles = in_area if scope == "bbox" else all_vehicles
+    vehicles = in_area if scope == "bbox" else [_enrich_vehicle(v) for v in all_vehicles]
 
     api_key = os.environ.get("MARTA_API_KEY", "").strip()
     rail_configured = bool(api_key)
@@ -317,6 +487,54 @@ def get_transit(city_id: str, scope: str = "bbox") -> tuple[int, dict[str, Any]]
         except Exception as exc:
             warning = warning or f"Rail feed error: {exc}"
 
+    rail_demo = False
+    if demo_rail and not rail_arrivals:
+        rail_demo = True
+        rail_arrivals = [
+            {
+                "train_id": "DEMO_RED_1",
+                "line": "RED",
+                "direction": "N",
+                "station": "PEACHTREE CENTER STATION",
+                "destination": "North Springs",
+                "waiting_time": "1 min",
+                "next_arr": "",
+                "event_time": "Demo Rail Preview",
+            },
+            {
+                "train_id": "DEMO_GOLD_2",
+                "line": "GOLD",
+                "direction": "S",
+                "station": "GARNETT STATION",
+                "destination": "Airport",
+                "waiting_time": "1 min",
+                "next_arr": "",
+                "event_time": "Demo Rail Preview",
+            },
+            {
+                "train_id": "DEMO_BLUE_3",
+                "line": "BLUE",
+                "direction": "E",
+                "station": "GEORGIA STATE STATION",
+                "destination": "Indian Creek",
+                "waiting_time": "1 min",
+                "next_arr": "",
+                "event_time": "Demo Rail Preview",
+            },
+            {
+                "train_id": "DEMO_GREEN_4",
+                "line": "GREEN",
+                "direction": "W",
+                "station": "OMNI DOME STATION",
+                "destination": "Bankhead",
+                "waiting_time": "1 min",
+                "next_arr": "",
+                "event_time": "Demo Rail Preview",
+            },
+        ]
+
+    trains = _interpolate_rail_trains(rail_arrivals, marta_lookup) if rail_arrivals else []
+
     payload: dict[str, Any] = {
         "ok": True,
         "city": city_id,
@@ -329,8 +547,10 @@ def get_transit(city_id: str, scope: str = "bbox") -> tuple[int, dict[str, Any]]
         "total_metro_count": len(all_vehicles),
         "in_area_count": len(in_area),
         "rail_configured": rail_configured,
+        "rail_demo": rail_demo,
         "vehicles": vehicles,
         "rail_arrivals": rail_arrivals,
+        "trains": trains,
     }
     if warning:
         payload["warning"] = warning
@@ -610,7 +830,8 @@ def handle_api_request(path: str, query_string: str) -> tuple[int, dict[str, Any
             return get_health()
         if clean_path == "/api/transit":
             scope = (params.get("scope", ["bbox"])[0] or "bbox").strip().lower()
-            return get_transit(city_id=city_id, scope=scope)
+            demo_rail = (params.get("demo_rail", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+            return get_transit(city_id=city_id, scope=scope, demo_rail=demo_rail)
         if clean_path == "/api/aircraft":
             raw_rad = params.get("radius_nm", [None])[0]
             rad_val = float(raw_rad) if raw_rad is not None else None

@@ -52,10 +52,12 @@
     showLandmarks: true,
     showParks: true,
     showTraffic: true,
+    showTransit: true,
     showMajorRoads: false,
     showAllBuildings: false,
     geoProjector: null,
     trafficController: null,
+    transitController: null,
     minimapDragging: false,
     toastTimer: null
   };
@@ -71,9 +73,11 @@
     toggleLandmarks: document.getElementById("toggle-landmarks"),
     toggleParks: document.getElementById("toggle-parks"),
     toggleTraffic: document.getElementById("toggle-traffic"),
+    toggleTransit: document.getElementById("toggle-transit"),
     toggleRoads: document.getElementById("toggle-roads"),
     toggleBuildings: document.getElementById("toggle-buildings"),
     trafficCount: document.getElementById("traffic-count"),
+    transitCount: document.getElementById("transit-count"),
     majorRoadsCount: document.getElementById("major-roads-count"),
     namedBuildingsCount: document.getElementById("named-buildings-count"),
     selectedCard: document.getElementById("selected-card"),
@@ -219,7 +223,7 @@
     } else {
       url.searchParams.delete("style");
     }
-    if (state.selectedItem && state.selectedItem.id) {
+    if (state.selectedItem && state.selectedItem.id && state.selectedItem.kind !== "transit") {
       url.hash = encodeURIComponent(state.selectedItem.id);
     } else {
       url.hash = "";
@@ -337,24 +341,52 @@
     state.selectedItem = item;
     if (!item) {
       dom.selectedCard.hidden = true;
+      dom.selectedCategory.style.background = "";
+      dom.selectedCategory.style.color = "";
+      if (state.transitController) {
+        state.transitController.clearSelection();
+      }
       updateLandmarkPillSelection();
       updatePlacesListSelection();
       syncUrlState();
       return;
     }
 
+    const isTransit = item.kind === "transit";
+    if (!isTransit && state.transitController) {
+      state.transitController.clearSelection();
+    }
     const isPark = item.category === "park";
     const isRoad = item.category === "road" || item.kind === "road";
     const pxVal = typeof item.px === "number" ? item.px : (item.label_point ? item.label_point[0] : null);
     const pyVal = typeof item.py === "number" ? item.py : (item.label_point ? item.label_point[1] : null);
 
-    dom.selectedCategory.textContent = isPark ? "Park" : isRoad ? "Major Road" : item.kind === "building" ? "Building" : "Landmark";
+    dom.selectedCategory.textContent = isTransit
+      ? (item.category || "MARTA Transit")
+      : isPark
+      ? "Park"
+      : isRoad
+      ? "Major Road"
+      : item.kind === "building"
+      ? "Building"
+      : "Landmark";
     dom.selectedCategory.classList.toggle("is-park", isPark);
     dom.selectedCategory.classList.toggle("is-road", isRoad);
+    dom.selectedCategory.classList.toggle("is-transit", isTransit && !item.underground);
+    dom.selectedCategory.classList.toggle("is-underground", isTransit && Boolean(item.underground));
+    if (isTransit && item.lineColor && !item.underground) {
+      dom.selectedCategory.style.background = item.lineColor;
+      dom.selectedCategory.style.color = item.lineColor === "#D4A723" ? "#111827" : "#ffffff";
+    } else {
+      dom.selectedCategory.style.background = "";
+      dom.selectedCategory.style.color = "";
+    }
     dom.selectedTitle.textContent = item.name;
 
     const metaParts = [];
-    if (isRoad) {
+    if (isTransit && item.metaLine) {
+      metaParts.push(item.metaLine);
+    } else if (isRoad) {
       const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
       metaParts.push(roadMeta.label);
     } else if (item.height_ft) {
@@ -363,7 +395,7 @@
       const dim = formatMetersFeet(item.height_m);
       if (dim) metaParts.push(`Est. height ${dim}`);
     }
-    if (!isRoad && item.class) {
+    if (!isRoad && !isTransit && item.class) {
       metaParts.push(item.class);
     }
     if (typeof pxVal === "number" && typeof pyVal === "number") {
@@ -810,6 +842,14 @@
         }
       });
     }
+    if (dom.toggleTransit) {
+      dom.toggleTransit.addEventListener("change", () => {
+        state.showTransit = dom.toggleTransit.checked;
+        if (state.transitController) {
+          state.transitController.setEnabled(state.showTransit);
+        }
+      });
+    }
     dom.toggleRoads.addEventListener("change", () => {
       state.showMajorRoads = dom.toggleRoads.checked;
       toggleMajorRoadsLayer();
@@ -965,6 +1005,42 @@
           dom.toggleTraffic.disabled = true;
           if (dom.trafficCount) {
             dom.trafficCount.textContent = "Not available for this city";
+          }
+        }
+      });
+    }
+
+    if (window.TinyWorldTransit && dom.toggleTransit && state.geoProjector) {
+      state.showTransit = dom.toggleTransit.checked;
+      state.transitController = window.TinyWorldTransit.create({
+        map,
+        cityMeta,
+        projector: state.geoProjector,
+        baseUrl: base,
+        cityId: state.activeCity.id,
+        enabled: state.showTransit,
+        onUpdate(stats) {
+          if (!dom.transitCount) return;
+          const parts = [];
+          if (stats.busCount > 0) parts.push(`${stats.busCount} bus${stats.busCount === 1 ? "" : "es"}`);
+          if (stats.streetcarCount > 0) parts.push(`${stats.streetcarCount} streetcar`);
+          if (stats.railCount > 0) {
+            parts.push(`${stats.railCount} rail${stats.railDemo ? " (demo)" : ""}`);
+          }
+          const summary = parts.length ? parts.join(" · ") : "0 active in Downtown";
+          const railNote = !stats.railConfigured && !stats.railDemo ? " · Rail needs API key" : "";
+          dom.transitCount.textContent = `${summary}${railNote}`;
+        },
+        onSelect(item) {
+          closeAllPopovers(null);
+          selectItem(item, { pan: false });
+        },
+        onUnavailable() {
+          state.showTransit = false;
+          dom.toggleTransit.checked = false;
+          dom.toggleTransit.disabled = true;
+          if (dom.transitCount) {
+            dom.transitCount.textContent = "Not available for this city";
           }
         }
       });

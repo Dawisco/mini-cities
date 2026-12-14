@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tiny World: Atlanta — Interactive Isometric City Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=2.3">
+  <link rel="stylesheet" href="style.css?v=2.4">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -148,6 +148,13 @@
             </label>
             <label class="toggle-row">
               <span>
+                <strong>Live Transit</strong>
+                <small id="transit-count">MARTA buses, streetcar &amp; rail</small>
+              </span>
+              <input id="toggle-transit" type="checkbox" checked>
+            </label>
+            <label class="toggle-row">
+              <span>
                 <strong>Major Roads</strong>
                 <small id="major-roads-count">Highways &amp; downtown arteries</small>
               </span>
@@ -280,8 +287,9 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="geo.js?v=2.3"></script>
-  <script src="traffic.js?v=2.3"></script>
-  <script src="app.js?v=2.3"></script>
+  <script src="geo.js?v=2.4"></script>
+  <script src="traffic.js?v=2.4"></script>
+  <script src="transit.js?v=2.4"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>

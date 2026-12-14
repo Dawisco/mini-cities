@@ -500,6 +500,16 @@ kbd {
   color: #38bdf8;
 }
 
+.cat-badge.is-transit {
+  background: rgba(56, 189, 248, 0.2);
+  color: #38bdf8;
+}
+
+.cat-badge.is-underground {
+  background: rgba(99, 102, 241, 0.24);
+  color: #a5b4fc;
+}
+
 .icon-close-btn {
   border: 0;
   background: transparent;

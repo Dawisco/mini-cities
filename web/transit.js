@@ -167,6 +167,72 @@
       return depthArray[iy * dRes + ix];
     }
 
+    function snapToRailPolyline(line, lat, lon, fallbackBearing) {
+      if (!martaShapes || !martaShapes.rail) {
+        return { lat, lon, bearingDeg: fallbackBearing };
+      }
+      const polys = martaShapes.rail[String(line || "").toUpperCase()];
+      if (!Array.isArray(polys) || !polys.length) {
+        return { lat, lon, bearingDeg: fallbackBearing };
+      }
+      let poly = polys[0];
+      for (let i = 1; i < polys.length; i++) {
+        if (polys[i].length > poly.length) poly = polys[i];
+      }
+      if (!poly || poly.length < 2) {
+        return { lat, lon, bearingDeg: fallbackBearing };
+      }
+
+      const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180.0));
+      const px = lon * cosLat;
+      const py = lat;
+      let bestD2 = Infinity;
+      let bestLat = lat;
+      let bestLon = lon;
+      let segLat1 = lat;
+      let segLon1 = lon;
+      let segLat2 = lat;
+      let segLon2 = lon;
+
+      for (let i = 0; i < poly.length - 1; i++) {
+        const aLat = poly[i][0];
+        const aLon = poly[i][1];
+        const bLat = poly[i + 1][0];
+        const bLon = poly[i + 1][1];
+        const ax = aLon * cosLat;
+        const ay = aLat;
+        const bx = bLon * cosLat;
+        const by = bLat;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const seg2 = dx * dx + dy * dy;
+        const t = seg2 <= 1e-18 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / seg2));
+        const cx = ax + t * dx;
+        const cy = ay + t * dy;
+        const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestLat = aLat + (bLat - aLat) * t;
+          bestLon = aLon + (bLon - aLon) * t;
+          segLat1 = aLat;
+          segLon1 = aLon;
+          segLat2 = bLat;
+          segLon2 = bLon;
+        }
+      }
+
+      // Align segment tangent with the train's travel bearing
+      const dLat = segLat2 - segLat1;
+      const dLon = (segLon2 - segLon1) * cosLat;
+      let segBearing = fallbackBearing;
+      if (Math.abs(dLat) > 1e-9 || Math.abs(dLon) > 1e-9) {
+        const fwd = ((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360;
+        const diff = Math.abs((((fwd - fallbackBearing) + 540) % 360) - 180);
+        segBearing = diff <= 90 ? fwd : (fwd + 180) % 360;
+      }
+      return { lat: bestLat, lon: bestLon, bearingDeg: segBearing };
+    }
+
     function getInterpolatedLatLon(entry, nowMs) {
       const elapsed = Math.max(0, nowMs - entry.updateTs);
       const tBlend = Math.min(1.0, elapsed / BLEND_MS);
@@ -174,13 +240,17 @@
       const baseLat = entry.prevLat + (entry.targetLat - entry.prevLat) * smooth;
       const baseLon = entry.prevLon + (entry.targetLon - entry.prevLon) * smooth;
 
-      if (tBlend < 1.0 || !Number.isFinite(entry.speedMps) || entry.speedMps <= 0.4) {
-        return { lat: baseLat, lon: baseLon };
+      let pos = { lat: baseLat, lon: baseLon };
+      if (tBlend >= 1.0 && Number.isFinite(entry.speedMps) && entry.speedMps > 0.4) {
+        const drSec = Math.min(entry.kind === "rail" ? 15.0 : 14.0, (elapsed - BLEND_MS) / 1000.0);
+        const maxDist = entry.kind === "rail" ? 120.0 : 90.0;
+        const drDist = Math.min(maxDist, entry.speedMps * drSec);
+        pos = advanceLatLon(baseLat, baseLon, entry.bearingDeg, drDist);
       }
-      const drSec = Math.min(entry.kind === "rail" ? 15.0 : 14.0, (elapsed - BLEND_MS) / 1000.0);
-      const maxDist = entry.kind === "rail" ? 120.0 : 90.0;
-      const drDist = Math.min(maxDist, entry.speedMps * drSec);
-      return advanceLatLon(baseLat, baseLon, entry.bearingDeg, drDist);
+      if (entry.kind === "rail" && entry.data && entry.data.line) {
+        return snapToRailPolyline(entry.data.line, pos.lat, pos.lon, entry.bearingDeg);
+      }
+      return { lat: pos.lat, lon: pos.lon, bearingDeg: entry.bearingDeg };
     }
 
     function upsertTrackedItem(id, kind, raw, nowMs) {
@@ -636,7 +706,9 @@
           occluded = proj.camD > dVal + DEPTH_BIAS_GPS_M;
         }
 
-        const worldRad = projector.bearingDegToWorldRad(entry.bearingDeg);
+        const worldRad = projector.bearingDegToWorldRad(
+          Number.isFinite(pos.bearingDeg) ? pos.bearingDeg : entry.bearingDeg
+        );
         drawList.push({ entry, proj, sx, sy, worldRad, occluded });
       });
 
@@ -827,7 +899,7 @@
       fetchJson("sprites/vehicles_meta.json?v=2.1"),
       loadImage("sprites/vehicles_sheet.png?v=2.1"),
       fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null),
-      fetchJson("data/marta_shapes.json?v=2.8").catch(() => null)
+      fetchJson("data/marta_shapes.json?v=2.9").catch(() => null)
     ])
       .then(async ([sMeta, sheetImg, tData, shapesData]) => {
         if (destroyed) return;

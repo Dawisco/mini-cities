@@ -398,12 +398,19 @@ def build_marta_data(zip_path: Path, tol_deg: float = 0.00018) -> tuple[dict[str
             continue
         raw_shapes[shid].append((seq, lat, lon))
 
+    rail_shape_ids: set[str] = set()
+    for line_name, rid in rail_route_ids.items():
+        for s in selected_shapes_by_route.get(rid, []):
+            rail_shape_ids.add(s)
+
     simplified_shapes: dict[str, list[list[float]]] = {}
+    rail_tol = min(tol_deg, 0.00004)
     for shid, pts_seq in raw_shapes.items():
         pts_seq.sort(key=lambda item: item[0])
         pts = [(lat, lon) for _, lat, lon in pts_seq]
-        simp = _simplify_rdp(pts, tol_deg)
-        simplified_shapes[shid] = [[round(lat, 5), round(lon, 5)] for lat, lon in simp]
+        use_tol = rail_tol if shid in rail_shape_ids else tol_deg
+        simp = _simplify_rdp(pts, use_tol)
+        simplified_shapes[shid] = [[round(lat, 6), round(lon, 6)] if shid in rail_shape_ids else [round(lat, 5), round(lon, 5)] for lat, lon in simp]
 
     route_shapes_out: dict[str, list[list[list[float]]]] = {}
     for rid, shids in selected_shapes_by_route.items():

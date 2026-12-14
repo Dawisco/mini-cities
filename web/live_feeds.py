@@ -53,7 +53,9 @@ _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, _CacheEntry] = {}
 _MARTA_LOOKUP_LOCK = threading.Lock()
 _MARTA_LOOKUP: dict[str, Any] | None = None
+_MARTA_SHAPES: dict[str, Any] | None = None
 _MARTA_LOOKUP_PATH = Path(__file__).resolve().parent / "data" / "marta_routes.json"
+_MARTA_SHAPES_PATH = Path(__file__).resolve().parent / "data" / "marta_shapes.json"
 _ENV_CANDIDATES = (
     Path(__file__).resolve().parents[1] / ".env",
     Path(__file__).resolve().parents[1] / ".env.local",
@@ -95,6 +97,18 @@ def _get_marta_lookup() -> dict[str, Any]:
         except Exception:
             _MARTA_LOOKUP = {"routes": {}, "rail_corridors": {}, "line_colors": {}}
         return _MARTA_LOOKUP
+
+
+def _get_marta_shapes() -> dict[str, Any]:
+    global _MARTA_SHAPES
+    with _MARTA_LOOKUP_LOCK:
+        if _MARTA_SHAPES is not None:
+            return _MARTA_SHAPES
+        try:
+            _MARTA_SHAPES = json.loads(_MARTA_SHAPES_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _MARTA_SHAPES = {"routes": {}, "rail": {}}
+        return _MARTA_SHAPES
 
 
 def _cached_fetch(
@@ -443,11 +457,87 @@ def _compass_bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> 
     return (ang + 360.0) % 360.0
 
 
+def _poly_cum_lengths_m(poly: list[list[float]]) -> list[float]:
+    cum = [0.0]
+    for i in range(1, len(poly)):
+        lat1, lon1 = poly[i - 1]
+        lat2, lon2 = poly[i]
+        cos_lat = math.cos(math.radians(0.5 * (lat1 + lat2)))
+        dy = (lat2 - lat1) * 111320.0
+        dx = (lon2 - lon1) * 111320.0 * cos_lat
+        cum.append(cum[-1] + math.hypot(dx, dy))
+    return cum
+
+
+def _project_point_to_poly_s(poly: list[list[float]], cum: list[float], lat: float, lon: float) -> float:
+    cos_lat = math.cos(math.radians(lat))
+    best_d2 = float("inf")
+    best_s = 0.0
+    for i in range(len(poly) - 1):
+        ax, ay = poly[i][1] * cos_lat, poly[i][0]
+        bx, by = poly[i + 1][1] * cos_lat, poly[i + 1][0]
+        px, py = lon * cos_lat, lat
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy
+        t = 0.0 if seg2 <= 1e-18 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+        cx, cy = ax + t * dx, ay + t * dy
+        d2 = (px - cx) ** 2 + (py - cy) ** 2
+        if d2 < best_d2:
+            best_d2 = d2
+            best_s = cum[i] + t * (cum[i + 1] - cum[i])
+    return best_s
+
+
+def _sample_poly_at_s(poly: list[list[float]], cum: list[float], s: float, reverse_tangent: bool) -> tuple[float, float, float]:
+    total = cum[-1]
+    s_clamped = max(0.0, min(total, s))
+    seg_idx = 0
+    for i in range(len(cum) - 1):
+        if s_clamped <= cum[i + 1] or i == len(cum) - 2:
+            seg_idx = i
+            break
+    seg_len = cum[seg_idx + 1] - cum[seg_idx]
+    t = 0.0 if seg_len <= 1e-9 else (s_clamped - cum[seg_idx]) / seg_len
+    lat1, lon1 = poly[seg_idx]
+    lat2, lon2 = poly[seg_idx + 1]
+    lat = lat1 + (lat2 - lat1) * t
+    lon = lon1 + (lon2 - lon1) * t
+    if reverse_tangent:
+        bearing = _compass_bearing_deg(lat2, lon2, lat1, lon1)
+    else:
+        bearing = _compass_bearing_deg(lat1, lon1, lat2, lon2)
+    return lat, lon, bearing
+
+
+def _interpolate_along_rail_shape(
+    rail_shapes: dict[str, Any],
+    line_up: str,
+    lat1: float,
+    lon1: float,
+    lat2: float,
+    lon2: float,
+    frac: float,
+) -> tuple[float, float, float] | None:
+    polys = rail_shapes.get(line_up) or []
+    if not polys:
+        return None
+    poly = max(polys, key=len)
+    if len(poly) < 2:
+        return None
+    cum = _poly_cum_lengths_m(poly)
+    s1 = _project_point_to_poly_s(poly, cum, lat1, lon1)
+    s2 = _project_point_to_poly_s(poly, cum, lat2, lon2)
+    s = s1 + (s2 - s1) * frac
+    return _sample_poly_at_s(poly, cum, s, reverse_tangent=(s2 < s1))
+
+
 def _interpolate_rail_trains(
     rail_arrivals: list[dict[str, Any]],
     marta_lookup: dict[str, Any],
+    marta_shapes: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     corridors = marta_lookup.get("rail_corridors") or {}
+    rail_shapes = (marta_shapes or {}).get("rail") or {}
     line_colors = marta_lookup.get("line_colors") or {
         "RED": "#CE242B",
         "GOLD": "#D4A723",
@@ -510,24 +600,41 @@ def _interpolate_rail_trains(
         st_prev = stations[prev_idx]
         st_targ = stations[target_idx]
         frac = max(0.0, min(1.0, 1.0 - (wait_s / seg_travel_s)))
-        lat = float(st_prev["lat"]) + (float(st_targ["lat"]) - float(st_prev["lat"])) * frac
-        lon = float(st_prev["lon"]) + (float(st_targ["lon"]) - float(st_prev["lon"])) * frac
 
         if prev_idx != target_idx:
-            bearing_deg = _compass_bearing_deg(
-                float(st_prev["lat"]), float(st_prev["lon"]),
-                float(st_targ["lat"]), float(st_targ["lon"]),
-            )
+            lat_a, lon_a = float(st_prev["lat"]), float(st_prev["lon"])
+            lat_b, lon_b = float(st_targ["lat"]), float(st_targ["lon"])
+            snapped = _interpolate_along_rail_shape(rail_shapes, line_up, lat_a, lon_a, lat_b, lon_b, frac)
+            if snapped is not None:
+                lat, lon, bearing_deg = snapped
+            else:
+                lat = lat_a + (lat_b - lat_a) * frac
+                lon = lon_a + (lon_b - lon_a) * frac
+                bearing_deg = _compass_bearing_deg(lat_a, lon_a, lat_b, lon_b)
         else:
-            # Fallback tangent along corridor if at corridor boundary anchor
+            # At corridor boundary anchor: snap to rail track tangent in travel direction
             a_i = max(0, target_idx - 1)
             b_i = min(len(stations) - 1, target_idx + 1)
             if dir_up == rev:
                 a_i, b_i = b_i, a_i
-            bearing_deg = _compass_bearing_deg(
-                float(stations[a_i]["lat"]), float(stations[a_i]["lon"]),
-                float(stations[b_i]["lat"]), float(stations[b_i]["lon"]),
+            snapped = _interpolate_along_rail_shape(
+                rail_shapes,
+                line_up,
+                float(stations[a_i]["lat"]),
+                float(stations[a_i]["lon"]),
+                float(stations[b_i]["lat"]),
+                float(stations[b_i]["lon"]),
+                1.0 if target_idx == b_i else 0.0,
             )
+            if snapped is not None:
+                lat, lon, bearing_deg = snapped
+            else:
+                lat = float(st_targ["lat"])
+                lon = float(st_targ["lon"])
+                bearing_deg = _compass_bearing_deg(
+                    float(stations[a_i]["lat"]), float(stations[a_i]["lon"]),
+                    float(stations[b_i]["lat"]), float(stations[b_i]["lon"]),
+                )
 
         if prev_idx == target_idx or frac >= 0.92:
             is_underground = bool(st_targ.get("underground", False))
@@ -708,7 +815,7 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
             },
         ]
 
-    trains = _interpolate_rail_trains(rail_arrivals, marta_lookup) if rail_arrivals else []
+    trains = _interpolate_rail_trains(rail_arrivals, marta_lookup, _get_marta_shapes()) if rail_arrivals else []
 
     payload: dict[str, Any] = {
         "ok": True,

@@ -22,7 +22,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import compute_bboxes, load_config, resolve_path
 from engine.acquisition.fetch_pilot import _upsert_sources_metadata
-from engine.io_utils import http_get_json, stream_download
+from engine.io_utils import (
+    bbox_fingerprint,
+    cache_matches,
+    http_get_json,
+    read_cache_manifest,
+    stream_download,
+    write_cache_manifest,
+)
 
 USGS_NAIP_URLS = (
     "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage",
@@ -45,8 +52,18 @@ def fetch_usgs_naip(
     else:
         out_path.parent.mkdir(parents=True, exist_ok=True)
     dataset_id = f"{project_id}_usgs_naip"
+    expected_cache = {
+        "project_id": project_id,
+        "size_px": int(size_px),
+        "bbox_hash": bbox_fingerprint(buffered_bbox),
+    }
 
-    if out_path.exists() and not force_download:
+    if not force_download and cache_matches(
+        out_path,
+        expected_cache,
+        sources_json=resolve_path("data/metadata/sources.json"),
+        repo_root=resolve_path("."),
+    ):
         used_url = USGS_NAIP_URLS[0]
         with rasterio.open(out_path) as src:
             dims = f"{src.width}x{src.height}"
@@ -97,8 +114,28 @@ def fetch_usgs_naip(
                     time.sleep(2)
         else:
             raise RuntimeError(f"USGS NAIP download failed after fallback: {last_err}") from last_err
+        write_cache_manifest(
+            out_path,
+            {
+                **expected_cache,
+                "bbox_buffered": list(buffered_bbox),
+                "dimensions_px": dims,
+                "bands": bands,
+            },
+        )
         print(f"  [downloaded] USDA NAIP Imagery ({dims} px, {bands} bands) in {time.perf_counter() - t0:.1f}s")
 
+    write_cache_manifest(
+        out_dsm_path,
+        {
+            **expected_cache,
+            "bbox_buffered": list(buffered_bbox),
+            "dimensions_px": f"{width}x{height}",
+            "tile_count": len(nodes),
+            "coverage_pct": round(coverage_pct, 2),
+            "max_ndsm_m": round(max_ndsm, 2),
+        },
+    )
     rec = {
         "dataset_id": dataset_id,
         "project_id": project_id,
@@ -221,6 +258,42 @@ def fetch_usgs_lidar_dsm(
     force_download: bool = False,
 ) -> tuple[Path, dict]:
     """Download intersecting USGS AWS EPT LAZ chunks and rasterize a 1.5 m Digital Surface Model."""
+    expected_cache = {
+        "project_id": project_id,
+        "crs_metric": crs_metric,
+        "res_m": round(float(res_m), 3),
+        "ept_base_url": ept_base_url,
+        "bbox_hash": bbox_fingerprint(buffered_bbox),
+    }
+    if not force_download and cache_matches(
+        out_dsm_path,
+        expected_cache,
+        sources_json=resolve_path("data/metadata/sources.json"),
+        repo_root=resolve_path("."),
+    ):
+        with rasterio.open(out_dsm_path) as dsm_src:
+            width, height = dsm_src.width, dsm_src.height
+        manifest = read_cache_manifest(out_dsm_path) or {}
+        print(f"  [cached] LiDAR DSM: {width}x{height} px -> {out_dsm_path.name}")
+        rec = {
+            "dataset_id": f"{project_id}_usgs_3dep_lidar_dsm",
+            "project_id": project_id,
+            "source": lidar_label,
+            "overture_type": None,
+            "release": "2018+",
+            "url": f"{ept_base_url}/ept.json",
+            "license_id": "US-Public-Domain-USGS",
+            "bbox_buffered": list(buffered_bbox),
+            "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "local_path": str(out_dsm_path.relative_to(resolve_path("."))).replace("\\", "/"),
+            "size_bytes": out_dsm_path.stat().st_size,
+            "dimensions_px": f"{width}x{height}",
+            "tile_count": manifest.get("tile_count"),
+            "coverage_pct": manifest.get("coverage_pct"),
+            "max_ndsm_m": manifest.get("max_ndsm_m"),
+        }
+        return out_dsm_path, rec
+
     t_collect = time.perf_counter()
     nodes, ept_crs = _collect_ept_nodes(ept_base_url, buffered_bbox, max_depth=10)
     if not nodes:
@@ -371,6 +444,17 @@ def fetch_usgs_lidar_dsm(
             f"(expected {min_expected_ndsm_m}..{max_expected_ndsm_m}m)"
         )
 
+    write_cache_manifest(
+        out_dsm_path,
+        {
+            **expected_cache,
+            "bbox_buffered": list(buffered_bbox),
+            "dimensions_px": f"{width}x{height}",
+            "tile_count": len(nodes),
+            "coverage_pct": round(coverage_pct, 2),
+            "max_ndsm_m": round(max_ndsm, 2),
+        },
+    )
     rec = {
         "dataset_id": f"{project_id}_usgs_3dep_lidar_dsm",
         "project_id": project_id,

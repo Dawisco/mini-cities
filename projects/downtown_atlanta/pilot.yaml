@@ -20,8 +20,8 @@ render_limits:
   max_parked_cars: 850
 
 detail_guides:
-  naip_path: "data/original/imagery/atlanta_downtown_naip.tif"
-  dsm_path: "data/processed/atlanta_dsm.tif"
+  naip_path: "data/original/imagery/atlanta_pilot_naip.tif"
+  dsm_path: "data/processed/atlanta_pilot_dsm.tif"
   lidar_ept_url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Statewide_B2_2018"
   lidar_cache_dir: "data/original/lidar/ept_GA_Statewide_B2_2018"
   lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2_2018)"
@@ -29,7 +29,7 @@ detail_guides:
   max_expected_ndsm_m: 500.0
 
 overture:
-  release: null
+  release: "2026-11-18.0"
   types:
     - building
     - building_part

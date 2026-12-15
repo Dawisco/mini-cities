@@ -46,7 +46,7 @@ municipal_portals:
     queries: ["building", "sidewalk", "trail"]
 
 overture:
-  release: null
+  release: "2026-11-18.0"
   types:
     - building
     - building_part

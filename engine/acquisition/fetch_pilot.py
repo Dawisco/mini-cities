@@ -14,7 +14,13 @@ from pyproj import Transformer
 import rasterio
 
 from engine import compute_bboxes, load_config, resolve_path
-from engine.io_utils import atomic_write_json, stream_download
+from engine.io_utils import (
+    atomic_write_json,
+    bbox_fingerprint,
+    cache_matches,
+    stream_download,
+    write_cache_manifest,
+)
 
 USGS_3DEP_EXPORT_URL = (
     "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -53,11 +59,22 @@ def fetch_overture_type(
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{project_id}_{overture_type}.parquet"
     dataset_id = f"{project_id}_overture_{overture_type}"
+    expected_cache = {
+        "project_id": project_id,
+        "overture_type": overture_type,
+        "release": release,
+        "bbox_hash": bbox_fingerprint(buffered_bbox),
+    }
 
-    if out_path.exists() and not force_download:
+    if not force_download and cache_matches(
+        out_path,
+        expected_cache,
+        sources_json=resolve_path("data/metadata/sources.json"),
+        repo_root=resolve_path("."),
+    ):
         gdf = gpd.read_parquet(out_path)
         count = len(gdf)
-        print(f"  [cached] Overture {overture_type}: {count} features -> {out_path.name}")
+        print(f"  [cached] Overture {overture_type} ({release}): {count} features -> {out_path.name}")
     else:
         t0 = time.perf_counter()
         gdf = overture_core.geodataframe(
@@ -79,6 +96,14 @@ def fetch_overture_type(
             tmp_pq.unlink(missing_ok=True)
             raise
         count = len(gdf)
+        write_cache_manifest(
+            out_path,
+            {
+                **expected_cache,
+                "bbox_buffered": list(buffered_bbox),
+                "feature_count": count,
+            },
+        )
         dt = time.perf_counter() - t0
         print(f"  [downloaded] Overture {overture_type} ({release}): {count} features in {dt:.1f}s")
 
@@ -129,7 +154,18 @@ def fetch_usgs_dem(
     }
 
     sha256_hex: str | None = None
-    if out_path.exists() and not force_download:
+    expected_cache = {
+        "project_id": project_id,
+        "crs_metric": crs_metric,
+        "pixel_resolution_m": round(float(pixel_resolution_m), 3),
+        "bbox_hash": bbox_fingerprint(buffered_bbox),
+    }
+    if not force_download and cache_matches(
+        out_path,
+        expected_cache,
+        sources_json=resolve_path("data/metadata/sources.json"),
+        repo_root=resolve_path("."),
+    ):
         with rasterio.open(out_path) as src:
             dims = f"{src.width}x{src.height}"
         print(f"  [cached] USGS 3DEP DEM: {dims} px -> {out_path.name}")
@@ -155,6 +191,15 @@ def fetch_usgs_dem(
         except Exception as exc:
             raise RuntimeError(f"USGS 3DEP download failed: {exc}") from exc
 
+        write_cache_manifest(
+            out_path,
+            {
+                **expected_cache,
+                "bbox_buffered": list(buffered_bbox),
+                "dimensions_px": dims,
+                "sha256": sha256_hex,
+            },
+        )
         dt = time.perf_counter() - t0
         print(f"  [downloaded] USGS 3DEP DEM ({dims} px) in {dt:.1f}s")
 
@@ -177,12 +222,23 @@ def fetch_usgs_dem(
     return rec
 
 
-def run_acquisition(cfg: dict, force_download: bool = False) -> list[dict]:
+def run_acquisition(
+    cfg: dict,
+    force_download: bool = False,
+    allow_unpinned_release: bool = False,
+) -> list[dict]:
     """Fetch all configured datasets for a pilot/city config."""
     project_id = cfg["project_id"]
     _, buffered_bbox = compute_bboxes(cfg)
     ov_cfg = cfg["overture"]
-    release = ov_cfg.get("release") or overture_core.get_latest_release()
+    release = ov_cfg.get("release")
+    if not release:
+        if not allow_unpinned_release:
+            raise ValueError(
+                "overture.release must be explicitly pinned in config (e.g. '2026-11-18.0') "
+                "to prevent cross-sector schema/ID drift; pass --allow-latest-release to override."
+            )
+        release = overture_core.get_latest_release()
     print(f"Acquiring data for '{project_id}' (Overture release {release})...")
 
     records: list[dict] = []
@@ -216,5 +272,15 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Acquire city base GIS & DEM datasets")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--allow-latest-release",
+        action="store_true",
+        help="Allow resolving Overture's latest release when overture.release is null",
+    )
     args = parser.parse_args()
-    run_acquisition(load_config(args.config))
+    run_acquisition(
+        load_config(args.config),
+        force_download=args.force,
+        allow_unpinned_release=args.allow_latest_release,
+    )

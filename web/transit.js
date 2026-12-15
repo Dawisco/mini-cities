@@ -84,6 +84,7 @@
       projector,
       baseUrl,
       cityId = "atlanta",
+      sharedAssets = null,
       enabled = true,
       onUpdate = null,
       onSelect = null,
@@ -1055,36 +1056,57 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.3"
+        : "3.4"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
-    Promise.all([
-      fetchJson(`sprites/vehicles_meta.json?v=${v}`),
-      loadImage(`sprites/vehicles_sheet.png?v=${v}`),
-      fetchJson(`${baseUrl}/traffic.json?v=${tv}`).catch(() => null),
-      fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
-    ])
-      .then(async ([sMeta, sheetImg, tData, shapesData]) => {
+    const loadAssetsPromise = sharedAssets
+      ? Promise.all([
+          sharedAssets.spriteMeta,
+          sharedAssets.spriteSheet,
+          sharedAssets.depth,
+          fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
+        ]).then(([sMeta, sheetImg, depthObj, shapesData]) => [
+          sMeta,
+          sheetImg,
+          depthObj,
+          shapesData
+        ])
+      : Promise.all([
+          fetchJson(`sprites/vehicles_meta.json?v=${v}`),
+          loadImage(`sprites/vehicles_sheet.png?v=${v}`),
+          fetchJson(`${baseUrl}/traffic.json?v=${tv}`).catch(() => null),
+          fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
+        ]).then(async ([sMeta, sheetImg, tData, shapesData]) => {
+          let depthObj = null;
+          if (tData && tData.depth_map) {
+            try {
+              const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
+              depthObj = {
+                meta: tData,
+                array: decodeDepthRg(
+                  depthImg,
+                  tData.depth_res,
+                  tData.depth_min_m,
+                  tData.depth_max_m
+                )
+              };
+            } catch (_) {
+              depthObj = null;
+            }
+          }
+          return [sMeta, sheetImg, depthObj, shapesData];
+        });
+
+    loadAssetsPromise
+      .then(async ([sMeta, sheetImg, depthObj, shapesData]) => {
         if (destroyed) return;
         spriteMeta = sMeta;
         spriteSheet = sheetImg;
         martaShapes = shapesData;
-        if (tData && tData.depth_map) {
-          try {
-            const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
-            if (!destroyed) {
-              depthMeta = tData;
-              depthArray = decodeDepthRg(
-                depthImg,
-                tData.depth_res,
-                tData.depth_min_m,
-                tData.depth_max_m
-              );
-            }
-          } catch (_) {
-            // Optional depth occlusion fallback
-          }
+        if (depthObj && depthObj.array) {
+          depthMeta = depthObj.meta;
+          depthArray = depthObj.array;
         }
         assetsReady = true;
         layoutDirty = true;

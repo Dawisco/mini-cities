@@ -124,7 +124,7 @@
   function getAssetVersion() {
     return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
       ? window.TinyWorldGeo.getAssetVersion()
-      : "3.3";
+      : "3.4";
   }
 
   async function fetchJson(url) {
@@ -133,6 +133,59 @@
       throw new Error(`HTTP ${res.status} loading ${url}`);
     }
     return res.json();
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
+      img.src = url;
+    });
+  }
+
+  function decodeDepthRg(img, depthRes, dMin, dMax) {
+    const off = document.createElement("canvas");
+    off.width = depthRes;
+    off.height = depthRes;
+    const octx = off.getContext("2d", { willReadFrequently: true });
+    octx.drawImage(img, 0, 0, depthRes, depthRes);
+    const data = octx.getImageData(0, 0, depthRes, depthRes).data;
+    const depths = new Float32Array(depthRes * depthRes);
+    const span = dMax - dMin;
+    for (let i = 0, p = 0; i < depths.length; i++, p += 4) {
+      const u16 = (data[p] << 8) | data[p + 1];
+      depths[i] = dMin + (u16 / 65535.0) * span;
+    }
+    return depths;
+  }
+
+  function createSharedMotionAssets(baseUrl, cityMeta) {
+    const assetVer = encodeURIComponent(getAssetVersion());
+    const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || assetVer);
+    const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`);
+    const spriteSheet = loadImage(`sprites/vehicles_sheet.png?v=${assetVer}`);
+    const trafficData = fetchJson(`${baseUrl}/traffic.json?v=${tileVer}`).catch(() => null);
+    const depth = trafficData.then(async (tData) => {
+      if (!tData || !tData.depth_map) return null;
+      try {
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tileVer}`);
+        return {
+          meta: {
+            canvas_px: tData.canvas_px,
+            depth_res: tData.depth_res,
+            depth_min_m: tData.depth_min_m,
+            depth_max_m: tData.depth_max_m,
+            depth_bias_m: tData.depth_bias_m
+          },
+          array: decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
+        };
+      } catch (_) {
+        return null;
+      }
+    });
+    return { spriteMeta, spriteSheet, trafficData, depth };
   }
 
   function showToast(message) {
@@ -1047,12 +1100,18 @@
       stylesData.styles[0];
     state.tileLayer = buildTileLayer(initialStyle).addTo(map);
 
+    const needMotionAssets =
+      (window.TinyWorldTraffic && dom.toggleTraffic) ||
+      (window.TinyWorldTransit && dom.toggleTransit && state.geoProjector);
+    const sharedAssets = needMotionAssets ? createSharedMotionAssets(base, cityMeta) : null;
+
     if (window.TinyWorldTraffic && dom.toggleTraffic) {
       state.showTraffic = dom.toggleTraffic.checked;
       state.trafficController = window.TinyWorldTraffic.create({
         map,
         cityMeta,
         baseUrl: base,
+        sharedAssets,
         enabled: state.showTraffic,
         onReady(stats) {
           state.showTraffic = stats.enabled;
@@ -1080,6 +1139,7 @@
         projector: state.geoProjector,
         baseUrl: base,
         cityId: state.activeCity.id,
+        sharedAssets,
         enabled: state.showTransit,
         onUpdate(stats) {
           if (!dom.transitCount) return;

@@ -184,6 +184,7 @@
       map,
       cityMeta,
       baseUrl,
+      sharedAssets = null,
       enabled = true,
       maxVehicles = 1400,
       onReady,
@@ -566,29 +567,44 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.3"
+        : "3.4"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
-    Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=${tv}`),
-      fetchJson(`sprites/vehicles_meta.json?v=${v}`),
-      loadImage(`sprites/vehicles_sheet.png?v=${v}`)
-    ])
-      .then(async ([tData, sMeta, sheetImg]) => {
-        if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
+    const loadAssetsPromise = sharedAssets
+      ? Promise.all([
+          sharedAssets.trafficData,
+          sharedAssets.spriteMeta,
+          sharedAssets.spriteSheet,
+          sharedAssets.depth
+        ]).then(([tData, sMeta, sheetImg, depthObj]) => {
+          if (!tData || !depthObj || !depthObj.array) {
+            throw new Error("Traffic assets unavailable");
+          }
+          return [tData, sMeta, sheetImg, depthObj.array];
+        })
+      : Promise.all([
+          fetchJson(`${baseUrl}/traffic.json?v=${tv}`),
+          fetchJson(`sprites/vehicles_meta.json?v=${v}`),
+          loadImage(`sprites/vehicles_sheet.png?v=${v}`)
+        ]).then(async ([tData, sMeta, sheetImg]) => {
+          const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
+          return [
+            tData,
+            sMeta,
+            sheetImg,
+            decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
+          ];
+        });
+
+    loadAssetsPromise
+      .then(([tData, sMeta, sheetImg, decodedDepth]) => {
         if (destroyed) return;
 
         trafficData = tData;
         spriteMeta = sMeta;
         spriteSheet = sheetImg;
-        depthArray = decodeDepthRg(
-          depthImg,
-          tData.depth_res,
-          tData.depth_min_m,
-          tData.depth_max_m
-        );
+        depthArray = decodedDepth;
         const lanesArr = tData.lanes || [];
         entryLanes = { motorway: [], surface: [], all: [] };
         for (let li = 0; li < lanesArr.length; li++) {

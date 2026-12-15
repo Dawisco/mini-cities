@@ -132,10 +132,22 @@
     };
   }
 
+  function getAssetVersion() {
+    if (typeof document !== "undefined") {
+      const meta = document.querySelector('meta[name="tinyworld-asset-version"]');
+      const content = meta && meta.getAttribute("content");
+      if (content && content.trim()) {
+        return content.trim();
+      }
+    }
+    return "3.1";
+  }
+
   window.TinyWorldGeo = {
     parseUtmEpsg,
     wgs84ToUtm,
     bearingDegToWorldRad,
-    createProjector
+    createProjector,
+    getAssetVersion
   };
 })();

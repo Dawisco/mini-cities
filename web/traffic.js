@@ -478,14 +478,21 @@
 
     window.__tinyWorldTrafficStats = getStats;
 
+    const v = encodeURIComponent(
+      window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
+        ? window.TinyWorldGeo.getAssetVersion()
+        : "3.1"
+    );
+    const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
+
     Promise.all([
-      fetchJson(`${baseUrl}/traffic.json?v=2.1`),
-      fetchJson("sprites/vehicles_meta.json?v=2.1"),
-      loadImage("sprites/vehicles_sheet.png?v=2.1")
+      fetchJson(`${baseUrl}/traffic.json?v=${tv}`),
+      fetchJson(`sprites/vehicles_meta.json?v=${v}`),
+      loadImage(`sprites/vehicles_sheet.png?v=${v}`)
     ])
       .then(async ([tData, sMeta, sheetImg]) => {
         if (destroyed) return;
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.1`);
+        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
         if (destroyed) return;
 
         trafficData = tData;

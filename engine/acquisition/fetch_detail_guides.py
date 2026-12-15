@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import compute_bboxes, load_config, resolve_path
 from engine.acquisition.fetch_pilot import _upsert_sources_metadata
+from engine.io_utils import stream_download
 
 USGS_NAIP_URLS = (
     "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage",
@@ -66,29 +67,33 @@ def fetch_usgs_naip(
             "interpolation": "RSP_BilinearInterpolation",
             "f": "image",
         }
-        tmp_path = out_path.with_suffix(".tif.tmp")
+        info_box: list[tuple[str, int]] = []
+
+        def _validate_naip(p: Path) -> None:
+            with rasterio.open(p) as src:
+                d = f"{src.width}x{src.height}"
+                b = src.count
+            if b < 4:
+                raise RuntimeError(f"Downloaded NAIP GeoTIFF has {b} bands (< 4)")
+            info_box.append((d, b))
+
         last_err: Exception | None = None
         used_url = USGS_NAIP_URLS[0]
         for idx_url, naip_url in enumerate(USGS_NAIP_URLS):
             try:
-                resp = requests.get(naip_url, params=params, timeout=120)
-                resp.raise_for_status()
-                ctype = resp.headers.get("Content-Type", "").lower()
-                if "json" in ctype or "html" in ctype:
-                    raise RuntimeError(f"Unexpected NAIP response ({ctype}): {resp.text[:300]}")
-                tmp_path.write_bytes(resp.content)
-                with rasterio.open(tmp_path) as src:
-                    dims = f"{src.width}x{src.height}"
-                    bands = src.count
-                if bands < 4:
-                    raise RuntimeError(f"Downloaded NAIP GeoTIFF has {bands} bands (< 4)")
-                tmp_path.replace(out_path)
+                stream_download(
+                    naip_url,
+                    out_path,
+                    params=params,
+                    timeout=(15.0, 120.0),
+                    reject_html_json=True,
+                    validator=_validate_naip,
+                )
+                dims, bands = info_box[-1]
                 used_url = naip_url
                 break
             except Exception as exc:
                 last_err = exc
-                if tmp_path.exists():
-                    tmp_path.unlink(missing_ok=True)
                 if idx_url + 1 < len(USGS_NAIP_URLS):
                     time.sleep(2)
         else:
@@ -113,23 +118,34 @@ def fetch_usgs_naip(
     return out_path, rec
 
 
+def _validate_laz(p: Path) -> None:
+    with laspy.open(p) as fh:
+        _ = fh.header.point_count
+
+
 def _download_ept_laz(ept_base_url: str, key: str, dest: Path, force_download: bool = False) -> Path:
-    if dest.exists() and dest.stat().st_size > 100 and not force_download:
-        return dest
+    if dest.exists() and not force_download:
+        try:
+            if dest.stat().st_size > 100:
+                _validate_laz(dest)
+                return dest
+        except Exception:
+            pass
+        dest.unlink(missing_ok=True)
     url = f"{ept_base_url}/ept-data/{key}.laz"
-    tmp = dest.with_suffix(".laz.tmp")
     last_err: Exception | None = None
     for attempt in range(2):
         try:
-            resp = requests.get(url, timeout=60)
-            resp.raise_for_status()
-            tmp.write_bytes(resp.content)
-            tmp.replace(dest)
+            stream_download(
+                url,
+                dest,
+                timeout=(15.0, 60.0),
+                min_bytes=100,
+                validator=_validate_laz,
+            )
             return dest
         except Exception as exc:
             last_err = exc
-            if tmp.exists():
-                tmp.unlink(missing_ok=True)
             if attempt == 0:
                 time.sleep(1.5)
     raise RuntimeError(f"Failed downloading EPT tile {url}: {last_err}") from last_err

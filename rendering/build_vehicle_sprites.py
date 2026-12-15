@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import shutil
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 from PIL import Image
@@ -18,6 +15,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import resolve_path
+from engine.io_utils import atomic_write_json
+from rendering.common.blender_runner import run_blender_script
 
 
 def build_vehicle_sprites(
@@ -38,12 +37,7 @@ def build_vehicle_sprites(
 
     log_path = frames_dir / "sprite_render_log.json"
     blender_script = resolve_path("rendering/blender/render_vehicle_sprites.py")
-    cmd = [
-        "blender-launcher.exe",
-        "--background",
-        "--python",
-        str(blender_script),
-        "--",
+    script_args = [
         "--style",
         style,
         "--frames-dir",
@@ -56,20 +50,16 @@ def build_vehicle_sprites(
         str(ortho_scale),
         "--samples",
         str(samples),
-        "--log-file",
-        str(log_path),
     ]
     print(f"Rendering {angles}-angle vehicle sprite sheet ({cell_px}px cells)...", flush=True)
-    subprocess.run(cmd, check=True)
-    deadline = time.perf_counter() + timeout_s
-    while not log_path.exists():
-        if time.perf_counter() > deadline:
-            raise TimeoutError(f"Timed out waiting for sprite render log: {log_path}")
-        time.sleep(0.5)
-
-    res = json.loads(log_path.read_text(encoding="utf-8"))
-    if res.get("status") != "ok":
-        raise RuntimeError(f"Sprite render failed:\n{res.get('traceback') or res.get('error')}")
+    res = run_blender_script(
+        blender_script,
+        script_args,
+        log_path,
+        timeout_s=timeout_s,
+        poll_interval_s=0.5,
+        error_label="Sprite render",
+    )
 
     rows = int(res["rows"])
     cols = int(res["cols"])
@@ -96,7 +86,7 @@ def build_vehicle_sprites(
         "types": res["types"],
     }
     meta_path = sprites_dir / "vehicles_meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    atomic_write_json(meta_path, meta, indent=2)
 
     shutil.rmtree(frames_dir, ignore_errors=True)
     print(f"[SPRITES OK] {sheet_path} ({sheet.width}x{sheet.height}, {rows}x{cols} cells) in {res['elapsed_s']}s")

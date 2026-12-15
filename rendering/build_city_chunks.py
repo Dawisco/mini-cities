@@ -6,7 +6,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
-import subprocess
 import sys
 import threading
 import time
@@ -24,7 +23,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import compute_bboxes, load_config, resolve_path
+from engine.io_utils import atomic_write_json
 from rendering.build_city_tiles import _prepare_landmarks_rel, _slice_leaflet_pyramid, _verify_png
+from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
@@ -215,7 +216,7 @@ def _stitch_cells(
         styles_by_id.values(),
         key=lambda s: order.index(s["id"]) if s["id"] in order else 99,
     )
-    styles_path.write_text(json.dumps(styles_manifest, indent=2), encoding="utf-8")
+    atomic_write_json(styles_path, styles_manifest, indent=2)
 
     city_meta = {
         "city_id": city_id,
@@ -234,13 +235,13 @@ def _stitch_cells(
         "cells_rendered": f"{rendered_cells}/{grid_n * grid_n}",
         "attribution": "Overture Maps (ODbL / CDLA Permissive 2.0) · USGS 3DEP (Public Domain)",
     }
-    (city_tiles_root / "city_meta.json").write_text(json.dumps(city_meta, indent=2), encoding="utf-8")
+    atomic_write_json(city_tiles_root / "city_meta.json", city_meta, indent=2)
 
     places_payload = {
         "landmarks": projected_landmarks,
         "buildings": list(buildings_by_id.values()),
     }
-    (city_tiles_root / "places.json").write_text(json.dumps(places_payload, indent=2), encoding="utf-8")
+    atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root)
 
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")
@@ -309,63 +310,52 @@ def main() -> None:
                 tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
             )
             tmp_scene = cells_dir / f"tmp_scene_{tx}_{ty}.json"
-            with export_lock:
-                t_exp = time.perf_counter()
-                export_scene(
-                    cfg,
-                    clip_bbox_metric=clip_bbox,
-                    origin_override=(global_cx, global_cy),
-                    z_min_override=z_min_m,
-                    z_mean_override=z_mean_rel,
-                    out_path_override=tmp_scene,
+            try:
+                with export_lock:
+                    t_exp = time.perf_counter()
+                    export_scene(
+                        cfg,
+                        clip_bbox_metric=clip_bbox,
+                        origin_override=(global_cx, global_cy),
+                        z_min_override=z_min_m,
+                        z_mean_override=z_mean_rel,
+                        out_path_override=tmp_scene,
+                    )
+                    exp_s = time.perf_counter() - t_exp
+
+                script_args = [
+                    "--scene",
+                    str(tmp_scene),
+                    "--style",
+                    args.style,
+                    "--single-cell",
+                    f"{tx},{ty}",
+                    "--cell-out",
+                    str(cell_png),
+                    "--cell-depth-out",
+                    str(cell_depth_png),
+                    "--world-span",
+                    str(world_span_m),
+                    "--grid-n",
+                    str(grid_n),
+                    "--tile-px",
+                    str(cell_px),
+                    "--samples",
+                    str(samples),
+                ]
+                _log(f"[{idx_c}/{total_cells}] Rendering cell ({tx},{ty}) [export={exp_s:.1f}s]...")
+                res = run_blender_script(
+                    blender_script,
+                    script_args,
+                    cell_log,
+                    timeout_s=args.timeout,
+                    poll_interval_s=0.5,
+                    error_label=f"Cell ({tx},{ty}) render",
                 )
-                exp_s = time.perf_counter() - t_exp
-
-            if cell_log.exists():
-                cell_log.unlink()
-            cmd = [
-                "blender-launcher.exe",
-                "--background",
-                "--python",
-                str(blender_script),
-                "--",
-                "--scene",
-                str(tmp_scene),
-                "--style",
-                args.style,
-                "--single-cell",
-                f"{tx},{ty}",
-                "--cell-out",
-                str(cell_png),
-                "--cell-depth-out",
-                str(cell_depth_png),
-                "--world-span",
-                str(world_span_m),
-                "--grid-n",
-                str(grid_n),
-                "--tile-px",
-                str(cell_px),
-                "--samples",
-                str(samples),
-                "--log-file",
-                str(cell_log),
-            ]
-            _log(f"[{idx_c}/{total_cells}] Rendering cell ({tx},{ty}) [export={exp_s:.1f}s]...")
-            subprocess.run(cmd, check=True)
-            deadline = time.perf_counter() + args.timeout
-            while not cell_log.exists():
-                if time.perf_counter() > deadline:
-                    raise TimeoutError(f"Timed out waiting for cell ({tx},{ty}) log: {cell_log}")
-                time.sleep(0.5)
-
-            res = json.loads(cell_log.read_text(encoding="utf-8"))
-            if res.get("status") != "ok":
-                raise RuntimeError(f"Cell ({tx},{ty}) render failed:\n{res.get('traceback') or res.get('error')}")
-            if not _verify_png(cell_png):
-                raise RuntimeError(f"Missing/invalid rendered cell PNG: {cell_png}")
-
-            if tmp_scene.exists():
-                tmp_scene.unlink()
+                if not _verify_png(cell_png):
+                    raise RuntimeError(f"Missing/invalid rendered cell PNG: {cell_png}")
+            finally:
+                tmp_scene.unlink(missing_ok=True)
 
             _log(
                 f"  [CELL OK] ({tx},{ty}) -> render={res['timings_s']['tiles']}s | "

@@ -11,6 +11,7 @@ import math
 import os
 import re
 import struct
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -51,6 +52,8 @@ class _CacheEntry:
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, _CacheEntry] = {}
+_ENV_LOCK = threading.Lock()
+_ENV_FILE_CACHE: dict[str, str] | None = None
 _MARTA_LOOKUP_LOCK = threading.Lock()
 _MARTA_LOOKUP: dict[str, Any] | None = None
 _MARTA_SHAPES: dict[str, Any] | None = None
@@ -64,27 +67,53 @@ _ENV_CANDIDATES = (
 )
 
 
+def _sanitize_error_text(text: str) -> str:
+    """Redact URL query strings and secret key=value tokens from error messages."""
+    cleaned = re.sub(r"(https?://[^\s?]+)\?[^\s\"'<>]+", r"\1?[redacted]", str(text or ""))
+    cleaned = re.sub(
+        r"(?i)(api[_-]?key|token|secret|password)\s*=\s*[^\s&\"',;]+",
+        r"\1=[redacted]",
+        cleaned,
+    )
+    return cleaned
+
+
+def _log_proxy_error(context: str, exc: BaseException) -> None:
+    msg = _sanitize_error_text(str(exc))
+    print(f"[live_feeds] {context}: {type(exc).__name__}: {msg}", file=sys.stderr, flush=True)
+
+
+def _load_env_file_cache() -> dict[str, str]:
+    global _ENV_FILE_CACHE
+    with _ENV_LOCK:
+        if _ENV_FILE_CACHE is not None:
+            return _ENV_FILE_CACHE
+        loaded: dict[str, str] = {}
+        for env_path in _ENV_CANDIDATES:
+            if not env_path.is_file():
+                continue
+            try:
+                for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k_clean = k.strip()
+                    v_clean = v.strip().strip('"').strip("'").strip()
+                    if k_clean and v_clean and k_clean not in loaded:
+                        loaded[k_clean] = v_clean
+            except Exception:
+                continue
+        _ENV_FILE_CACHE = loaded
+        return _ENV_FILE_CACHE
+
+
 def _get_env_secret(key: str) -> str:
-    """Read secret from environment or gitignored local .env file."""
+    """Read secret from environment or cached gitignored local .env file."""
     val = os.environ.get(key, "").strip()
     if val:
         return val
-    for env_path in _ENV_CANDIDATES:
-        if not env_path.is_file():
-            continue
-        try:
-            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-                line = raw_line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                if k.strip() == key:
-                    cleaned = v.strip().strip('"').strip("'").strip()
-                    if cleaned:
-                        return cleaned
-        except Exception:
-            continue
-    return ""
+    return _load_env_file_cache().get(key, "")
 
 
 def _get_marta_lookup() -> dict[str, Any]:
@@ -131,10 +160,17 @@ def _cached_fetch(
             _CACHE[cache_key] = _CacheEntry(fetched_at=fetched_at, payload=dict(fresh))
         return dict(fresh), False, False, fetched_at, None
     except Exception as exc:
+        _log_proxy_error(f"cached_fetch({cache_key})", exc)
         with _CACHE_LOCK:
             entry = _CACHE.get(cache_key)
             if entry is not None and (now - entry.fetched_at) <= max_stale_s:
-                return dict(entry.payload), True, True, entry.fetched_at, str(exc)
+                return (
+                    dict(entry.payload),
+                    True,
+                    True,
+                    entry.fetched_at,
+                    "Upstream feed temporarily unavailable; showing cached data",
+                )
         raise
 
 
@@ -840,7 +876,8 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
             rail_status = "active" if rail_arrivals else "active_empty"
         except Exception as exc:
             rail_status = "pending_or_error"
-            warning = warning or f"Rail feed error: {exc}"
+            _log_proxy_error(f"marta_rail({city_id})", exc)
+            warning = warning or "Live rail feed temporarily unavailable"
 
     rail_demo = False
     if demo_rail and not rail_arrivals:
@@ -1191,11 +1228,18 @@ def handle_api_request(path: str, query_string: str) -> tuple[int, dict[str, Any
         if clean_path == "/api/aircraft":
             raw_rad = params.get("radius_nm", [None])[0]
             rad_val = float(raw_rad) if raw_rad is not None else None
+            if rad_val is not None and not math.isfinite(rad_val):
+                raise ValueError("radius_nm must be finite")
             return get_aircraft(city_id=city_id, radius_nm=rad_val)
         if clean_path == "/api/weather":
             return get_weather(city_id=city_id)
         return 404, {"ok": False, "error": f"Unknown API endpoint: {clean_path}"}
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
-        return 502, {"ok": False, "error": f"Upstream feed error: {exc}"}
+    except ValueError as exc:
+        _log_proxy_error(clean_path, exc)
+        return 400, {"ok": False, "error": "Invalid request parameters"}
+    except (HTTPError, URLError, TimeoutError) as exc:
+        _log_proxy_error(clean_path, exc)
+        return 502, {"ok": False, "error": "Upstream feed temporarily unavailable"}
     except Exception as exc:
-        return 502, {"ok": False, "error": f"Unexpected proxy error: {exc}"}
+        _log_proxy_error(clean_path, exc)
+        return 500, {"ok": False, "error": "Internal proxy error"}

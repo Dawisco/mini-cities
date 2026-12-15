@@ -1014,11 +1014,18 @@
 
     window.__tinyWorldTransitStats = getStats;
 
+    const v = encodeURIComponent(
+      window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
+        ? window.TinyWorldGeo.getAssetVersion()
+        : "3.1"
+    );
+    const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
+
     Promise.all([
-      fetchJson("sprites/vehicles_meta.json?v=2.1"),
-      loadImage("sprites/vehicles_sheet.png?v=2.1"),
-      fetchJson(`${baseUrl}/traffic.json?v=2.1`).catch(() => null),
-      fetchJson("data/marta_shapes.json?v=3.0").catch(() => null)
+      fetchJson(`sprites/vehicles_meta.json?v=${v}`),
+      loadImage(`sprites/vehicles_sheet.png?v=${v}`),
+      fetchJson(`${baseUrl}/traffic.json?v=${tv}`).catch(() => null),
+      fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
     ])
       .then(async ([sMeta, sheetImg, tData, shapesData]) => {
         if (destroyed) return;
@@ -1027,7 +1034,7 @@
         martaShapes = shapesData;
         if (tData && tData.depth_map) {
           try {
-            const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=2.1`);
+            const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
             if (!destroyed) {
               depthMeta = tData;
               depthArray = decodeDepthRg(

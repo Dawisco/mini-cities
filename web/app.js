@@ -121,6 +121,12 @@
       .replace(/'/g, "&#39;");
   }
 
+  function getAssetVersion() {
+    return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
+      ? window.TinyWorldGeo.getAssetVersion()
+      : "3.1";
+  }
+
   async function fetchJson(url) {
     const res = await fetch(url, { cache: "no-cache" });
     if (!res.ok) {
@@ -247,7 +253,8 @@
       state.map.unproject([0, canvasPx], maxZ),
       state.map.unproject([canvasPx, 0], maxZ)
     );
-    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=2.3`;
+    const v = encodeURIComponent(state.cityMeta.tiles_version || getAssetVersion());
+    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=${v}`;
     return L.tileLayer(tileUrl, {
       tileSize: tilePx,
       minZoom: state.cityMeta.min_zoom,
@@ -1003,7 +1010,8 @@
     if (cityMeta.camera_orientation) {
       dom.compassCopy.textContent = `${cityMeta.camera_orientation}. North points up-left (45°).`;
     }
-    dom.minimapImg.src = `${base}/minimap.png`;
+    const tileVer = encodeURIComponent(cityMeta.tiles_version || getAssetVersion());
+    dom.minimapImg.src = `${base}/minimap.png?v=${tileVer}`;
 
     const maxZ = cityMeta.max_zoom;
     const canvasPx = cityMeta.canvas_px;

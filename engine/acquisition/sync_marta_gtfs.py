@@ -14,17 +14,20 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-import json
 import math
 import re
+import sys
 import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
-from urllib.request import Request, urlopen
 
 GTFS_URL = "https://itsmarta.com/google_transit_feed/google_transit.zip"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from engine.io_utils import atomic_write_json, stream_download
 DEFAULT_CACHE_ZIP = PROJECT_ROOT / "data" / "original" / "marta_gtfs" / "google_transit.zip"
 ROUTES_OUT = PROJECT_ROOT / "web" / "data" / "marta_routes.json"
 SHAPES_OUT = PROJECT_ROOT / "web" / "data" / "marta_shapes.json"
@@ -260,14 +263,28 @@ def _simplify_rdp(pts: list[tuple[float, float]], tol: float) -> list[tuple[floa
     return [pts[i] for i, flag in enumerate(keep) if flag]
 
 
+def _validate_zip(p: Path) -> None:
+    with zipfile.ZipFile(p, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"Corrupt ZIP entry: {bad}")
+
+
 def _download_gtfs(dest: Path, refresh: bool) -> Path:
     if dest.exists() and not refresh:
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    req = Request(GTFS_URL, headers={"User-Agent": "TinyWorldMap/1.0 (GTFS sync)"})
-    with urlopen(req, timeout=30.0) as resp:
-        data = resp.read()
-    dest.write_bytes(data)
+        try:
+            _validate_zip(dest)
+            return dest
+        except Exception:
+            dest.unlink(missing_ok=True)
+    stream_download(
+        GTFS_URL,
+        dest,
+        headers={"User-Agent": "TinyWorldMap/1.0 (GTFS sync)"},
+        timeout=(15.0, 45.0),
+        min_bytes=1024,
+        validator=_validate_zip,
+    )
     return dest
 
 
@@ -456,8 +473,8 @@ def main() -> None:
     routes_payload, shapes_payload = build_marta_data(zip_path, tol_deg=args.tol)
 
     ROUTES_OUT.parent.mkdir(parents=True, exist_ok=True)
-    ROUTES_OUT.write_text(json.dumps(routes_payload, separators=(",", ":")), encoding="utf-8")
-    SHAPES_OUT.write_text(json.dumps(shapes_payload, separators=(",", ":")), encoding="utf-8")
+    atomic_write_json(ROUTES_OUT, routes_payload, compact=True)
+    atomic_write_json(SHAPES_OUT, shapes_payload, compact=True)
 
     print(f"Synced MARTA static GTFS from {zip_path}")
     print(f"  routes.json : {len(routes_payload['routes'])} routes, {len(routes_payload['stops'])} stops, {len(routes_payload['rail_corridors'])} rail corridors ({ROUTES_OUT.stat().st_size / 1024:.1f} KB)")

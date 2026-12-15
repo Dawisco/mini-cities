@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import csv
 import io
-import json
+import sys
 import zipfile
 from pathlib import Path
-from urllib.request import Request, urlopen
 
-GTFS_URL = "https://www.itsmarta.com/google_transit_feed/google_transit.zip"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from engine.acquisition.sync_marta_gtfs import DEFAULT_CACHE_ZIP, _download_gtfs
+from engine.io_utils import atomic_write_json
+
 OUT_PATH = REPO_ROOT / "web" / "data" / "marta_routes.json"
 
 LINE_COLORS = {
@@ -138,18 +142,8 @@ def _norm_hex(raw: str | None, fallback: str = "#38BDF8") -> str:
 
 
 def _download_gtfs_zip() -> bytes:
-    req = Request(
-        GTFS_URL,
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            )
-        },
-        method="GET",
-    )
-    with urlopen(req, timeout=25) as resp:
-        return resp.read()
+    zip_path = _download_gtfs(DEFAULT_CACHE_ZIP, refresh=False)
+    return zip_path.read_bytes()
 
 
 def _find_station_coords(stops_rows: list[dict[str, str]], patterns: list[str]) -> tuple[float, float]:
@@ -242,7 +236,7 @@ def build_lookup() -> dict:
 def main() -> None:
     payload = build_lookup()
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    atomic_write_json(OUT_PATH, payload, compact=True)
     n_routes = len(payload["routes"])
     n_stations = sum(len(c["stations"]) for c in payload["rail_corridors"].values())
     print(f"Wrote {OUT_PATH} ({OUT_PATH.stat().st_size} bytes): {n_routes} routes, {n_stations} corridor anchors")

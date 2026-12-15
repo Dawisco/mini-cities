@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-15
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
 - **Active Item:** `7A` — ITP `64×64` Master Frame, Streaming Tile Pyramid, Retire `Basic` Style & Neighborhood Labels (Next)
-- **Last Clean Commit:** `ec4f378` (MARTA Live Rail Track-Circuit GPS + GTFS Enhancements `?v=3.0`)
+- **Last Clean Commit:** `169e94b` / Quick Hardening Fixes (`?v=3.1`)
 
 ---
 
@@ -44,6 +44,7 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
+| `pending` | 2026-12-15 | Pre-`7A` Hardening | Shared `atomic_write_json` & `stream_download`, Blender timeout orphan cleanup, sanitized `/api/*` errors + `.env` cache, unified `?v=3.1` |
 | `ec4f378` | 2026-12-14 | `2B.4` MARTA Live Rail | Live MARTA rail track-circuit GPS, ghost-row filter, monotonic arc-length glide, `tripupdates.pb` ETAs, full-ITP GTFS shapes/corridors & `.env` key (`?v=3.0`) |
 | `5b7407b` | 2026-12-13 | `2B.3` Polish | Moved Atmosphere `Live` tab first, labeled `Traffic Sim (not live)` (`?v=2.7`) |
 | `af764f4` | 2026-12-13 | `2B.3` | Live Aircraft (`adsb.lol` + ground shadows) & NWS Weather / Daylight overlays (`?v=2.6`) |

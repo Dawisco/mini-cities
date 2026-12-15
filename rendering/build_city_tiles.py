@@ -19,6 +19,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+from engine.io_utils import atomic_write_json
+from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
@@ -73,7 +75,7 @@ def _prepare_landmarks_rel(
                     "z_rel": round(float(z_ground + float(lm.get("z_offset_m", 10.0))), 3),
                 }
             )
-    out_path.write_text(json.dumps(prepared, indent=2), encoding="utf-8")
+    atomic_write_json(out_path, prepared, indent=2)
 
 
 def _slice_leaflet_pyramid(master: Image.Image, style_dir: Path, max_zoom: int = 4, tile_px: int = 256) -> int:
@@ -132,53 +134,42 @@ def main() -> None:
     depth_dir.mkdir(parents=True, exist_ok=True)
     depth_out = depth_dir / "depth_full.png"
     log_path = city_tiles_root / f"_{args.style}_tiles_log.json"
+    blender_script = resolve_path("rendering/blender/render_tiles.py")
+    script_args = [
+        "--scene",
+        str(scene_path),
+        "--style",
+        args.style,
+        "--raw-dir",
+        str(raw_dir),
+        "--depth-out",
+        str(depth_out),
+        "--world-span",
+        str(args.world_span),
+        "--grid-n",
+        str(args.grid_n),
+        "--tile-px",
+        str(args.tile_px),
+        "--samples",
+        str(args.samples),
+    ]
+    if curated_rel_path.exists():
+        script_args.extend(["--landmarks-in", str(curated_rel_path)])
+
     if not args.stitch_only:
-        if log_path.exists():
-            log_path.unlink()
-
-        blender_script = resolve_path("rendering/blender/render_tiles.py")
-        cmd = [
-            "blender-launcher.exe",
-            "--background",
-            "--python",
-            str(blender_script),
-            "--",
-            "--scene",
-            str(scene_path),
-            "--style",
-            args.style,
-            "--raw-dir",
-            str(raw_dir),
-            "--depth-out",
-            str(depth_out),
-            "--world-span",
-            str(args.world_span),
-            "--grid-n",
-            str(args.grid_n),
-            "--tile-px",
-            str(args.tile_px),
-            "--samples",
-            str(args.samples),
-            "--log-file",
-            str(log_path),
-        ]
-        if curated_rel_path.exists():
-            cmd.extend(["--landmarks-in", str(curated_rel_path)])
-
         print(f"Launching Blender 5.3.1 4x4 tile render for '{args.city_id}' ({args.style})...")
-        subprocess.run(cmd, check=True)
     else:
         print(f"Waiting to stitch existing Blender render for '{args.city_id}' ({args.style})...")
 
-    deadline = time.perf_counter() + args.timeout
-    while not log_path.exists():
-        if time.perf_counter() > deadline:
-            raise TimeoutError(f"Timed out waiting for Blender log: {log_path}")
-        time.sleep(1.0)
-
-    res = json.loads(log_path.read_text(encoding="utf-8"))
-    if res.get("status") != "ok":
-        raise RuntimeError(f"Blender tile render failed:\n{res.get('traceback') or res.get('error')}")
+    res = run_blender_script(
+        blender_script,
+        script_args,
+        log_path,
+        timeout_s=args.timeout,
+        poll_interval_s=1.0,
+        launch=not args.stitch_only,
+        error_label="Blender tile render",
+    )
 
     # Stitch 4x4 1024x1024 tiles into 4096x4096 master canvas
     full_px = int(res["full_px"])
@@ -240,7 +231,7 @@ def main() -> None:
         styles_by_id.values(),
         key=lambda s: order.index(s["id"]) if s["id"] in order else 99,
     )
-    styles_path.write_text(json.dumps(styles_manifest, indent=2), encoding="utf-8")
+    atomic_write_json(styles_path, styles_manifest, indent=2)
 
     # Write city_meta.json & places.json
     city_meta = {
@@ -259,13 +250,13 @@ def main() -> None:
         "counts": res["counts"],
         "attribution": "Overture Maps (ODbL / CDLA Permissive 2.0) · USGS 3DEP (Public Domain)",
     }
-    (city_tiles_root / "city_meta.json").write_text(json.dumps(city_meta, indent=2), encoding="utf-8")
+    atomic_write_json(city_tiles_root / "city_meta.json", city_meta, indent=2)
 
     places_payload = {
         "landmarks": res["projected_landmarks"],
         "buildings": res["projected_buildings"],
     }
-    (city_tiles_root / "places.json").write_text(json.dumps(places_payload, indent=2), encoding="utf-8")
+    atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root)
 
     tiles_bytes = sum(p.stat().st_size for p in style_tiles_dir.rglob("*.png"))

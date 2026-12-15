@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -14,6 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -54,16 +53,8 @@ def main() -> None:
     out_dir = resolve_path("output/previews")
     depth_dir = resolve_path("output/tiles/_depth")
     log_path = out_dir / f"{prefix}_{args.style}_render_log.json"
-    if log_path.exists():
-        log_path.unlink()
-
     blender_script = resolve_path("rendering/blender/render_city.py")
-    cmd = [
-        "blender-launcher.exe",
-        "--background",
-        "--python",
-        str(blender_script),
-        "--",
+    script_args = [
         "--scene",
         str(scene_path),
         "--style",
@@ -78,28 +69,23 @@ def main() -> None:
         args.closeup_res,
         "--closeup-scale",
         str(args.closeup_scale),
-        "--log-file",
-        str(log_path),
     ]
     if not args.no_depth:
-        cmd.extend(["--export-depth", "--depth-dir", str(depth_dir)])
+        script_args.extend(["--export-depth", "--depth-dir", str(depth_dir)])
     if args.save_blend:
         blend_path = resolve_path(f"rendering/blender/{project_id}_{args.style}.blend")
-        cmd.extend(["--save-blend", str(blend_path)])
+        script_args.extend(["--save-blend", str(blend_path)])
 
     print(f"Launching Blender 5.3.1 ({args.style} style)...")
     t0 = time.perf_counter()
-    subprocess.run(cmd, check=True)
-
-    deadline = time.perf_counter() + args.timeout
-    while not log_path.exists():
-        if time.perf_counter() > deadline:
-            raise TimeoutError(f"Timed out waiting for Blender log: {log_path}")
-        time.sleep(1.0)
-
-    result = json.loads(log_path.read_text(encoding="utf-8"))
-    if result.get("status") != "ok":
-        raise RuntimeError(f"Blender render failed:\n{result.get('traceback') or result.get('error')}")
+    result = run_blender_script(
+        blender_script,
+        script_args,
+        log_path,
+        timeout_s=args.timeout,
+        poll_interval_s=1.0,
+        error_label="Blender render",
+    )
 
     wall_s = time.perf_counter() - t0
     print(f"\n=== Blender Render Complete ({result['blender_version']}, {result['engine']}) ===")

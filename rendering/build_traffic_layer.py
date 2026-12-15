@@ -6,7 +6,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,11 +18,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+from engine.io_utils import atomic_write_json
 from rendering.build_city_chunks import (
     _cell_clip_bbox_metric,
     _compute_global_frame,
     _project_from_basis,
 )
+from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 
 DEPTH_MIN_M = 800.0
@@ -505,14 +506,7 @@ def _run_blender_calibrated_depth(
 
     if world_span_m <= 2600.0:
         log_file = depth_dir / "depth_cal_log.json"
-        if log_file.exists():
-            log_file.unlink()
-        cmd = [
-            "blender-launcher.exe",
-            "--background",
-            "--python",
-            str(blender_script),
-            "--",
+        script_args = [
             "--scene",
             str(scene_json),
             "--style",
@@ -527,19 +521,16 @@ def _run_blender_calibrated_depth(
             str(DEPTH_MIN_M),
             "--d-max",
             str(DEPTH_MAX_M),
-            "--log-file",
-            str(log_file),
         ]
         print(f"Rendering calibrated {depth_res}x{depth_res} depth pass (vehicles excluded)...", flush=True)
-        subprocess.run(cmd, check=True)
-        deadline = time.perf_counter() + 600
-        while not log_file.exists():
-            if time.perf_counter() > deadline:
-                raise TimeoutError(f"Timed out waiting for depth log: {log_file}")
-            time.sleep(0.5)
-        res = json.loads(log_file.read_text(encoding="utf-8"))
-        if res.get("status") != "ok":
-            raise RuntimeError(f"Calibrated depth render failed:\n{res.get('traceback') or res.get('error')}")
+        run_blender_script(
+            blender_script,
+            script_args,
+            log_file,
+            timeout_s=600,
+            poll_interval_s=0.5,
+            error_label="Calibrated depth render",
+        )
         return
 
     # Chunked fallback for very large cities (> 2.6 km)
@@ -558,8 +549,6 @@ def _run_blender_calibrated_depth(
         c_scene = cell_dir / f"tmp_scene_{tx}_{ty}.json"
         c_out = cell_dir / f"cal_{tx}_{ty}.png"
         c_log = cell_dir / f"cal_{tx}_{ty}_log.json"
-        if c_log.exists():
-            c_log.unlink()
         try:
             export_scene(
                 cfg,
@@ -569,12 +558,7 @@ def _run_blender_calibrated_depth(
                 z_mean_override=z_mean_rel,
                 out_path_override=c_scene,
             )
-            cmd = [
-                "blender-launcher.exe",
-                "--background",
-                "--python",
-                str(blender_script),
-                "--",
+            script_args = [
                 "--scene",
                 str(c_scene),
                 "--style",
@@ -593,21 +577,18 @@ def _run_blender_calibrated_depth(
                 str(DEPTH_MIN_M),
                 "--d-max",
                 str(DEPTH_MAX_M),
-                "--log-file",
-                str(c_log),
             ]
-            subprocess.run(cmd, check=True)
-            deadline = time.perf_counter() + 600
-            while not c_log.exists():
-                if time.perf_counter() > deadline:
-                    raise TimeoutError(f"Timed out waiting for cell ({tx},{ty}) depth log")
-                time.sleep(0.5)
+            run_blender_script(
+                blender_script,
+                script_args,
+                c_log,
+                timeout_s=600,
+                poll_interval_s=0.5,
+                error_label=f"Cell ({tx},{ty}) depth",
+            )
         finally:
             if c_scene.exists():
                 c_scene.unlink()
-        res = json.loads(c_log.read_text(encoding="utf-8"))
-        if res.get("status") != "ok":
-            raise RuntimeError(f"Cell ({tx},{ty}) depth failed: {res.get('error')}")
         return tx, ty, c_out
 
     cells = [(tx, ty) for ty in range(grid_n) for tx in range(grid_n)]
@@ -791,7 +772,7 @@ def build_traffic_layer(
         "lanes": lanes,
     }
     out_json = city_tiles_root / "traffic.json"
-    out_json.write_text(json.dumps(traffic_payload, separators=(",", ":")), encoding="utf-8")
+    atomic_write_json(out_json, traffic_payload, compact=True)
 
     by_kind = {}
     for ln in lanes:

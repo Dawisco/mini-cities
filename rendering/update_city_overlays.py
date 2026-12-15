@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+from engine.io_utils import atomic_write_json
 
 IMPORTANT_CLASSES = {
     "civic",
@@ -497,7 +498,7 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
         "buildings": clean_buildings,
         "major_roads": major_roads_out,
     }
-    places_path.write_text(json.dumps(updated_payload, indent=2), encoding="utf-8")
+    atomic_write_json(places_path, updated_payload, indent=2)
 
     audit_payload = {
         "reanchored_towers_count": len(reanchored_towers),
@@ -509,7 +510,7 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     }
     audit_path = resolve_path(f"output/previews/{cfg['project_id']}_label_audit.json")
     audit_path.parent.mkdir(parents=True, exist_ok=True)
-    audit_path.write_text(json.dumps(audit_payload, indent=2), encoding="utf-8")
+    atomic_write_json(audit_path, audit_payload, indent=2)
 
     summary = {
         "landmark_projection_max_err_px": round(max_lm_err, 4),

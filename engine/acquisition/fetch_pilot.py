@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,9 +12,9 @@ import geopandas as gpd
 from overturemaps import core as overture_core
 from pyproj import Transformer
 import rasterio
-import requests
 
 from engine import compute_bboxes, load_config, resolve_path
+from engine.io_utils import atomic_write_json, stream_download
 
 USGS_3DEP_EXPORT_URL = (
     "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -33,7 +34,7 @@ def _upsert_sources_metadata(records: list[dict]) -> None:
     for rec in records:
         existing[rec["dataset_id"]] = rec
     data["datasets"] = sorted(existing.values(), key=lambda r: r["dataset_id"])
-    meta_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    atomic_write_json(meta_path, data, indent=2)
 
 
 def _license_for_overture(overture_type: str) -> str:
@@ -70,7 +71,13 @@ def fetch_overture_type(
             gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs="EPSG:4326")
         elif gdf.crs is None:
             gdf = gdf.set_crs("EPSG:4326")
-        gdf.to_parquet(out_path)
+        tmp_pq = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+        try:
+            gdf.to_parquet(tmp_pq)
+            os.replace(tmp_pq, out_path)
+        except Exception:
+            tmp_pq.unlink(missing_ok=True)
+            raise
         count = len(gdf)
         dt = time.perf_counter() - t0
         print(f"  [downloaded] Overture {overture_type} ({release}): {count} features in {dt:.1f}s")
@@ -121,30 +128,34 @@ def fetch_usgs_dem(
         "f": "image",
     }
 
+    sha256_hex: str | None = None
     if out_path.exists() and not force_download:
         with rasterio.open(out_path) as src:
             dims = f"{src.width}x{src.height}"
         print(f"  [cached] USGS 3DEP DEM: {dims} px -> {out_path.name}")
     else:
         t0 = time.perf_counter()
-        tmp_path = out_path.with_suffix(".tif.tmp")
+        dims_box: list[str] = []
+
+        def _validate_dem(p: Path) -> None:
+            with rasterio.open(p) as src:
+                dims_box.append(f"{src.width}x{src.height}")
+
         last_err: Exception | None = None
         for attempt in range(2):
             try:
-                resp = requests.get(USGS_3DEP_EXPORT_URL, params=params, timeout=60)
-                resp.raise_for_status()
-                ctype = resp.headers.get("Content-Type", "").lower()
-                if "json" in ctype or "html" in ctype:
-                    raise RuntimeError(f"Unexpected USGS response ({ctype}): {resp.text[:300]}")
-                tmp_path.write_bytes(resp.content)
-                with rasterio.open(tmp_path) as src:
-                    dims = f"{src.width}x{src.height}"
-                tmp_path.replace(out_path)
+                _, sha256_hex = stream_download(
+                    USGS_3DEP_EXPORT_URL,
+                    out_path,
+                    params=params,
+                    timeout=(15.0, 60.0),
+                    reject_html_json=True,
+                    validator=_validate_dem,
+                )
+                dims = dims_box[-1]
                 break
             except Exception as exc:
                 last_err = exc
-                if tmp_path.exists():
-                    tmp_path.unlink(missing_ok=True)
                 if attempt == 0:
                     time.sleep(2)
         else:
@@ -153,7 +164,7 @@ def fetch_usgs_dem(
         dt = time.perf_counter() - t0
         print(f"  [downloaded] USGS 3DEP DEM ({dims} px) in {dt:.1f}s")
 
-    return {
+    rec = {
         "dataset_id": dataset_id,
         "project_id": project_id,
         "source": "USGS 3D Elevation Program (3DEP)",
@@ -167,6 +178,9 @@ def fetch_usgs_dem(
         "size_bytes": out_path.stat().st_size,
         "dimensions_px": dims,
     }
+    if sha256_hex is not None:
+        rec["sha256"] = sha256_hex
+    return rec
 
 
 def run_acquisition(cfg: dict, force_download: bool = False) -> list[dict]:

@@ -52,6 +52,7 @@ class _CacheEntry:
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, _CacheEntry] = {}
+_KEY_LOCKS: dict[str, threading.Lock] = {}
 _ENV_LOCK = threading.Lock()
 _ENV_FILE_CACHE: dict[str, str] | None = None
 _MARTA_LOOKUP_LOCK = threading.Lock()
@@ -146,32 +147,41 @@ def _cached_fetch(
     max_stale_s: float,
     fetcher: Callable[[], dict[str, Any]],
 ) -> tuple[dict[str, Any], bool, bool, float, str | None]:
-    """Return (payload, cached, stale, fetched_at, warning) with stale-on-error fallback."""
+    """Return (payload, cached, stale, fetched_at, warning) with single-flight + stale fallback."""
     now = time.time()
     with _CACHE_LOCK:
         entry = _CACHE.get(cache_key)
         if entry is not None and (now - entry.fetched_at) < ttl_s:
             return dict(entry.payload), True, False, entry.fetched_at, None
+        key_lock = _KEY_LOCKS.setdefault(cache_key, threading.Lock())
 
-    try:
-        fresh = fetcher()
-        fetched_at = time.time()
-        with _CACHE_LOCK:
-            _CACHE[cache_key] = _CacheEntry(fetched_at=fetched_at, payload=dict(fresh))
-        return dict(fresh), False, False, fetched_at, None
-    except Exception as exc:
-        _log_proxy_error(f"cached_fetch({cache_key})", exc)
+    with key_lock:
+        now = time.time()
         with _CACHE_LOCK:
             entry = _CACHE.get(cache_key)
-            if entry is not None and (now - entry.fetched_at) <= max_stale_s:
-                return (
-                    dict(entry.payload),
-                    True,
-                    True,
-                    entry.fetched_at,
-                    "Upstream feed temporarily unavailable; showing cached data",
-                )
-        raise
+            if entry is not None and (now - entry.fetched_at) < ttl_s:
+                return dict(entry.payload), True, False, entry.fetched_at, None
+
+        try:
+            fresh = fetcher()
+            fetched_at = time.time()
+            with _CACHE_LOCK:
+                _CACHE[cache_key] = _CacheEntry(fetched_at=fetched_at, payload=dict(fresh))
+            return dict(fresh), False, False, fetched_at, None
+        except Exception as exc:
+            _log_proxy_error(f"cached_fetch({cache_key})", exc)
+            err_now = time.time()
+            with _CACHE_LOCK:
+                entry = _CACHE.get(cache_key)
+                if entry is not None and (err_now - entry.fetched_at) <= max_stale_s:
+                    return (
+                        dict(entry.payload),
+                        True,
+                        True,
+                        entry.fetched_at,
+                        "Upstream feed temporarily unavailable; showing cached data",
+                    )
+            raise
 
 
 def _http_get_bytes(url: str, headers: dict[str, str] | None = None, timeout_s: float = 8.0) -> bytes:

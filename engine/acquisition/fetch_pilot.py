@@ -141,25 +141,19 @@ def fetch_usgs_dem(
             with rasterio.open(p) as src:
                 dims_box.append(f"{src.width}x{src.height}")
 
-        last_err: Exception | None = None
-        for attempt in range(2):
-            try:
-                _, sha256_hex = stream_download(
-                    USGS_3DEP_EXPORT_URL,
-                    out_path,
-                    params=params,
-                    timeout=(15.0, 60.0),
-                    reject_html_json=True,
-                    validator=_validate_dem,
-                )
-                dims = dims_box[-1]
-                break
-            except Exception as exc:
-                last_err = exc
-                if attempt == 0:
-                    time.sleep(2)
-        else:
-            raise RuntimeError(f"USGS 3DEP download failed after retry: {last_err}") from last_err
+        try:
+            _, sha256_hex = stream_download(
+                USGS_3DEP_EXPORT_URL,
+                out_path,
+                params=params,
+                timeout=(15.0, 60.0),
+                reject_html_json=True,
+                validator=_validate_dem,
+                attempts=3,
+            )
+            dims = dims_box[-1]
+        except Exception as exc:
+            raise RuntimeError(f"USGS 3DEP download failed: {exc}") from exc
 
         dt = time.perf_counter() - t0
         print(f"  [downloaded] USGS 3DEP DEM ({dims} px) in {dt:.1f}s")

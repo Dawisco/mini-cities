@@ -10,7 +10,6 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 import pyogrio
-import requests
 from shapely.geometry import Point
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -18,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
+from engine.io_utils import http_get_json
 
 def _read_layer_metric(gpkg_path: Path, layer_name: str, crs_metric: str) -> gpd.GeoDataFrame:
     available = {row[0] for row in pyogrio.list_layers(gpkg_path)}
@@ -126,14 +126,12 @@ def _query_arcgis_hubs(portals: list[dict]) -> list[dict]:
         seen_ids: set[str] = set()
         for q in portal["queries"]:
             try:
-                resp = requests.get(
+                payload = http_get_json(
                     portal["search_api"],
                     params={"q": q, "limit": 5},
-                    timeout=15,
+                    timeout=(10.0, 15.0),
                     headers={"Accept": "application/json"},
                 )
-                resp.raise_for_status()
-                payload = resp.json()
                 for feat in payload.get("features", []):
                     props = feat.get("properties", {})
                     fid = str(feat.get("id") or props.get("id") or props.get("title") or "")

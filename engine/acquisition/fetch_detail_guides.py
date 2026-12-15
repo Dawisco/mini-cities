@@ -15,7 +15,6 @@ import numpy as np
 from pyproj import CRS, Transformer
 import rasterio
 from rasterio.transform import from_origin
-import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -23,7 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import compute_bboxes, load_config, resolve_path
 from engine.acquisition.fetch_pilot import _upsert_sources_metadata
-from engine.io_utils import stream_download
+from engine.io_utils import http_get_json, stream_download
 
 USGS_NAIP_URLS = (
     "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage",
@@ -133,22 +132,18 @@ def _download_ept_laz(ept_base_url: str, key: str, dest: Path, force_download: b
             pass
         dest.unlink(missing_ok=True)
     url = f"{ept_base_url}/ept-data/{key}.laz"
-    last_err: Exception | None = None
-    for attempt in range(2):
-        try:
-            stream_download(
-                url,
-                dest,
-                timeout=(15.0, 60.0),
-                min_bytes=100,
-                validator=_validate_laz,
-            )
-            return dest
-        except Exception as exc:
-            last_err = exc
-            if attempt == 0:
-                time.sleep(1.5)
-    raise RuntimeError(f"Failed downloading EPT tile {url}: {last_err}") from last_err
+    try:
+        stream_download(
+            url,
+            dest,
+            timeout=(15.0, 60.0),
+            min_bytes=100,
+            validator=_validate_laz,
+            attempts=3,
+        )
+        return dest
+    except Exception as exc:
+        raise RuntimeError(f"Failed downloading EPT tile {url}: {exc}") from exc
 
 
 def _detect_vertical_scale(las_crs: CRS | None, sample_zs: np.ndarray, dem_median: float) -> float:
@@ -177,7 +172,7 @@ def _collect_ept_nodes(
     max_depth: int = 10,
 ) -> tuple[list[tuple[str, int]], CRS]:
     """Walk AWS EPT hierarchy and return intersecting (node_key, point_count) up to max_depth."""
-    ept_meta = requests.get(f"{ept_base_url}/ept.json", timeout=20).json()
+    ept_meta = http_get_json(f"{ept_base_url}/ept.json", timeout=(15.0, 20.0))
     bounds = ept_meta["bounds"]
     root_w = float(bounds[3] - bounds[0])
     ept_epsg = ept_meta.get("srs", {}).get("horizontal", "3857")
@@ -187,7 +182,7 @@ def _collect_ept_nodes(
     qx0, qy0 = to_ept.transform(buffered_bbox[0], buffered_bbox[1])
     qx1, qy1 = to_ept.transform(buffered_bbox[2], buffered_bbox[3])
 
-    root_hier = requests.get(f"{ept_base_url}/ept-hierarchy/0-0-0-0.json", timeout=25).json()
+    root_hier = http_get_json(f"{ept_base_url}/ept-hierarchy/0-0-0-0.json", timeout=(15.0, 25.0))
     stack: list[dict[str, int]] = [root_hier]
     hits: list[tuple[str, int]] = []
 
@@ -204,7 +199,7 @@ def _collect_ept_nodes(
             if nx0 + step < qx0 or nx0 > qx1 or ny0 + step < qy0 or ny0 > qy1:
                 continue
             if cnt == -1:
-                sub = requests.get(f"{ept_base_url}/ept-hierarchy/{key}.json", timeout=25).json()
+                sub = http_get_json(f"{ept_base_url}/ept-hierarchy/{key}.json", timeout=(15.0, 25.0))
                 stack.append(sub)
             elif cnt > 0:
                 hits.append((key, int(cnt)))

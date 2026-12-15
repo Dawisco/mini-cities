@@ -6,10 +6,54 @@ import hashlib
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+_SESSION_LOCAL = threading.local()
+_RETRY_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+def get_http_session() -> requests.Session:
+    """Return a thread-local requests.Session configured with exponential backoff."""
+    sess = getattr(_SESSION_LOCAL, "session", None)
+    if sess is not None:
+        return sess
+    retry = Retry(
+        total=4,
+        connect=4,
+        read=4,
+        status=4,
+        backoff_factor=1.0,
+        status_forcelist=_RETRY_STATUS_CODES,
+        allowed_methods=frozenset({"GET", "HEAD"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry, pool_connections=8, pool_maxsize=8)
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": "TinyWorldMap/1.0"})
+    sess.mount("https://", adapter)
+    sess.mount("http://", adapter)
+    _SESSION_LOCAL.session = sess
+    return sess
+
+
+def http_get_json(
+    url: str,
+    *,
+    params: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: tuple[float, float] = (15.0, 30.0),
+) -> Any:
+    """Fetch JSON via the shared retrying HTTP session."""
+    resp = get_http_session().get(url, params=params, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def atomic_write_json(
@@ -38,6 +82,18 @@ def atomic_write_json(
         raise
 
 
+def _is_retryable_download_error(exc: Exception) -> bool:
+    if isinstance(exc, requests.HTTPError):
+        resp = exc.response
+        if resp is not None and 400 <= resp.status_code < 500 and resp.status_code != 429:
+            return False
+        return True
+    if isinstance(exc, requests.RequestException):
+        return True
+    msg = str(exc).lower()
+    return "incomplete download" in msg or "download too small" in msg
+
+
 def stream_download(
     url: str,
     dest: Path,
@@ -48,61 +104,72 @@ def stream_download(
     reject_html_json: bool = False,
     min_bytes: int = 1,
     validator: Callable[[Path], Any] | None = None,
+    attempts: int = 3,
+    backoff_base_s: float = 1.0,
 ) -> tuple[Path, str]:
-    """Stream `url` to a unique temp file, validate size/format, and atomically replace `dest`.
+    """Stream `url` to a unique temp file with retries, validate, and replace `dest`.
 
     Returns (dest, sha256_hex).
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    hasher = hashlib.sha256()
-    written = 0
-    try:
-        with requests.get(
-            url,
-            params=params,
-            headers=headers,
-            timeout=timeout,
-            stream=True,
-        ) as resp:
-            resp.raise_for_status()
-            ctype = resp.headers.get("Content-Type", "").lower()
-            if reject_html_json and ("json" in ctype or "html" in ctype):
-                snippet = resp.text[:300]
-                raise RuntimeError(f"Unexpected response ({ctype}): {snippet}")
+    max_attempts = max(1, int(attempts))
+    last_err: Exception | None = None
 
-            with tmp.open("wb") as fh:
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    fh.write(chunk)
-                    hasher.update(chunk)
-                    written += len(chunk)
-                fh.flush()
-                os.fsync(fh.fileno())
+    for attempt in range(max_attempts):
+        tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        hasher = hashlib.sha256()
+        written = 0
+        try:
+            with get_http_session().get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=timeout,
+                stream=True,
+            ) as resp:
+                resp.raise_for_status()
+                ctype = resp.headers.get("Content-Type", "").lower()
+                if reject_html_json and ("json" in ctype or "html" in ctype):
+                    snippet = resp.text[:300]
+                    raise RuntimeError(f"Unexpected response ({ctype}): {snippet}")
 
-            if written < min_bytes:
-                raise RuntimeError(
-                    f"Download too small from {url}: {written} bytes (< {min_bytes})"
-                )
+                with tmp.open("wb") as fh:
+                    for chunk in resp.iter_content(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        fh.write(chunk)
+                        hasher.update(chunk)
+                        written += len(chunk)
+                    fh.flush()
+                    os.fsync(fh.fileno())
 
-            content_encoding = (resp.headers.get("Content-Encoding") or "").strip().lower()
-            raw_len = resp.headers.get("Content-Length")
-            if raw_len and content_encoding in ("", "identity"):
-                try:
-                    expected_len = int(raw_len)
-                except ValueError:
-                    expected_len = -1
-                if expected_len >= 0 and written != expected_len:
+                if written < min_bytes:
                     raise RuntimeError(
-                        f"Incomplete download from {url}: got {written} bytes, expected {expected_len}"
+                        f"Download too small from {url}: {written} bytes (< {min_bytes})"
                     )
 
-        if validator is not None:
-            validator(tmp)
+                content_encoding = (resp.headers.get("Content-Encoding") or "").strip().lower()
+                raw_len = resp.headers.get("Content-Length")
+                if raw_len and content_encoding in ("", "identity"):
+                    try:
+                        expected_len = int(raw_len)
+                    except ValueError:
+                        expected_len = -1
+                    if expected_len >= 0 and written != expected_len:
+                        raise RuntimeError(
+                            f"Incomplete download from {url}: got {written} bytes, expected {expected_len}"
+                        )
 
-        os.replace(tmp, dest)
-        return dest, hasher.hexdigest()
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+            if validator is not None:
+                validator(tmp)
+
+            os.replace(tmp, dest)
+            return dest, hasher.hexdigest()
+        except Exception as exc:
+            tmp.unlink(missing_ok=True)
+            last_err = exc
+            if attempt + 1 >= max_attempts or not _is_retryable_download_error(exc):
+                raise
+            time.sleep(backoff_base_s * (2**attempt))
+
+    raise RuntimeError(f"Download failed for {url}: {last_err}") from last_err

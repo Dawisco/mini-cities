@@ -1,10 +1,10 @@
 # Tiny World — Live Status & Crash-Recovery Checkpoint
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
-- **Last Updated:** 2026-12-14
+- **Last Updated:** 2026-12-15
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
 - **Active Item:** `7A` — ITP `64×64` Master Frame, Streaming Tile Pyramid, Retire `Basic` Style & Neighborhood Labels (Next)
-- **Last Clean Commit:** `3ff7d48` + rail GPS/monotonic fix (`?v=3.0`)
+- **Last Clean Commit:** `ec4f378` (MARTA Live Rail Track-Circuit GPS + GTFS Enhancements `?v=3.0`)
 
 ---
 
@@ -31,6 +31,7 @@
 | `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | Road Polish (`?v=2.3`) | `2026-12-13 7:31 PM` |
 | `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` graph lanes (`367` edges) | `2A.3` | `2026-12-13 6:24 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
+| `data/original/marta_gtfs/google_transit.zip` & `.env` | Static GTFS cache + active `MARTA_API_KEY` (gitignored) | `ec4f378` | `2026-12-14` (`rail_status: active`, `~28` live trains) |
 
 ---
 
@@ -43,6 +44,7 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
+| `ec4f378` | 2026-12-14 | `2B.4` MARTA Live Rail | Live MARTA rail track-circuit GPS, ghost-row filter, monotonic arc-length glide, `tripupdates.pb` ETAs, full-ITP GTFS shapes/corridors & `.env` key (`?v=3.0`) |
 | `5b7407b` | 2026-12-13 | `2B.3` Polish | Moved Atmosphere `Live` tab first, labeled `Traffic Sim (not live)` (`?v=2.7`) |
 | `af764f4` | 2026-12-13 | `2B.3` | Live Aircraft (`adsb.lol` + ground shadows) & NWS Weather / Daylight overlays (`?v=2.6`) |
 | `4ed17aa` | 2026-12-13 | `2B.2` Polish | Renamed `Live Traffic` → `Traffic Sim`, removed simulated/static road buses so only live MARTA buses show (`?v=2.5`) |

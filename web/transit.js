@@ -135,6 +135,9 @@
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = 0;
     let viewH = 0;
+    let lastStyleW = 0;
+    let lastStyleH = 0;
+    let layoutDirty = true;
 
     function syncCanvasLayout() {
       if (destroyed) return;
@@ -148,8 +151,12 @@
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      canvas.style.width = `${viewW}px`;
-      canvas.style.height = `${viewH}px`;
+      if (viewW !== lastStyleW || viewH !== lastStyleH) {
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+        lastStyleW = viewW;
+        lastStyleH = viewH;
+      }
       const topLeft = map.containerPointToLayerPoint([0, 0]);
       L.DomUtil.setPosition(canvas, topLeft);
     }
@@ -786,7 +793,10 @@
 
     function drawFrame() {
       if (!assetsReady) return;
-      syncCanvasLayout();
+      if (layoutDirty) {
+        syncCanvasLayout();
+        layoutDirty = false;
+      }
       clearCanvas();
       hitTargets = [];
 
@@ -932,11 +942,30 @@
       }
     }
 
+    function shouldAnimate() {
+      return !destroyed && isEnabled && !isZooming && !document.hidden && assetsReady;
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      if (!rafId && shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    }
+
     function tick() {
-      if (destroyed) return;
-      rafId = window.requestAnimationFrame(tick);
-      if (!isEnabled || document.hidden || isZooming) return;
+      rafId = 0;
+      if (!shouldAnimate()) return;
       drawFrame();
+      if (shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
     }
 
     function onMapClick(evt) {
@@ -975,23 +1004,32 @@
 
     function onZoomStart() {
       isZooming = true;
+      stopLoop();
       clearCanvas();
     }
 
     function onZoomEnd() {
       isZooming = false;
-      drawFrame();
+      layoutDirty = true;
+      if (isEnabled) {
+        drawFrame();
+        startLoop();
+      }
     }
 
     function onMoveOrResize() {
+      layoutDirty = true;
       if (!isZooming) {
-        drawFrame();
+        startLoop();
       }
     }
 
     function onVisibilityChange() {
-      if (!document.hidden && isEnabled) {
+      if (document.hidden) {
+        stopLoop();
+      } else if (isEnabled) {
         pollTransit();
+        startLoop();
       }
     }
 
@@ -1017,7 +1055,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.1"
+        : "3.2"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
@@ -1049,21 +1087,22 @@
           }
         }
         assetsReady = true;
-        syncCanvasLayout();
+        layoutDirty = true;
         if (isEnabled) {
           await pollTransit();
           drawFrame();
+          startLoop();
         }
         pollTimer = window.setInterval(() => {
           if (!document.hidden && isEnabled) {
             pollTransit();
           }
         }, POLL_INTERVAL_MS);
-        rafId = window.requestAnimationFrame(tick);
       })
       .catch(() => {
         if (destroyed) return;
         isEnabled = false;
+        stopLoop();
         clearCanvas();
         if (typeof onUnavailable === "function") {
           onUnavailable();
@@ -1074,10 +1113,13 @@
       setEnabled(flag) {
         isEnabled = Boolean(flag);
         if (!isEnabled) {
+          stopLoop();
           clearCanvas();
         } else {
+          layoutDirty = true;
           pollTransit();
           drawFrame();
+          startLoop();
         }
       },
       isEnabled() {
@@ -1090,7 +1132,7 @@
       getStats,
       destroy() {
         destroyed = true;
-        if (rafId) window.cancelAnimationFrame(rafId);
+        stopLoop();
         if (pollTimer) window.clearInterval(pollTimer);
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);

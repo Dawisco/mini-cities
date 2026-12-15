@@ -129,6 +129,9 @@
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = 0;
     let viewH = 0;
+    let lastStyleW = 0;
+    let lastStyleH = 0;
+    let layoutDirty = true;
 
     function syncCanvasLayout() {
       if (destroyed) return;
@@ -142,8 +145,12 @@
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      canvas.style.width = `${viewW}px`;
-      canvas.style.height = `${viewH}px`;
+      if (viewW !== lastStyleW || viewH !== lastStyleH) {
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+        lastStyleW = viewW;
+        lastStyleH = viewH;
+      }
       const topLeft = map.containerPointToLayerPoint([0, 0]);
       L.DomUtil.setPosition(canvas, topLeft);
     }
@@ -499,7 +506,10 @@
 
     function drawFrame() {
       if (destroyed || !isEnabled || isZooming) return;
-      syncCanvasLayout();
+      if (layoutDirty) {
+        syncCanvasLayout();
+        layoutDirty = false;
+      }
       clearCanvas();
 
       const nowMs = performance.now();
@@ -611,12 +621,30 @@
       lastStats.visibleCount = renderList.length;
     }
 
-    function tick() {
-      if (destroyed) return;
-      if (isEnabled && !isZooming && !document.hidden) {
-        drawFrame();
+    function shouldAnimate() {
+      return !destroyed && isEnabled && !isZooming && !document.hidden;
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
       }
-      rafId = window.requestAnimationFrame(tick);
+    }
+
+    function startLoop() {
+      if (!rafId && shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    }
+
+    function tick() {
+      rafId = 0;
+      if (!shouldAnimate()) return;
+      drawFrame();
+      if (shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
     }
 
     function onMapClick(evt) {
@@ -655,21 +683,32 @@
 
     function onZoomStart() {
       isZooming = true;
+      stopLoop();
       clearCanvas();
     }
 
     function onZoomEnd() {
       isZooming = false;
-      drawFrame();
+      layoutDirty = true;
+      if (isEnabled) {
+        drawFrame();
+        startLoop();
+      }
     }
 
     function onMoveOrResize() {
-      if (!isZooming) drawFrame();
+      layoutDirty = true;
+      if (!isZooming) {
+        startLoop();
+      }
     }
 
     function onVisibilityChange() {
-      if (!document.hidden && isEnabled) {
+      if (document.hidden) {
+        stopLoop();
+      } else if (isEnabled) {
         pollAircraft();
+        startLoop();
       }
     }
 
@@ -690,27 +729,30 @@
 
     window.__tinyWorldAircraftStats = getStats;
 
-    syncCanvasLayout();
+    layoutDirty = true;
     if (isEnabled) {
       pollAircraft();
+      startLoop();
     }
     pollTimer = window.setInterval(() => {
       if (!document.hidden && isEnabled) {
         pollAircraft();
       }
     }, POLL_INTERVAL_MS);
-    rafId = window.requestAnimationFrame(tick);
 
     return {
       setEnabled(flag) {
         isEnabled = Boolean(flag);
         if (!isEnabled) {
+          stopLoop();
           selectedId = null;
           hitTargets = [];
           clearCanvas();
         } else {
+          layoutDirty = true;
           pollAircraft();
           drawFrame();
+          startLoop();
         }
       },
       isEnabled() {
@@ -723,7 +765,7 @@
       getStats,
       destroy() {
         destroyed = true;
-        if (rafId) window.cancelAnimationFrame(rafId);
+        stopLoop();
         if (pollTimer) window.clearInterval(pollTimer);
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);

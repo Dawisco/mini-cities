@@ -369,8 +369,41 @@
       ctx.restore();
     }
 
+    function clearCanvas() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function shouldAnimate() {
+      return !destroyed && !document.hidden && getEffectiveCategory() !== "clear";
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      if (!rafId && shouldAnimate()) {
+        lastFrameMs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    }
+
+    function syncLoop() {
+      if (shouldAnimate()) {
+        startLoop();
+      } else {
+        stopLoop();
+        clearCanvas();
+      }
+    }
+
     function notifyUpdate() {
       applyDaylightVisuals();
+      syncLoop();
       if (typeof onUpdate === "function") {
         onUpdate(getState());
       }
@@ -389,13 +422,17 @@
     }
 
     function tick(nowMs) {
-      if (destroyed) return;
+      rafId = 0;
+      if (!shouldAnimate()) {
+        clearCanvas();
+        return;
+      }
       const dtSec = Math.min(0.08, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
       lastFrameMs = nowMs;
-      if (!document.hidden) {
-        drawWeatherFrame(dtSec, nowMs);
+      drawWeatherFrame(dtSec, nowMs);
+      if (shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
       }
-      rafId = window.requestAnimationFrame(tick);
     }
 
     function getState() {
@@ -415,14 +452,20 @@
       syncCanvasSize();
     }
 
+    function onVisibilityChange() {
+      syncLoop();
+    }
+
     map.on("resize", onResize);
     window.addEventListener("resize", onResize);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     window.__tinyWorldWeatherState = getState;
 
     syncCanvasSize();
     seedParticles();
     applyDaylightVisuals();
+    syncLoop();
     pollWeather();
 
     pollTimer = window.setInterval(() => {
@@ -430,7 +473,6 @@
         pollWeather();
       }
     }, POLL_INTERVAL_MS);
-    rafId = window.requestAnimationFrame(tick);
 
     return {
       setTimeMode(mode) {
@@ -449,10 +491,11 @@
       getState,
       destroy() {
         destroyed = true;
-        if (rafId) window.cancelAnimationFrame(rafId);
+        stopLoop();
         if (pollTimer) window.clearInterval(pollTimer);
         map.off("resize", onResize);
         window.removeEventListener("resize", onResize);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
         const tilePane = map.getPane("tilePane");
         if (tilePane) tilePane.style.filter = "";
         if (atmoLayer.parentNode) {

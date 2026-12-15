@@ -205,6 +205,9 @@
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = 0;
     let viewH = 0;
+    let lastStyleW = 0;
+    let lastStyleH = 0;
+    let layoutDirty = true;
 
     function syncCanvasLayout() {
       if (destroyed) return;
@@ -218,8 +221,12 @@
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      canvas.style.width = `${viewW}px`;
-      canvas.style.height = `${viewH}px`;
+      if (viewW !== lastStyleW || viewH !== lastStyleH) {
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+        lastStyleW = viewW;
+        lastStyleH = viewH;
+      }
       const topLeft = map.containerPointToLayerPoint([0, 0]);
       L.DomUtil.setPosition(canvas, topLeft);
     }
@@ -250,7 +257,10 @@
     function drawFrame(dtSec) {
       if (!trafficData || !depthArray || !spriteSheet || !spriteMeta) return;
 
-      syncCanvasLayout();
+      if (layoutDirty) {
+        syncCanvasLayout();
+        layoutDirty = false;
+      }
       clearCanvas();
       if (!isEnabled || isZooming) {
         visibleLastFrame = 0;
@@ -434,38 +444,76 @@
       frameCount++;
     }
 
+    function shouldAnimate() {
+      return Boolean(
+        !destroyed &&
+          isEnabled &&
+          !isZooming &&
+          !document.hidden &&
+          trafficData &&
+          depthArray &&
+          spriteSheet &&
+          spriteMeta
+      );
+    }
+
+    function stopLoop() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function startLoop() {
+      if (!rafId && shouldAnimate()) {
+        lastTs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    }
+
     function tick(now) {
-      if (destroyed) return;
-      rafId = window.requestAnimationFrame(tick);
-      if (!isEnabled || document.hidden || isZooming) {
+      rafId = 0;
+      if (!shouldAnimate()) {
         lastTs = now;
         return;
       }
       const dtSec = lastTs > 0 ? Math.min(0.1, Math.max(0.0, (now - lastTs) / 1000.0)) : 0.016;
       lastTs = now;
       drawFrame(dtSec);
+      if (shouldAnimate()) {
+        rafId = window.requestAnimationFrame(tick);
+      }
     }
 
     function onZoomStart() {
       isZooming = true;
+      stopLoop();
       clearCanvas();
     }
 
     function onZoomEnd() {
       isZooming = false;
+      layoutDirty = true;
       lastTs = performance.now();
-      drawFrame(0);
+      if (isEnabled) {
+        drawFrame(0);
+        startLoop();
+      }
     }
 
     function onMoveOrResize() {
+      layoutDirty = true;
       if (!isZooming) {
-        drawFrame(0);
+        startLoop();
       }
     }
 
     function onVisibilityChange() {
-      if (!document.hidden) {
+      if (document.hidden) {
+        stopLoop();
+      } else {
         lastTs = performance.now();
+        startLoop();
       }
     }
 
@@ -481,7 +529,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.1"
+        : "3.2"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
@@ -517,12 +565,11 @@
           }
         }
         vehicles = buildFleet(lanesArr, sMeta.types || [], maxVehicles);
-        syncCanvasLayout();
+        layoutDirty = true;
         if (isEnabled) {
           drawFrame(0);
+          startLoop();
         }
-        lastTs = performance.now();
-        rafId = window.requestAnimationFrame(tick);
         if (typeof onReady === "function") {
           onReady(getStats());
         }
@@ -530,6 +577,7 @@
       .catch(() => {
         if (destroyed) return;
         isEnabled = false;
+        stopLoop();
         clearCanvas();
         if (typeof onUnavailable === "function") {
           onUnavailable();
@@ -540,11 +588,14 @@
       setEnabled(flag) {
         isEnabled = Boolean(flag);
         if (!isEnabled) {
+          stopLoop();
           clearCanvas();
           visibleLastFrame = 0;
         } else {
+          layoutDirty = true;
           lastTs = performance.now();
           drawFrame(0);
+          startLoop();
         }
       },
       isEnabled() {
@@ -553,7 +604,7 @@
       getStats,
       destroy() {
         destroyed = true;
-        if (rafId) window.cancelAnimationFrame(rafId);
+        stopLoop();
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

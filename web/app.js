@@ -124,7 +124,7 @@
   function getAssetVersion() {
     return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
       ? window.TinyWorldGeo.getAssetVersion()
-      : "3.1";
+      : "3.2";
   }
 
   async function fetchJson(url) {

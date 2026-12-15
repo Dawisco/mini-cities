@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,8 +23,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import compute_bboxes, load_config, resolve_path
-from engine.acquisition.fetch_pilot import _upsert_sources_metadata
+from engine.acquisition.fetch_pilot import _epsg_code, _upsert_sources_metadata
 from engine.io_utils import (
+    atomic_write_json,
     bbox_fingerprint,
     cache_matches,
     http_get_json,
@@ -43,8 +46,10 @@ def fetch_usgs_naip(
     size_px: int = 1200,
     force_download: bool = False,
     out_path: Path | None = None,
+    crs_metric: str = "EPSG:32616",
+    res_m: float | None = None,
 ) -> tuple[Path, dict]:
-    """Download 4-band RGB+NIR USDA NAIP GeoTIFF for the buffered bbox."""
+    """Download 4-band RGB+NIR USDA NAIP GeoTIFF in metric CRS with square pixels."""
     out_dir = resolve_path("data/original/imagery")
     out_dir.mkdir(parents=True, exist_ok=True)
     if out_path is None:
@@ -73,11 +78,40 @@ def fetch_usgs_naip(
         print(f"  [cached] USDA NAIP Imagery: {dims} px, {bands} bands -> {out_path.name}")
     else:
         t0 = time.perf_counter()
+        epsg = _epsg_code(crs_metric)
+        to_m = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+        corners_m = [
+            to_m.transform(lon, lat)
+            for lon in (buffered_bbox[0], buffered_bbox[2])
+            for lat in (buffered_bbox[1], buffered_bbox[3])
+        ]
+        x_min = min(p[0] for p in corners_m)
+        y_min = min(p[1] for p in corners_m)
+        x_max = max(p[0] for p in corners_m)
+        y_max = max(p[1] for p in corners_m)
+        span_x = max(1.0, x_max - x_min)
+        span_y = max(1.0, y_max - y_min)
+        if res_m is not None:
+            width_px = max(128, int(round(span_x / float(res_m))))
+            height_px = max(128, int(round(span_y / float(res_m))))
+            if max(width_px, height_px) > 4096:
+                raise ValueError(
+                    f"Requested NAIP size {width_px}x{height_px} exceeds 4096 px cap at "
+                    f"{res_m} m/px; acquire NAIP per sector instead."
+                )
+        else:
+            if span_x >= span_y:
+                width_px = int(size_px)
+                height_px = max(128, int(round(size_px * (span_y / span_x))))
+            else:
+                height_px = int(size_px)
+                width_px = max(128, int(round(size_px * (span_x / span_y))))
+
         params = {
-            "bbox": f"{buffered_bbox[0]},{buffered_bbox[1]},{buffered_bbox[2]},{buffered_bbox[3]}",
-            "bboxSR": "4326",
-            "imageSR": "4326",
-            "size": f"{size_px},{size_px}",
+            "bbox": f"{x_min:.3f},{y_min:.3f},{x_max:.3f},{y_max:.3f}",
+            "bboxSR": epsg,
+            "imageSR": epsg,
+            "size": f"{width_px},{height_px}",
             "format": "tiff",
             "pixelType": "U8",
             "interpolation": "RSP_BilinearInterpolation",
@@ -203,23 +237,55 @@ def _detect_vertical_scale(las_crs: CRS | None, sample_zs: np.ndarray, dem_media
     return 1.0
 
 
+def _cached_ept_json(
+    url: str,
+    cache_path: Path | None,
+    timeout: tuple[float, float] = (15.0, 25.0),
+) -> dict:
+    """Return parsed EPT JSON, reading/persisting locally when `cache_path` is provided."""
+    if cache_path is not None and cache_path.exists():
+        try:
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            cache_path.unlink(missing_ok=True)
+    data = http_get_json(url, timeout=timeout)
+    if cache_path is not None:
+        atomic_write_json(cache_path, data, compact=True)
+    return data
+
+
 def _collect_ept_nodes(
     ept_base_url: str,
     buffered_bbox: tuple[float, float, float, float],
     max_depth: int = 10,
+    cache_dir: Path | None = None,
 ) -> tuple[list[tuple[str, int]], CRS]:
-    """Walk AWS EPT hierarchy and return intersecting (node_key, point_count) up to max_depth."""
-    ept_meta = http_get_json(f"{ept_base_url}/ept.json", timeout=(15.0, 20.0))
+    """Walk AWS EPT hierarchy (cached locally) and return intersecting (node_key, point_count)."""
+    ept_meta = _cached_ept_json(
+        f"{ept_base_url}/ept.json",
+        (cache_dir / "ept.json") if cache_dir is not None else None,
+        timeout=(15.0, 20.0),
+    )
     bounds = ept_meta["bounds"]
     root_w = float(bounds[3] - bounds[0])
-    ept_epsg = ept_meta.get("srs", {}).get("horizontal", "3857")
-    ept_crs = CRS.from_user_input(f"EPSG:{ept_epsg}")
+    srs = ept_meta.get("srs", {})
+    if srs.get("wkt"):
+        ept_crs = CRS.from_wkt(srs["wkt"])
+    else:
+        ept_epsg = srs.get("horizontal", "3857")
+        ept_crs = CRS.from_user_input(f"EPSG:{ept_epsg}")
 
     to_ept = Transformer.from_crs("EPSG:4326", ept_crs, always_xy=True)
     qx0, qy0 = to_ept.transform(buffered_bbox[0], buffered_bbox[1])
     qx1, qy1 = to_ept.transform(buffered_bbox[2], buffered_bbox[3])
 
-    root_hier = http_get_json(f"{ept_base_url}/ept-hierarchy/0-0-0-0.json", timeout=(15.0, 25.0))
+    root_hier = _cached_ept_json(
+        f"{ept_base_url}/ept-hierarchy/0-0-0-0.json",
+        (cache_dir / "0-0-0-0.json") if cache_dir is not None else None,
+        timeout=(15.0, 25.0),
+    )
     stack: list[dict[str, int]] = [root_hier]
     hits: list[tuple[str, int]] = []
 
@@ -236,11 +302,67 @@ def _collect_ept_nodes(
             if nx0 + step < qx0 or nx0 > qx1 or ny0 + step < qy0 or ny0 > qy1:
                 continue
             if cnt == -1:
-                sub = http_get_json(f"{ept_base_url}/ept-hierarchy/{key}.json", timeout=(15.0, 25.0))
+                sub = _cached_ept_json(
+                    f"{ept_base_url}/ept-hierarchy/{key}.json",
+                    (cache_dir / f"{key}.json") if cache_dir is not None else None,
+                    timeout=(15.0, 25.0),
+                )
                 stack.append(sub)
             elif cnt > 0:
                 hits.append((key, int(cnt)))
     return hits, ept_crs
+
+
+def _validate_dsm_against_dem(
+    dsm_path: Path,
+    dem_path: Path,
+    crs_metric: str,
+    *,
+    min_expected_ndsm_m: float = 10.0,
+    max_expected_ndsm_m: float = 500.0,
+    max_samples: int = 200_000,
+) -> tuple[float, float, float, float]:
+    """Validate DSM coverage and sampled nDSM (DSM - DEM) in bounded RAM."""
+    with rasterio.open(dem_path) as dem_src:
+        dem_arr = dem_src.read(1).astype(np.float64)
+        dem_nodata = dem_src.nodata
+        valid_dem = np.isfinite(dem_arr) if dem_nodata is None else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
+        dem_median = float(np.median(dem_arr[valid_dem]))
+        dem_crs = str(dem_src.crs)
+        dem_inv = ~dem_src.transform
+        dem_h, dem_w = dem_arr.shape
+
+    with rasterio.open(dsm_path) as dsm_src:
+        dsm_arr = dsm_src.read(1)
+        nd = dsm_src.nodata
+        valid_mask = np.isfinite(dsm_arr) & (dsm_arr != nd) if nd is not None else np.isfinite(dsm_arr)
+        coverage_pct = float(valid_mask.mean() * 100.0)
+        flat_idx = np.flatnonzero(valid_mask)
+        if len(flat_idx) == 0:
+            raise RuntimeError(f"DSM contains zero valid pixels: {dsm_path}")
+        if len(flat_idx) > max_samples:
+            step = max(1, len(flat_idx) // max_samples)
+            flat_idx = flat_idx[::step][:max_samples]
+        rs, cs = np.divmod(flat_idx, dsm_src.width)
+        xs_m, ys_m = rasterio.transform.xy(dsm_src.transform, rs, cs)
+        to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
+        dxs, dys = to_dem.transform(np.asarray(xs_m), np.asarray(ys_m))
+        dcols, drows = dem_inv * (np.asarray(dxs), np.asarray(dys))
+        ci = np.clip(np.round(dcols).astype(int), 0, dem_w - 1)
+        ri = np.clip(np.round(drows).astype(int), 0, dem_h - 1)
+        sampled_dsm = dsm_arr[rs, cs]
+        ndsm = sampled_dsm - dem_arr[ri, ci]
+        max_ndsm = float(np.percentile(ndsm, 99.99))
+        med_dsm = float(np.median(sampled_dsm))
+
+    if coverage_pct < 95.0:
+        raise RuntimeError(f"DSM coverage too low: {coverage_pct:.2f}% < 95%")
+    if not (min_expected_ndsm_m <= max_ndsm <= max_expected_ndsm_m):
+        raise RuntimeError(
+            f"Unexpected max(DSM - DEM) = {max_ndsm:.1f}m "
+            f"(expected {min_expected_ndsm_m}..{max_expected_ndsm_m}m)"
+        )
+    return coverage_pct, med_dsm, max_ndsm, dem_median
 
 
 def fetch_usgs_lidar_dsm(
@@ -295,7 +417,12 @@ def fetch_usgs_lidar_dsm(
         return out_dsm_path, rec
 
     t_collect = time.perf_counter()
-    nodes, ept_crs = _collect_ept_nodes(ept_base_url, buffered_bbox, max_depth=10)
+    nodes, ept_crs = _collect_ept_nodes(
+        ept_base_url,
+        buffered_bbox,
+        max_depth=10,
+        cache_dir=lidar_cache_dir / "_ept_meta",
+    )
     if not nodes:
         raise RuntimeError("No USGS AWS EPT LiDAR nodes found intersecting bbox")
     total_expected_pts = sum(c for _, c in nodes)
@@ -336,6 +463,11 @@ def fetch_usgs_lidar_dsm(
     if out_dsm_path.exists() and not force_download:
         print(f"  [cached] LiDAR DSM: {width}x{height} px -> {out_dsm_path.name}")
     else:
+        if width * height > 25_000_000:
+            raise ValueError(
+                f"Requested DSM grid {width}x{height} ({width * height:,} px) exceeds 25M px cap; "
+                "rasterize DSM per sector instead."
+            )
         t0 = time.perf_counter()
         nodata = -9999.0
         dsm = np.full((height, width), nodata, dtype=np.float32)
@@ -346,31 +478,36 @@ def fetch_usgs_lidar_dsm(
         total_pts_used = 0
 
         for laz_p in laz_paths:
-            las = laspy.read(laz_p)
-            zs = np.asarray(las.z, dtype=np.float64)
-            z_scale = _detect_vertical_scale(ept_crs, zs[: min(5000, len(zs))], dem_median)
-            if z_scale != 1.0:
-                zs = zs * z_scale
+            z_scale: float | None = None
+            with laspy.open(laz_p) as las_fh:
+                for chunk in las_fh.chunk_iterator(500_000):
+                    zs = np.asarray(chunk.z, dtype=np.float64)
+                    if len(zs) == 0:
+                        continue
+                    if z_scale is None:
+                        z_scale = _detect_vertical_scale(ept_crs, zs[: min(5000, len(zs))], dem_median)
+                    if z_scale != 1.0:
+                        zs = zs * z_scale
 
-            cls_arr = np.asarray(las.classification)
-            keep = (cls_arr != 7) & (cls_arr != 18) & (zs >= z_min_clip) & (zs <= z_max_clip)
-            if not np.any(keep):
-                continue
+                    cls_arr = np.asarray(chunk.classification)
+                    keep = (cls_arr != 7) & (cls_arr != 18) & (zs >= z_min_clip) & (zs <= z_max_clip)
+                    if not np.any(keep):
+                        continue
 
-            xs_w, ys_w = xf_to_metric.transform(
-                np.asarray(las.x, dtype=np.float64)[keep],
-                np.asarray(las.y, dtype=np.float64)[keep],
-            )
-            zs_k = zs[keep].astype(np.float32)
+                    xs_w, ys_w = xf_to_metric.transform(
+                        np.asarray(chunk.x, dtype=np.float64)[keep],
+                        np.asarray(chunk.y, dtype=np.float64)[keep],
+                    )
+                    zs_k = zs[keep].astype(np.float32)
 
-            cols = np.floor((xs_w - x_min) / res_m).astype(np.int64)
-            rows = np.floor((y_max - ys_w) / res_m).astype(np.int64)
-            in_grid = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
-            if not np.any(in_grid):
-                continue
+                    cols = np.floor((xs_w - x_min) / res_m).astype(np.int64)
+                    rows = np.floor((y_max - ys_w) / res_m).astype(np.int64)
+                    in_grid = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
+                    if not np.any(in_grid):
+                        continue
 
-            np.maximum.at(dsm, (rows[in_grid], cols[in_grid]), zs_k[in_grid])
-            total_pts_used += int(np.count_nonzero(in_grid))
+                    np.maximum.at(dsm, (rows[in_grid], cols[in_grid]), zs_k[in_grid])
+                    total_pts_used += int(np.count_nonzero(in_grid))
 
         # Fill small nodata gaps (2 passes of 3x3 valid neighbor mean)
         for _ in range(2):
@@ -394,55 +531,43 @@ def fetch_usgs_lidar_dsm(
             dsm = np.where(fill_mask, (sum_nb / np.maximum(cnt_nb, 1.0)).astype(np.float32), dsm)
 
         out_dsm_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_out = out_dsm_path.with_suffix(".tif.tmp")
-        with rasterio.open(
-            tmp_out,
-            "w",
-            driver="GTiff",
-            height=height,
-            width=width,
-            count=1,
-            dtype="float32",
-            crs=crs_metric,
-            transform=transform,
-            nodata=nodata,
-            compress="deflate",
-        ) as dst:
-            dst.write(dsm, 1)
-        tmp_out.replace(out_dsm_path)
+        tmp_out = out_dsm_path.with_name(f".{out_dsm_path.name}.{os.getpid()}.tmp")
+        try:
+            with rasterio.open(
+                tmp_out,
+                "w",
+                driver="GTiff",
+                height=height,
+                width=width,
+                count=1,
+                dtype="float32",
+                crs=crs_metric,
+                transform=transform,
+                nodata=nodata,
+                compress="deflate",
+            ) as dst:
+                dst.write(dsm, 1)
+            tmp_out.replace(out_dsm_path)
+        except Exception:
+            tmp_out.unlink(missing_ok=True)
+            raise
         print(
             f"  [rasterized] 1.5m LiDAR DSM ({width}x{height} px, {total_pts_used:,} pts) "
             f"in {time.perf_counter() - t0:.1f}s -> {out_dsm_path.name}"
         )
 
-    # Validate DSM coverage & max(DSM - DEM) against DEM
-    with rasterio.open(out_dsm_path) as dsm_src:
-        dsm_arr = dsm_src.read(1)
-        nd = dsm_src.nodata
-        valid_mask = np.isfinite(dsm_arr) & (dsm_arr != nd)
-        coverage_pct = float(valid_mask.mean() * 100.0)
-        rs, cs = np.where(valid_mask)
-        xs_m, ys_m = rasterio.transform.xy(dsm_src.transform, rs, cs)
-        to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
-        dxs, dys = to_dem.transform(np.asarray(xs_m), np.asarray(ys_m))
-        dcols, drows = dem_inv * (np.asarray(dxs), np.asarray(dys))
-        ci = np.clip(np.round(dcols).astype(int), 0, dem_w - 1)
-        ri = np.clip(np.round(drows).astype(int), 0, dem_h - 1)
-        ndsm = dsm_arr[rs, cs] - dem_arr[ri, ci]
-        max_ndsm = float(np.percentile(ndsm, 99.99))
-        med_dsm = float(np.median(dsm_arr[rs, cs]))
-
+    # Validate DSM coverage & sampled max(DSM - DEM) against DEM
+    coverage_pct, med_dsm, max_ndsm, dem_median = _validate_dsm_against_dem(
+        out_dsm_path,
+        dem_path,
+        crs_metric,
+        min_expected_ndsm_m=min_expected_ndsm_m,
+        max_expected_ndsm_m=max_expected_ndsm_m,
+    )
     print(
         f"  [verified] DSM coverage={coverage_pct:.2f}% | median_dsm={med_dsm:.1f}m "
         f"(dem_median={dem_median:.1f}m) | p99.99(DSM-DEM)={max_ndsm:.1f}m"
     )
-    if coverage_pct < 95.0:
-        raise RuntimeError(f"DSM coverage too low: {coverage_pct:.2f}% < 95%")
-    if not (min_expected_ndsm_m <= max_ndsm <= max_expected_ndsm_m):
-        raise RuntimeError(
-            f"Unexpected max(DSM - DEM) = {max_ndsm:.1f}m "
-            f"(expected {min_expected_ndsm_m}..{max_expected_ndsm_m}m)"
-        )
 
     write_cache_manifest(
         out_dsm_path,
@@ -499,6 +624,8 @@ def main() -> None:
         size_px=int(dg.get("naip_size_px", 1200)),
         force_download=args.force,
         out_path=naip_out,
+        crs_metric=cfg["crs_metric"],
+        res_m=dg.get("naip_res_m"),
     )
     records = [naip_rec]
 

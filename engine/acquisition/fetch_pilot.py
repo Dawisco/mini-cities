@@ -123,6 +123,16 @@ def fetch_overture_type(
     }
 
 
+def _epsg_code(crs_str: str) -> str:
+    """Extract numeric EPSG code from e.g. 'EPSG:32616'."""
+    s = str(crs_str or "").strip()
+    if ":" in s:
+        prefix, code = s.split(":", 1)
+        if prefix.upper() == "EPSG" and code.isdigit():
+            return code
+    raise ValueError(f"Expected 'EPSG:<code>' metric CRS, got: {crs_str!r}")
+
+
 def fetch_usgs_dem(
     project_id: str,
     buffered_bbox: tuple[float, float, float, float],
@@ -136,16 +146,29 @@ def fetch_usgs_dem(
     out_path = out_dir / f"{project_id}_usgs_3dep.tif"
     dataset_id = f"{project_id}_usgs_3dep"
 
+    epsg = _epsg_code(crs_metric)
     transformer = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
-    x_min, y_min = transformer.transform(buffered_bbox[0], buffered_bbox[1])
-    x_max, y_max = transformer.transform(buffered_bbox[2], buffered_bbox[3])
-    width_px = max(128, min(2048, int(round(abs(x_max - x_min) / pixel_resolution_m))))
-    height_px = max(128, min(2048, int(round(abs(y_max - y_min) / pixel_resolution_m))))
+    corners_m = [
+        transformer.transform(lon, lat)
+        for lon in (buffered_bbox[0], buffered_bbox[2])
+        for lat in (buffered_bbox[1], buffered_bbox[3])
+    ]
+    x_min = min(p[0] for p in corners_m)
+    y_min = min(p[1] for p in corners_m)
+    x_max = max(p[0] for p in corners_m)
+    y_max = max(p[1] for p in corners_m)
+    width_px = max(128, int(round((x_max - x_min) / pixel_resolution_m)))
+    height_px = max(128, int(round((y_max - y_min) / pixel_resolution_m)))
+    if max(width_px, height_px) > 4096:
+        raise ValueError(
+            f"Requested DEM size {width_px}x{height_px} exceeds 4096 px cap at "
+            f"{pixel_resolution_m} m/px; acquire DEM per sector instead."
+        )
 
     params = {
-        "bbox": f"{buffered_bbox[0]},{buffered_bbox[1]},{buffered_bbox[2]},{buffered_bbox[3]}",
-        "bboxSR": "4326",
-        "imageSR": "4326",
+        "bbox": f"{x_min:.3f},{y_min:.3f},{x_max:.3f},{y_max:.3f}",
+        "bboxSR": epsg,
+        "imageSR": epsg,
         "size": f"{width_px},{height_px}",
         "format": "tiff",
         "pixelType": "F32",

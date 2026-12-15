@@ -15,6 +15,7 @@ import numpy as np
 import pyogrio
 from pyproj import Transformer
 import rasterio
+from rasterio.windows import Window, from_bounds as window_from_bounds
 from shapely import constrained_delaunay_triangles, contains_xy, dwithin, points, segmentize
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import nearest_points, substring, unary_union
@@ -508,6 +509,55 @@ def _extend_line_end(ln: LineString, extend_start: bool, extend_end: bool, dist_
     return LineString(coords)
 
 
+def _metric_bbox_to_crs_bounds(
+    bbox_metric: tuple[float, float, float, float],
+    crs_metric: str,
+    target_crs: str,
+) -> tuple[float, float, float, float]:
+    """Project all 4 corners of a metric bbox into `target_crs` and return outer envelope."""
+    if str(target_crs) == str(crs_metric):
+        return (
+            float(bbox_metric[0]),
+            float(bbox_metric[1]),
+            float(bbox_metric[2]),
+            float(bbox_metric[3]),
+        )
+    xf = Transformer.from_crs(crs_metric, str(target_crs), always_xy=True)
+    pts = [
+        xf.transform(x, y)
+        for x in (bbox_metric[0], bbox_metric[2])
+        for y in (bbox_metric[1], bbox_metric[3])
+    ]
+    return (
+        min(p[0] for p in pts),
+        min(p[1] for p in pts),
+        max(p[0] for p in pts),
+        max(p[1] for p in pts),
+    )
+
+
+def _read_raster_window(
+    src: rasterio.DatasetReader,
+    bbox_metric: tuple[float, float, float, float],
+    crs_metric: str,
+    indexes: int | list[int],
+    *,
+    pad_px: int = 4,
+    min_size: int = 1,
+):
+    """Read a padded, clamped raster window covering `bbox_metric` plus its transform."""
+    rminx, rminy, rmaxx, rmaxy = _metric_bbox_to_crs_bounds(bbox_metric, crs_metric, str(src.crs))
+    win = window_from_bounds(rminx, rminy, rmaxx, rmaxy, transform=src.transform)
+    col_off = max(0, int(np.floor(win.col_off)) - pad_px)
+    row_off = max(0, int(np.floor(win.row_off)) - pad_px)
+    col_end = min(src.width, int(np.ceil(win.col_off + win.width)) + pad_px)
+    row_end = min(src.height, int(np.ceil(win.row_off + win.height)) + pad_px)
+    if (col_end - col_off) < min_size or (row_end - row_off) < min_size:
+        return None, None
+    clamped = Window(col_off, row_off, col_end - col_off, row_end - row_off)
+    return src.read(indexes, window=clamped), src.window_transform(clamped)
+
+
 def export_scene(
     cfg: dict,
     clip_bbox_metric: tuple[float, float, float, float] | None = None,
@@ -540,15 +590,35 @@ def export_scene(
         bminx, bminy, bmaxx, bmaxy = buf_poly.bounds
         active_poly = buf_poly
 
+    grid_pad_m = 160.0 if clip_bbox_metric is not None else 750.0
+    grid_n = 96 if clip_bbox_metric is not None else 140
+
     # Open DEM, lightly smooth pixel micro-noise, and build exact bilinear terrain grid
     with rasterio.open(dem_path) as dem_src:
-        dem_arr = dem_src.read(1).astype(np.float64)
         dem_nodata = dem_src.nodata
-        valid_mask = np.isfinite(dem_arr) if dem_nodata is None else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
-        dem_z_min = float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0
-        dem_z_mean_rel = float(dem_arr[valid_mask].mean() - dem_z_min) if valid_mask.any() else 10.0
-        z_min_m = float(z_min_override) if z_min_override is not None else dem_z_min
-        z_mean_rel = float(z_mean_override) if z_mean_override is not None else dem_z_mean_rel
+        if clip_bbox_metric is not None and z_min_override is not None and z_mean_override is not None:
+            dem_query_bbox = (bminx - grid_pad_m, bminy - grid_pad_m, bmaxx + grid_pad_m, bmaxy + grid_pad_m)
+            win_arr, win_tf = _read_raster_window(
+                dem_src, dem_query_bbox, crs_metric, 1, pad_px=6, min_size=2
+            )
+            if win_arr is not None:
+                dem_arr = win_arr.astype(np.float64)
+                dem_transform = win_tf
+            else:
+                dem_arr = dem_src.read(1).astype(np.float64)
+                dem_transform = dem_src.transform
+            z_min_m = float(z_min_override)
+            z_mean_rel = float(z_mean_override)
+            valid_mask = np.isfinite(dem_arr) if dem_nodata is None else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
+        else:
+            dem_arr = dem_src.read(1).astype(np.float64)
+            dem_transform = dem_src.transform
+            valid_mask = np.isfinite(dem_arr) if dem_nodata is None else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
+            dem_z_min = float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0
+            dem_z_mean_rel = float(dem_arr[valid_mask].mean() - dem_z_min) if valid_mask.any() else 10.0
+            z_min_m = float(z_min_override) if z_min_override is not None else dem_z_min
+            z_mean_rel = float(z_mean_override) if z_mean_override is not None else dem_z_mean_rel
+
         dem_clean = np.where(valid_mask, dem_arr - z_min_m, z_mean_rel)
         for _ in range(2):
             p = np.pad(dem_clean, 1, mode="edge")
@@ -558,7 +628,7 @@ def export_scene(
                 + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
             ) / 9.0
         dem_crs = str(dem_src.crs)
-        dem_inv = ~dem_src.transform
+        dem_inv = ~dem_transform
         dem_h, dem_w = dem_clean.shape
 
     to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
@@ -577,11 +647,21 @@ def export_scene(
         return (1 - fr) * ((1 - fc) * v00 + fc * v10) + fr * ((1 - fc) * v01 + fc * v11)
 
     available_layers = {row[0] for row in pyogrio.list_layers(gpkg_path)}
+    bbox_by_crs: dict[str, tuple[float, float, float, float]] = {}
 
     def _read(name: str, clip_geoms: bool = False) -> gpd.GeoDataFrame:
         if name not in available_layers:
             return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric)
-        gdf = gpd.read_file(gpkg_path, layer=name)
+        if clip_bbox_metric is not None:
+            info = pyogrio.read_info(gpkg_path, layer=name)
+            layer_crs = str(info.get("crs") or "EPSG:4326")
+            layer_bbox = bbox_by_crs.get(layer_crs)
+            if layer_bbox is None:
+                layer_bbox = _metric_bbox_to_crs_bounds(clip_bbox_metric, crs_metric, layer_crs)
+                bbox_by_crs[layer_crs] = layer_bbox
+            gdf = gpd.read_file(gpkg_path, layer=name, bbox=layer_bbox, engine="pyogrio")
+        else:
+            gdf = gpd.read_file(gpkg_path, layer=name, engine="pyogrio")
         if len(gdf) == 0:
             return gdf.set_crs(crs_metric, allow_override=True)
         gdf = gdf.to_crs(crs_metric)
@@ -593,8 +673,6 @@ def export_scene(
         return gdf
 
     # 1. Terrain mesh grid (padded around bounds so 45-deg isometric tile corners stay grounded)
-    grid_pad_m = 160.0 if clip_bbox_metric is not None else 750.0
-    grid_n = 96 if clip_bbox_metric is not None else 140
     gx_world = np.linspace(bminx - grid_pad_m, bmaxx + grid_pad_m, grid_n)
     gy_world = np.linspace(bminy - grid_pad_m, bmaxy + grid_pad_m, grid_n)
     gxx, gyy = np.meshgrid(gx_world, gy_world)
@@ -639,6 +717,12 @@ def export_scene(
     naip_path = resolve_path(naip_rel) if naip_rel else None
     dsm_path = resolve_path(dsm_rel) if dsm_rel else None
 
+    guide_query_bbox = (
+        (bminx - 32.0, bminy - 32.0, bmaxx + 32.0, bmaxy + 32.0)
+        if clip_bbox_metric is not None
+        else None
+    )
+
     naip_bands = None
     naip_inv = None
     naip_w = naip_h = 0
@@ -646,10 +730,20 @@ def export_scene(
     if naip_path is not None and naip_path.exists():
         with rasterio.open(naip_path) as n_src:
             if n_src.count >= 4:
-                naip_bands = n_src.read([1, 2, 3, 4]).astype(np.float32)
-                naip_inv = ~n_src.transform
-                naip_h, naip_w = n_src.height, n_src.width
-                to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
+                if guide_query_bbox is not None:
+                    win_bands, win_tf = _read_raster_window(
+                        n_src, guide_query_bbox, crs_metric, [1, 2, 3, 4], pad_px=4, min_size=1
+                    )
+                    if win_bands is not None:
+                        naip_bands = win_bands.astype(np.float32)
+                        naip_inv = ~win_tf
+                        naip_h, naip_w = naip_bands.shape[1], naip_bands.shape[2]
+                        to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
+                else:
+                    naip_bands = n_src.read([1, 2, 3, 4]).astype(np.float32)
+                    naip_inv = ~n_src.transform
+                    naip_h, naip_w = n_src.height, n_src.width
+                    to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
 
     dsm_arr = None
     dsm_nodata = -9999.0
@@ -658,11 +752,21 @@ def export_scene(
     to_dsm = None
     if dsm_path is not None and dsm_path.exists():
         with rasterio.open(dsm_path) as ds_src:
-            dsm_arr = ds_src.read(1).astype(np.float64)
             dsm_nodata = ds_src.nodata if ds_src.nodata is not None else -9999.0
-            dsm_inv = ~ds_src.transform
-            dsm_h, dsm_w = ds_src.height, ds_src.width
-            to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+            if guide_query_bbox is not None:
+                win_dsm, win_tf = _read_raster_window(
+                    ds_src, guide_query_bbox, crs_metric, 1, pad_px=4, min_size=1
+                )
+                if win_dsm is not None:
+                    dsm_arr = win_dsm.astype(np.float64)
+                    dsm_inv = ~win_tf
+                    dsm_h, dsm_w = dsm_arr.shape
+                    to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+            else:
+                dsm_arr = ds_src.read(1).astype(np.float64)
+                dsm_inv = ~ds_src.transform
+                dsm_h, dsm_w = ds_src.height, ds_src.width
+                to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
 
     def _sample_naip_rgbnir(world_xs: np.ndarray, world_ys: np.ndarray):
         if naip_bands is None or len(world_xs) == 0:

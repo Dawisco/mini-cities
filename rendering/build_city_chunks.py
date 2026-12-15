@@ -289,7 +289,6 @@ def main() -> None:
             target_cells = [(tx, ty) for ty in range(grid_n) for tx in range(grid_n)]
 
         blender_script = resolve_path("rendering/blender/render_tiles.py")
-        export_lock = threading.Lock()
         print_lock = threading.Lock()
         total_cells = len(target_cells)
 
@@ -311,17 +310,16 @@ def main() -> None:
             )
             tmp_scene = cells_dir / f"tmp_scene_{tx}_{ty}.json"
             try:
-                with export_lock:
-                    t_exp = time.perf_counter()
-                    export_scene(
-                        cfg,
-                        clip_bbox_metric=clip_bbox,
-                        origin_override=(global_cx, global_cy),
-                        z_min_override=z_min_m,
-                        z_mean_override=z_mean_rel,
-                        out_path_override=tmp_scene,
-                    )
-                    exp_s = time.perf_counter() - t_exp
+                t_exp = time.perf_counter()
+                export_scene(
+                    cfg,
+                    clip_bbox_metric=clip_bbox,
+                    origin_override=(global_cx, global_cy),
+                    z_min_override=z_min_m,
+                    z_mean_override=z_mean_rel,
+                    out_path_override=tmp_scene,
+                )
+                exp_s = time.perf_counter() - t_exp
 
                 script_args = [
                     "--scene",

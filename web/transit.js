@@ -809,12 +809,13 @@
       const scaleZ = Math.pow(2, z - maxZ);
       const originPt = map.latLngToContainerPoint(map.unproject([0, 0], maxZ));
 
+      const zOff = maxZ - z;
       const baseDraw = spriteMeta.ortho_scale_m * (cityMeta.canvas_px / cityMeta.world_span_m) * scaleZ;
-      const zoomBoost = z <= 1 ? 1.68 : z <= 2 ? 1.48 : 1.35;
+      const zoomBoost = zOff >= 3 ? 1.68 : zOff >= 2 ? 1.48 : 1.35;
       const drawPx = Math.max(12, baseDraw * zoomBoost * 1.15);
       const halfDraw = drawPx * 0.5;
       const cullMargin = Math.max(64, drawPx + 32);
-      const compactLabels = z <= 1;
+      const compactLabels = zOff >= 3;
 
       const cols = spriteMeta.cols;
       const cellPx = spriteMeta.cell_px;
@@ -1056,7 +1057,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.4"
+        : "3.5"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 

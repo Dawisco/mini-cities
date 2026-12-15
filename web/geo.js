@@ -86,8 +86,11 @@
     const dx = proj.dx_per_m;
     const dy = proj.dy_per_m;
     const dz = proj.dz_per_m;
-    const canvasPx = Number(cityMeta.canvas_px || 4096);
-    const worldSpanM = Number(cityMeta.world_span_m || 2048);
+    const canvasPx = Number(cityMeta.canvas_px);
+    const worldSpanM = Number(cityMeta.world_span_m);
+    if (!Number.isFinite(canvasPx) || canvasPx <= 0 || !Number.isFinite(worldSpanM) || worldSpanM <= 0) {
+      throw new Error("cityMeta missing valid canvas_px or world_span_m");
+    }
     const zMeanRel = dz[1] !== 0 ? (originPx[1] - canvasPx * 0.5) / -dz[1] : 0.0;
 
     function latLonToRel(lat, lon) {
@@ -140,7 +143,7 @@
         return content.trim();
       }
     }
-    return "3.4";
+    return "3.5";
   }
 
   window.TinyWorldGeo = {

@@ -516,8 +516,9 @@
       const maxZ = cityMeta.max_zoom;
       const canvasPx = cityMeta.canvas_px;
       const zoom = map.getZoom();
-      const scaleZ = Math.pow(2, zoom - 2);
-      const compact = zoom <= 1;
+      const zOff = maxZ - zoom;
+      const scaleZ = Math.pow(2, 2 - zOff);
+      const compact = zOff >= 3;
 
       ctx.save();
       ctx.scale(dpr, dpr);

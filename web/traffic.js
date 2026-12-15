@@ -303,7 +303,8 @@
         spriteMeta.ortho_scale_m *
         (trafficData.canvas_px / trafficData.world_span_m) *
         scaleZ;
-      const zoomBoost = z <= 1 ? 1.65 : z <= 2 ? 1.45 : 1.32;
+      const zOff = maxZ - z;
+      const zoomBoost = zOff >= 3 ? 1.65 : zOff >= 2 ? 1.45 : 1.32;
       const drawPx = Math.max(10, baseDraw * zoomBoost);
       const halfDraw = drawPx * 0.5;
       const cullMargin = Math.max(48, drawPx);
@@ -567,7 +568,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.4"
+        : "3.5"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 

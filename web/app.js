@@ -124,7 +124,7 @@
   function getAssetVersion() {
     return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
       ? window.TinyWorldGeo.getAssetVersion()
-      : "3.4";
+      : "3.5";
   }
 
   async function fetchJson(url) {
@@ -204,6 +204,27 @@
   function latLngToPx(latLng) {
     const pt = state.map.project(latLng, state.cityMeta.max_zoom);
     return [Math.round(pt.x), Math.round(pt.y)];
+  }
+
+  function getCanvasCenterPx() {
+    const half = state.cityMeta ? state.cityMeta.canvas_px * 0.5 : 0;
+    return [half, half];
+  }
+
+  function getZoomFromMax(offset) {
+    if (!state.cityMeta) return 0;
+    return Math.max(state.cityMeta.min_zoom, state.cityMeta.max_zoom - offset);
+  }
+
+  function getDefaultZoom() {
+    if (state.activeCity && typeof state.activeCity.defaultZoom === "number") {
+      return state.activeCity.defaultZoom;
+    }
+    return getZoomFromMax(2);
+  }
+
+  function getFocusZoom(isRoad) {
+    return isRoad ? getZoomFromMax(2) : getZoomFromMax(1);
   }
 
   function formatMetersFeet(meters) {
@@ -498,7 +519,10 @@
     updatePlacesListSelection();
 
     if (opts.pan !== false && state.map && typeof pxVal === "number" && typeof pyVal === "number") {
-      const targetZoom = Math.max(state.map.getZoom(), opts.minZoom || (isRoad ? 2 : 3));
+      const targetZoom = Math.max(
+        state.map.getZoom(),
+        typeof opts.minZoom === "number" ? opts.minZoom : getFocusZoom(isRoad)
+      );
       state.map.flyTo(pxToLatLng(pxVal, pyVal), targetZoom, { duration: 0.45 });
     }
     syncUrlState();
@@ -532,7 +556,7 @@
     const curated = state.places.filter((p) => {
       if (p.category === "park" && !state.showParks) return false;
       if (p.category !== "park" && !state.showLandmarks) return false;
-      if (zoom < 2 && !FLAGSHIP_IDS.has(p.id)) return false;
+      if (zoom < getZoomFromMax(2) && !FLAGSHIP_IDS.has(p.id)) return false;
       return true;
     });
 
@@ -552,7 +576,7 @@
       marker.on("click", (evt) => {
         L.DomEvent.stopPropagation(evt);
         closeAllPopovers(null);
-        selectItem({ ...place, kind: "curated" }, { pan: true, minZoom: 3 });
+        selectItem({ ...place, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
       });
       marker.addTo(state.map);
       state.landmarkMarkers.push({ item: place, marker });
@@ -581,8 +605,9 @@
 
       sortedRoads.forEach((road) => {
         const style = ROAD_CLASS_META[road.road_class] || ROAD_CLASS_META.secondary;
-        const px = road.label_point ? road.label_point[0] : 2048;
-        const py = road.label_point ? road.label_point[1] : 2048;
+        const [cx, cy] = getCanvasCenterPx();
+        const px = road.label_point ? road.label_point[0] : cx;
+        const py = road.label_point ? road.label_point[1] : cy;
         const payload = { ...road, kind: "road", category: "road", px, py };
 
         (road.polylines || []).forEach((line) => {
@@ -635,7 +660,7 @@
         marker.on("click", (evt) => {
           L.DomEvent.stopPropagation(evt);
           closeAllPopovers(null);
-          selectItem(payload, { pan: true, minZoom: 2 });
+          selectItem(payload, { pan: true, minZoom: getFocusZoom(true) });
         });
         marker.addTo(state.roadsLayer);
       });
@@ -668,7 +693,7 @@
         dot.on("click", (evt) => {
           L.DomEvent.stopPropagation(evt);
           closeAllPopovers(null);
-          selectItem({ ...b, kind: "building", category: "building" }, { pan: true, minZoom: 3 });
+          selectItem({ ...b, kind: "building", category: "building" }, { pan: true, minZoom: getFocusZoom(false) });
         });
         dot.addTo(state.buildingsLayer);
       });
@@ -703,7 +728,7 @@
         const id = btn.getAttribute("data-place-id");
         const target = state.places.find((p) => p.id === id);
         if (target) {
-          selectItem({ ...target, kind: "curated" }, { pan: true, minZoom: 3 });
+          selectItem({ ...target, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
         }
       });
     });
@@ -728,8 +753,9 @@
       for (const r of state.majorRoads) {
         const hay = `${r.name} ${r.label || ""} ${r.road_class || ""}`.toLowerCase();
         if (hay.includes(query)) {
-          const px = r.label_point ? r.label_point[0] : 2048;
-          const py = r.label_point ? r.label_point[1] : 2048;
+          const [cx, cy] = getCanvasCenterPx();
+          const px = r.label_point ? r.label_point[0] : cx;
+          const py = r.label_point ? r.label_point[1] : cy;
           roadHits.push({ ...r, kind: "road", category: "road", px, py });
           if (roadHits.length >= 12) break;
         }
@@ -788,7 +814,7 @@
             dom.toggleRoads.checked = true;
             toggleMajorRoadsLayer();
           }
-          selectItem(chosen, { pan: true, minZoom: chosen.kind === "road" ? 2 : 3 });
+          selectItem(chosen, { pan: true, minZoom: getFocusZoom(chosen.kind === "road") });
           closeAllPopovers(null);
         }
       });
@@ -829,8 +855,8 @@
   }
 
   function resetView() {
-    const center = state.activeCity.defaultCenterPx || [2048, 2048];
-    const z = typeof state.activeCity.defaultZoom === "number" ? state.activeCity.defaultZoom : 2;
+    const center = state.activeCity.defaultCenterPx || getCanvasCenterPx();
+    const z = getDefaultZoom();
     state.map.flyTo(pxToLatLng(center[0], center[1]), z, { duration: 0.45 });
   }
 
@@ -884,9 +910,10 @@
     dom.selectedClose.addEventListener("click", () => selectItem(null));
     dom.selectedCenter.addEventListener("click", () => {
       if (state.selectedItem) {
-        const px = typeof state.selectedItem.px === "number" ? state.selectedItem.px : (state.selectedItem.label_point ? state.selectedItem.label_point[0] : 2048);
-        const py = typeof state.selectedItem.py === "number" ? state.selectedItem.py : (state.selectedItem.label_point ? state.selectedItem.label_point[1] : 2048);
-        state.map.flyTo(pxToLatLng(px, py), Math.max(state.map.getZoom(), state.selectedItem.kind === "road" ? 2 : 3), { duration: 0.4 });
+        const [cx, cy] = getCanvasCenterPx();
+        const px = typeof state.selectedItem.px === "number" ? state.selectedItem.px : (state.selectedItem.label_point ? state.selectedItem.label_point[0] : cx);
+        const py = typeof state.selectedItem.py === "number" ? state.selectedItem.py : (state.selectedItem.label_point ? state.selectedItem.label_point[1] : cy);
+        state.map.flyTo(pxToLatLng(px, py), Math.max(state.map.getZoom(), getFocusZoom(state.selectedItem.kind === "road")), { duration: 0.4 });
       }
     });
     dom.selectedCopy.addEventListener("click", copyShareUrl);
@@ -1091,7 +1118,7 @@
       : state.activeCity.defaultCenterPx || [canvasPx / 2, canvasPx / 2];
     const startZoom = initialUrl.at
       ? Math.max(cityMeta.min_zoom, Math.min(maxZ + 1, initialUrl.at.z))
-      : state.activeCity.defaultZoom || 2;
+      : getDefaultZoom();
 
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
 
@@ -1211,7 +1238,7 @@
       state.weatherController = window.TinyWorldWeather.create({
         map,
         cityId: state.activeCity.id,
-        cityCenter: [33.7565, -84.393],
+        cityCenter: state.activeCity.centerLatLon || [33.7565, -84.393],
         initialTimeMode: "day",
         initialWeatherMode: "clear",
         onUpdate(wState) {
@@ -1286,7 +1313,7 @@
           category: roadMatch ? "road" : match.category || "building",
           px: roadMatch && match.label_point ? match.label_point[0] : match.px,
           py: roadMatch && match.label_point ? match.label_point[1] : match.py
-        }, { pan: !initialUrl.at, minZoom: roadMatch ? 2 : 3 });
+        }, { pan: !initialUrl.at, minZoom: getFocusZoom(Boolean(roadMatch)) });
       }
     }
   }

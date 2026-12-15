@@ -9,6 +9,7 @@
       "areaLabel": "Downtown Atlanta",
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
+      "centerLatLon": [33.7565, -84.393],
       "defaultCenterPx": [2048, 2048],
       "defaultZoom": 2
     },
@@ -18,6 +19,7 @@
       "title": "Tiny World: Pensacola",
       "areaLabel": "Downtown Pensacola",
       "status": "coming_soon",
+      "centerLatLon": [30.4133, -87.2169],
       "badge": "Coming soon"
     }
   ]

@@ -46,14 +46,24 @@
     return depths;
   }
 
-  function sampleLane(lane, dist) {
+  function sampleLane(lane, dist, out) {
     const pts = lane.pts;
     const n = pts.length;
     if (dist <= 0) {
-      return pts[0];
+      const p = pts[0];
+      out[0] = p[0];
+      out[1] = p[1];
+      out[2] = p[2];
+      out[3] = p[3];
+      return out;
     }
     if (dist >= lane.length_m) {
-      return pts[n - 1];
+      const p = pts[n - 1];
+      out[0] = p[0];
+      out[1] = p[1];
+      out[2] = p[2];
+      out[3] = p[3];
+      return out;
     }
     let lo = 0;
     let hi = n - 1;
@@ -78,7 +88,15 @@
     if (da > Math.PI) da -= Math.PI * 2;
     if (da < -Math.PI) da += Math.PI * 2;
     const ang = a[3] + da * t;
-    return [px, py, camD, ang];
+    out[0] = px;
+    out[1] = py;
+    out[2] = camD;
+    out[3] = ang;
+    return out;
+  }
+
+  function compareDrawDesc(a, b) {
+    return b.camD - a.camD;
   }
 
   function laneTierSpeed(kind) {
@@ -192,6 +210,14 @@
     let vehicles = [];
     let entryLanes = { motorway: [], surface: [], all: [] };
     const turnRng = mulberry32(99173);
+
+    const sampleCenter = new Float64Array(4);
+    const sampleBack = new Float64Array(4);
+    const sampleFront = new Float64Array(4);
+    let laneBuckets = [];
+    const touchedLanes = [];
+    let drawPool = [];
+    const drawList = [];
 
     const pane = map.getPane("trafficPane") || map.createPane("trafficPane");
     pane.style.zIndex = "360";
@@ -335,43 +361,54 @@
         }
 
         // Same-lane minimum-headway guard so merging vehicles never overtake or clip through each other.
-        const byLane = new Map();
         for (let i = 0; i < vehicles.length; i++) {
           const v = vehicles[i];
-          let arr = byLane.get(v.laneIdx);
-          if (!arr) {
-            arr = [];
-            byLane.set(v.laneIdx, arr);
+          const b = laneBuckets[v.laneIdx];
+          if (b.length === 0) {
+            touchedLanes.push(v.laneIdx);
           }
-          arr.push(v);
+          b.push(v);
         }
-        byLane.forEach((arr) => {
-          if (arr.length < 2) return;
-          arr.sort((a, b) => b.dist - a.dist);
-          for (let k = 1; k < arr.length; k++) {
-            const lead = arr[k - 1];
-            const trail = arr[k];
-            const minGap =
-              lead.type && (lead.type.kind === "bus" || lead.type.kind === "streetcar")
-                ? 22.0
-                : 15.0;
-            const maxTrailDist = lead.dist - minGap;
-            if (trail.dist > maxTrailDist) {
-              trail.dist = Math.max(0, maxTrailDist);
+        for (let ti = 0; ti < touchedLanes.length; ti++) {
+          const arr = laneBuckets[touchedLanes[ti]];
+          if (arr.length >= 2) {
+            for (let k = 1; k < arr.length; k++) {
+              const cur = arr[k];
+              let j = k - 1;
+              while (j >= 0 && arr[j].dist < cur.dist) {
+                arr[j + 1] = arr[j];
+                j--;
+              }
+              arr[j + 1] = cur;
+            }
+            for (let k = 1; k < arr.length; k++) {
+              const lead = arr[k - 1];
+              const trail = arr[k];
+              const minGap =
+                lead.type && (lead.type.kind === "bus" || lead.type.kind === "streetcar")
+                  ? 22.0
+                  : 15.0;
+              const maxTrailDist = lead.dist - minGap;
+              if (trail.dist > maxTrailDist) {
+                trail.dist = Math.max(0, maxTrailDist);
+              }
             }
           }
-        });
+          arr.length = 0;
+        }
+        touchedLanes.length = 0;
       }
 
-      const drawList = [];
+      drawList.length = 0;
+      let drawCount = 0;
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
         const lane = lanes[v.laneIdx];
         const L = lane.length_m;
 
-        const center = sampleLane(lane, v.dist);
-        const sx = originPt.x + center[0] * scaleZ;
-        const sy = originPt.y + center[1] * scaleZ;
+        sampleLane(lane, v.dist, sampleCenter);
+        const sx = originPt.x + sampleCenter[0] * scaleZ;
+        const sy = originPt.y + sampleCenter[1] * scaleZ;
         if (
           sx < -cullMargin ||
           sx > viewW + cullMargin ||
@@ -394,32 +431,32 @@
         const probeHalf = Math.max(1.2, (v.type.length_m || 4.2) * 0.45 * 0.5);
         const dBack = Math.max(0, v.dist - probeHalf);
         const dFront = Math.min(L, v.dist + probeHalf);
-        const p0 = sampleLane(lane, dBack);
-        const p2 = sampleLane(lane, dFront);
+        sampleLane(lane, dBack, sampleBack);
+        sampleLane(lane, dFront, sampleFront);
 
         let visCount = 0;
-        if (p0[2] <= sampleDepth(p0[0], p0[1]) + dBias) visCount++;
-        if (center[2] <= sampleDepth(center[0], center[1]) + dBias) visCount++;
-        if (p2[2] <= sampleDepth(p2[0], p2[1]) + dBias) visCount++;
+        if (sampleBack[2] <= sampleDepth(sampleBack[0], sampleBack[1]) + dBias) visCount++;
+        if (sampleCenter[2] <= sampleDepth(sampleCenter[0], sampleCenter[1]) + dBias) visCount++;
+        if (sampleFront[2] <= sampleDepth(sampleFront[0], sampleFront[1]) + dBias) visCount++;
 
         if (visCount === 0) continue;
         const occAlpha = visCount === 3 ? 1.0 : visCount === 2 ? 0.72 : 0.35;
         const alpha = occAlpha * perimFade;
 
-        const normAng = ((center[3] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const normAng = ((sampleCenter[3] % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
         const col = ((Math.round(normAng / angleStep) % cols) + cols) % cols;
 
-        drawList.push({
-          sx,
-          sy,
-          camD: center[2],
-          row: v.type.row,
-          col,
-          alpha
-        });
+        const item = drawPool[drawCount++];
+        item.sx = sx;
+        item.sy = sy;
+        item.camD = sampleCenter[2];
+        item.row = v.type.row;
+        item.col = col;
+        item.alpha = alpha;
+        drawList.push(item);
       }
 
-      drawList.sort((a, b) => b.camD - a.camD);
+      drawList.sort(compareDrawDesc);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
@@ -440,7 +477,7 @@
       }
       ctx.globalAlpha = 1.0;
 
-      visibleLastFrame = drawList.length;
+      visibleLastFrame = drawCount;
       frameCount++;
     }
 
@@ -529,7 +566,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.2"
+        : "3.3"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
@@ -565,6 +602,14 @@
           }
         }
         vehicles = buildFleet(lanesArr, sMeta.types || [], maxVehicles);
+        laneBuckets = new Array(lanesArr.length);
+        for (let i = 0; i < lanesArr.length; i++) {
+          laneBuckets[i] = [];
+        }
+        drawPool = new Array(vehicles.length);
+        for (let i = 0; i < vehicles.length; i++) {
+          drawPool[i] = { sx: 0, sy: 0, camD: 0, row: 0, col: 0, alpha: 0 };
+        }
         layoutDirty = true;
         if (isEnabled) {
           drawFrame(0);

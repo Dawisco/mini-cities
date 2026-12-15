@@ -1055,7 +1055,7 @@
     const v = encodeURIComponent(
       window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
         ? window.TinyWorldGeo.getAssetVersion()
-        : "3.2"
+        : "3.3"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 

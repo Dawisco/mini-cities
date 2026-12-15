@@ -124,7 +124,7 @@
   function getAssetVersion() {
     return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
       ? window.TinyWorldGeo.getAssetVersion()
-      : "3.5";
+      : "3.6";
   }
 
   async function fetchJson(url) {
@@ -174,10 +174,13 @@
         return {
           meta: {
             canvas_px: tData.canvas_px,
+            world_span_m: tData.world_span_m,
             depth_res: tData.depth_res,
             depth_min_m: tData.depth_min_m,
             depth_max_m: tData.depth_max_m,
-            depth_bias_m: tData.depth_bias_m
+            depth_bias_m: tData.depth_bias_m,
+            depth_mode: tData.depth_mode || "global",
+            depth_grid_n: tData.depth_grid_n || 1
           },
           array: decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
         };

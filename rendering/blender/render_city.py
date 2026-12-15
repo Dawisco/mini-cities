@@ -2257,11 +2257,11 @@ def _setup_locked_ortho_camera(scene: bpy.types.Scene, scene_data: dict) -> tupl
     """Create the locked 45-degree isometric orthographic camera."""
     cam_data = bpy.data.cameras.new(name="IsoCamera")
     cam_data.type = "ORTHO"
-    cam_data.clip_start = 10.0
-    cam_data.clip_end = 8000.0
-
     core_w, core_h = scene_data["core_size_m"]
     full_scale = max(core_w, core_h) * 0.96
+    standoff_xy = 1600.0 if full_scale <= 4000.0 else max(1600.0, full_scale * 0.75)
+    cam_data.clip_start = 10.0
+    cam_data.clip_end = max(8000.0, standoff_xy * 2.0 + full_scale * 1.5)
     cam_data.ortho_scale = full_scale
 
     cam_obj = bpy.data.objects.new("IsoCamera", cam_data)
@@ -2270,7 +2270,7 @@ def _setup_locked_ortho_camera(scene: bpy.types.Scene, scene_data: dict) -> tupl
 
     target = Vector((0.0, 0.0, float(scene_data.get("z_mean_rel_m", 10.0))))
     # Southwest -> Northeast 45 deg azimuth, 45 deg elevation
-    cam_pos = target + Vector((-1600.0, -1600.0, math.hypot(1600.0, 1600.0)))
+    cam_pos = target + Vector((-standoff_xy, -standoff_xy, math.hypot(standoff_xy, standoff_xy)))
     cam_obj.location = cam_pos
     cam_obj.rotation_euler = (target - cam_pos).to_track_quat("-Z", "Y").to_euler()
     return cam_obj, full_scale

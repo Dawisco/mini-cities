@@ -120,6 +120,21 @@
       return relToCanvas(rel.xRel, rel.yRel, zRel);
     }
 
+    function camDepthForMeta(camDGlobal, py, depthMeta) {
+      if (!depthMeta || depthMeta.depth_mode !== "cell_local") {
+        return camDGlobal;
+      }
+      const gridN = Number(depthMeta.depth_grid_n || 1);
+      if (!(gridN > 1)) {
+        return camDGlobal;
+      }
+      const dCanvasPx = Number(depthMeta.canvas_px || canvasPx);
+      const dWorldSpan = Number(depthMeta.world_span_m || worldSpanM);
+      const ty = Math.max(0, Math.min(gridN - 1, Math.floor((py / dCanvasPx) * gridN)));
+      const vCell = (0.5 - (ty + 0.5) / gridN) * dWorldSpan;
+      return camDGlobal - vCell;
+    }
+
     return {
       cityId: cityMeta.city_id || null,
       canvasPx,
@@ -131,6 +146,7 @@
       latLonToRel,
       relToCanvas,
       projectLatLon,
+      camDepthForMeta,
       bearingDegToWorldRad
     };
   }
@@ -143,7 +159,7 @@
         return content.trim();
       }
     }
-    return "3.5";
+    return "3.6";
   }
 
   window.TinyWorldGeo = {

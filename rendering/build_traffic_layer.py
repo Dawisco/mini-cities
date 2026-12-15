@@ -25,6 +25,7 @@ from rendering.build_city_chunks import (
     _project_from_basis,
 )
 from rendering.common.blender_runner import run_blender_script
+from rendering.common.camera import SINGLE_PASS_DEPTH_MAX_SPAN_M, compute_camera_depth_m
 from rendering.geometry.export_scene import export_scene
 
 DEPTH_MIN_M = 800.0
@@ -205,13 +206,15 @@ def _build_directed_lane(
     z_mean_rel: float,
     canvas_px: int,
     pair_key: str | None = None,
+    depth_mode: str = "global",
+    grid_n: int = 1,
+    world_span_m: float = 0.0,
 ) -> dict | None:
     """Offset a 3D centerline to a right-hand lane and project to canvas + metric camera depth."""
     n = len(coords)
     if n < 2:
         return None
 
-    inv_sqrt2 = 1.0 / math.sqrt(2.0)
     offset_pts: list[tuple[float, float, float, float]] = []
     for i in range(n):
         if i == 0:
@@ -251,7 +254,17 @@ def _build_directed_lane(
         px, py = _project_from_basis(basis, wx, wy, wz)
         if -24.0 <= px <= canvas_px + 24.0 and -24.0 <= py <= canvas_px + 24.0:
             in_bounds += 1
-        cam_d_m = 3200.0 + 0.5 * (wx + wy) - (wz - z_mean_rel) * inv_sqrt2
+        cam_d_m = compute_camera_depth_m(
+            wx,
+            wy,
+            wz,
+            z_mean_rel,
+            py=py,
+            canvas_px=canvas_px,
+            grid_n=grid_n,
+            world_span_m=world_span_m,
+            depth_mode=depth_mode,
+        )
         pts_out.append([round(px, 2), round(py, 2), round(cam_d_m, 2), round(ang, 4), round(cum_m, 2)])
         world_pts.append([round(wx, 3), round(wy, 3), round(wz, 3), round(ang, 4), round(cum_m, 3)])
 
@@ -504,7 +517,7 @@ def _run_blender_calibrated_depth(
     depth_dir = out_16_path.parent
     depth_dir.mkdir(parents=True, exist_ok=True)
 
-    if world_span_m <= 2600.0:
+    if world_span_m <= SINGLE_PASS_DEPTH_MAX_SPAN_M:
         log_file = depth_dir / "depth_cal_log.json"
         script_args = [
             "--scene",
@@ -676,6 +689,9 @@ def build_traffic_layer(
     ] + [{**r, "tier": "local"} for r in local_segs]
     tram_segs = [{**r, "tier": "tram"} for r in (scene_data.get("tram_lines") or [])]
 
+    depth_mode = "global" if world_span_m <= SINGLE_PASS_DEPTH_MAX_SPAN_M else "cell_local"
+    depth_grid_n = 1 if depth_mode == "global" else int(cfg.get("chunking", {}).get("grid_n", 4))
+
     lanes: list[dict] = []
     lane_idx = 0
 
@@ -693,6 +709,9 @@ def build_traffic_layer(
                 basis=basis,
                 z_mean_rel=z_mean_rel,
                 canvas_px=canvas_px,
+                depth_mode=depth_mode,
+                grid_n=depth_grid_n,
+                world_span_m=world_span_m,
             )
             if lane:
                 lanes.append(lane)
@@ -709,6 +728,9 @@ def build_traffic_layer(
             basis=basis,
             z_mean_rel=z_mean_rel,
             canvas_px=canvas_px,
+            depth_mode=depth_mode,
+            grid_n=depth_grid_n,
+            world_span_m=world_span_m,
         )
         if lane:
             lanes.append(lane)
@@ -733,6 +755,9 @@ def build_traffic_layer(
                 z_mean_rel=z_mean_rel,
                 canvas_px=canvas_px,
                 pair_key=pair_key,
+                depth_mode=depth_mode,
+                grid_n=depth_grid_n,
+                world_span_m=world_span_m,
             )
             if lane:
                 lanes.append(lane)
@@ -749,6 +774,9 @@ def build_traffic_layer(
             basis=basis,
             z_mean_rel=z_mean_rel,
             canvas_px=canvas_px,
+            depth_mode=depth_mode,
+            grid_n=depth_grid_n,
+            world_span_m=world_span_m,
         )
         if lane:
             lanes.append(lane)
@@ -769,6 +797,8 @@ def build_traffic_layer(
         "depth_min_m": DEPTH_MIN_M,
         "depth_max_m": DEPTH_MAX_M,
         "depth_bias_m": DEPTH_BIAS_M,
+        "depth_mode": depth_mode,
+        "depth_grid_n": depth_grid_n,
         "lanes": lanes,
     }
     out_json = city_tiles_root / "traffic.json"

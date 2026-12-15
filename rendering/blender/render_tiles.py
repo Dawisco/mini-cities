@@ -15,10 +15,21 @@ from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
 RENDERER_DIR = Path(__file__).resolve().parent
-if str(RENDERER_DIR) not in sys.path:
-    sys.path.insert(0, str(RENDERER_DIR))
+REPO_ROOT = RENDERER_DIR.parent.parent
+for _p in (RENDERER_DIR, REPO_ROOT):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from render_city import _clear_scene, _load_style_module, _render_depth_pass, build_full_scene
+from rendering.common.camera import (
+    ISO_CLIP_END_M,
+    ISO_CLIP_START_M,
+    ISO_STANDOFF_DIST_M,
+    ISO_STANDOFF_XY_M,
+    ISO_STANDOFF_Z_M,
+    cell_camera_location_xyz,
+    cell_uv_center_m,
+)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -61,16 +72,17 @@ def main() -> None:
         # Set up locked 45-deg isometric orthographic camera centered at global scene origin
         cam_data = bpy.data.cameras.new("IsoTileCam")
         cam_data.type = "ORTHO"
-        cam_data.clip_start = 10.0
-        cam_data.clip_end = 8000.0
+        cam_data.clip_start = ISO_CLIP_START_M
+        cam_data.clip_end = ISO_CLIP_END_M
         cam_data.ortho_scale = args.world_span
 
         cam_obj = bpy.data.objects.new("IsoTileCam", cam_data)
         scene.collection.objects.link(cam_obj)
         scene.camera = cam_obj
 
-        target = Vector((0.0, 0.0, float(scene_data.get("z_mean_rel_m", 10.0))))
-        cam_pos_center = target + Vector((-1600.0, -1600.0, math.hypot(1600.0, 1600.0)))
+        z_mean_rel = float(scene_data.get("z_mean_rel_m", 10.0))
+        target = Vector((0.0, 0.0, z_mean_rel))
+        cam_pos_center = target + Vector((-ISO_STANDOFF_XY_M, -ISO_STANDOFF_XY_M, ISO_STANDOFF_Z_M))
         cam_obj.location = cam_pos_center
         cam_obj.rotation_euler = (target - cam_pos_center).to_track_quat("-Z", "Y").to_euler()
 
@@ -111,9 +123,6 @@ def main() -> None:
             if 0.0 <= px <= full_px and 0.0 <= py <= full_px:
                 projected_buildings.append({**b, "px": px, "py": py})
 
-        cam_rot = cam_obj.matrix_world.to_3x3()
-        cam_right = cam_rot @ Vector((1.0, 0.0, 0.0))
-        cam_up = cam_rot @ Vector((0.0, 1.0, 0.0))
         tile_span = args.world_span / args.grid_n
         cam_data.ortho_scale = tile_span
 
@@ -125,18 +134,18 @@ def main() -> None:
 
         tile_files: list[dict] = []
         depth_s = None
+        cell_v_offset_m: float | None = None
+        cell_cam_loc: list[float] | None = None
         t_tiles = time.perf_counter()
 
         if args.single_cell:
             tx_s, ty_s = args.single_cell.split(",")
             tx, ty = int(tx_s), int(ty_s)
-            dx_norm = (tx + 0.5) / args.grid_n - 0.5
-            dy_norm = 0.5 - (ty + 0.5) / args.grid_n
-            cam_obj.location = (
-                cam_pos_center
-                + cam_right * (dx_norm * args.world_span)
-                + cam_up * (dy_norm * args.world_span)
+            cam_obj.location = Vector(
+                cell_camera_location_xyz(tx, ty, args.grid_n, args.world_span, z_mean_rel)
             )
+            _, cell_v_offset_m = cell_uv_center_m(tx, ty, args.grid_n, args.world_span)
+            cell_cam_loc = [round(float(c), 3) for c in cam_obj.location]
             cell_path = Path(args.cell_out).resolve()
             cell_path.parent.mkdir(parents=True, exist_ok=True)
             scene.render.filepath = str(cell_path)
@@ -162,12 +171,8 @@ def main() -> None:
             raw_dir.mkdir(parents=True, exist_ok=True)
             for ty in range(args.grid_n):
                 for tx in range(args.grid_n):
-                    dx_norm = (tx + 0.5) / args.grid_n - 0.5
-                    dy_norm = 0.5 - (ty + 0.5) / args.grid_n
-                    cam_obj.location = (
-                        cam_pos_center
-                        + cam_right * (dx_norm * args.world_span)
-                        + cam_up * (dy_norm * args.world_span)
+                    cam_obj.location = Vector(
+                        cell_camera_location_xyz(tx, ty, args.grid_n, args.world_span, z_mean_rel)
                     )
                     tile_path = raw_dir / f"tile_{tx}_{ty}.png"
                     scene.render.filepath = str(tile_path)
@@ -176,6 +181,7 @@ def main() -> None:
             tiles_s = round(time.perf_counter() - t_tiles, 2)
 
             if args.depth_out:
+                cam_data.clip_end = max(ISO_CLIP_END_M, ISO_STANDOFF_DIST_M + args.world_span)
                 cam_obj.location = cam_pos_center
                 t_d = time.perf_counter()
                 _render_depth_pass(
@@ -197,6 +203,7 @@ def main() -> None:
             "world_span_m": args.world_span,
             "grid_n": args.grid_n,
             "tile_px": args.tile_px,
+            "camera_standoff_m": ISO_STANDOFF_DIST_M,
             "counts": built["counts"],
             "tile_files": tile_files,
             "depth_out": args.cell_depth_out or args.depth_out or None,
@@ -209,6 +216,9 @@ def main() -> None:
                 "depth": depth_s,
             },
         }
+        if cell_v_offset_m is not None:
+            payload["cell_v_offset_m"] = round(cell_v_offset_m, 4)
+            payload["cell_camera_location"] = cell_cam_loc
         tmp_log.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         tmp_log.replace(log_path)
     except Exception as exc:

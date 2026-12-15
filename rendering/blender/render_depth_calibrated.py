@@ -14,8 +14,10 @@ import bpy
 from mathutils import Vector
 
 RENDERER_DIR = Path(__file__).resolve().parent
-if str(RENDERER_DIR) not in sys.path:
-    sys.path.insert(0, str(RENDERER_DIR))
+REPO_ROOT = RENDERER_DIR.parent.parent
+for _p in (RENDERER_DIR, REPO_ROOT):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from render_city import (
     DEPTH_MAX_M,
@@ -24,6 +26,15 @@ from render_city import (
     _load_style_module,
     _render_depth_pass,
     build_full_scene,
+)
+from rendering.common.camera import (
+    ISO_CLIP_END_M,
+    ISO_CLIP_START_M,
+    ISO_STANDOFF_DIST_M,
+    ISO_STANDOFF_XY_M,
+    ISO_STANDOFF_Z_M,
+    cell_camera_location_xyz,
+    cell_uv_center_m,
 )
 
 
@@ -63,16 +74,17 @@ def main() -> None:
 
         cam_data = bpy.data.cameras.new("IsoDepthCam")
         cam_data.type = "ORTHO"
-        cam_data.clip_start = 10.0
-        cam_data.clip_end = 8000.0
+        cam_data.clip_start = ISO_CLIP_START_M
+        cam_data.clip_end = ISO_CLIP_END_M
         cam_data.ortho_scale = float(args.world_span)
 
         cam_obj = bpy.data.objects.new("IsoDepthCam", cam_data)
         scene.collection.objects.link(cam_obj)
         scene.camera = cam_obj
 
-        target = Vector((0.0, 0.0, float(scene_data.get("z_mean_rel_m", 10.0))))
-        cam_pos_center = target + Vector((-1600.0, -1600.0, math.hypot(1600.0, 1600.0)))
+        z_mean_rel = float(scene_data.get("z_mean_rel_m", 10.0))
+        target = Vector((0.0, 0.0, z_mean_rel))
+        cam_pos_center = target + Vector((-ISO_STANDOFF_XY_M, -ISO_STANDOFF_XY_M, ISO_STANDOFF_Z_M))
         cam_obj.location = cam_pos_center
         cam_obj.rotation_euler = (target - cam_pos_center).to_track_quat("-Z", "Y").to_euler()
 
@@ -81,20 +93,19 @@ def main() -> None:
         bpy.context.view_layer.update()
 
         render_span = float(args.world_span)
+        depth_mode = "global"
+        cell_v_offset_m = 0.0
         if args.single_cell:
             tx_s, ty_s = args.single_cell.split(",")
             tx, ty = int(tx_s), int(ty_s)
-            cam_rot = cam_obj.matrix_world.to_3x3()
-            cam_right = cam_rot @ Vector((1.0, 0.0, 0.0))
-            cam_up = cam_rot @ Vector((0.0, 1.0, 0.0))
-            dx_norm = (tx + 0.5) / args.grid_n - 0.5
-            dy_norm = 0.5 - (ty + 0.5) / args.grid_n
-            cam_obj.location = (
-                cam_pos_center
-                + cam_right * (dx_norm * args.world_span)
-                + cam_up * (dy_norm * args.world_span)
+            cam_obj.location = Vector(
+                cell_camera_location_xyz(tx, ty, args.grid_n, args.world_span, z_mean_rel)
             )
             render_span = args.world_span / args.grid_n
+            depth_mode = "cell_local"
+            _, cell_v_offset_m = cell_uv_center_m(tx, ty, args.grid_n, args.world_span)
+        else:
+            cam_data.clip_end = max(ISO_CLIP_END_M, ISO_STANDOFF_DIST_M + float(args.world_span))
 
         out_path = Path(args.out).resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,6 +129,10 @@ def main() -> None:
             "d_min_m": float(args.d_min),
             "d_max_m": float(args.d_max),
             "render_span_m": float(render_span),
+            "depth_mode": depth_mode,
+            "camera_standoff_m": ISO_STANDOFF_DIST_M,
+            "cell_v_offset_m": round(cell_v_offset_m, 4),
+            "cell_camera_location": [round(float(c), 3) for c in cam_obj.location],
             "counts": built["counts"],
             "timings_s": {"render_depth": ren_s, "total": round(time.perf_counter() - t0, 2)},
         }

@@ -11,9 +11,9 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
   - Writes to a sibling temporary directory before Windows-safe atomic swap with rollback, and skips unrendered/empty background tiles.
 - [x] **R9 — Sparse I-285 cell mask** *(Completed in `7A.3` — `engine/sectors.py`, `rendering/build_city_chunks.py`)*
   - Skip cells outside I-285 (+500 m buffer) or with zero vector features instead of queuing all `64×64 = 4,096` cells (`2,022` active).
-- [ ] **R11 + W6 — Chunked / viewport-tiled depth maps & traffic lanes** *(Core 7B — `rendering/build_traffic_layer.py`, `web/traffic.js`, `web/transit.js`)*
-  - Stop building one global `cam_depth_rg.png` and one global `traffic.json`; split depth & lanes per sector/chunk and load/unload by viewport.
-  - Add a `layers=` filter to `export_scene` so traffic builds don't export buildings/trees.
+- [x] **R11 + W6 — Chunked / viewport-tiled depth maps & traffic lanes** *(Completed in `7B` — `rendering/build_traffic_layer.py`, `rendering/geometry/export_scene.py`, `web/app.js`, `web/traffic.js`, `web/transit.js`)*
+  - Per-sector calibrated RG16 depth (`_depth/sectors/<sid>_depth_rg.png`) and lane shards (`traffic/<sid>.json`) indexed by `traffic_manifest.json`, with viewport LRU load/unload (`max 6`).
+  - Added `layers=` filter to `export_scene` (`traffic_only` skips buildings/trees/NAIP/DSM, `4.1s` for full `8×8` sector).
 
 ---
 
@@ -23,7 +23,7 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 - [ ] **Render pipeline (`build_city_chunks.py`, `render_tiles.py`, `export_scene.py`, `update_city_overlays.py`):**
   - ~~`--resume` checks `status == "ok"` in cell log and verifies `_depth.png`.~~ *(done in `7A.3`)*
   - ~~Compute cell halo & z-range dynamically from max building height / terrain relief;~~ *(done in pre-`7B`)* ~~assert `affine_basis` matches across cells~~ *(done in `7A.3`)*.
-  - ~~Emit each building label only from the cell owning its anchor pixel; build previews/minimap from low-zoom tiles;~~ *(done in `7A.4`)* shard `places.json` per sector at `64×64` scale *(deferred to `7B` with viewport loaders)*.
+  - ~~Emit each building label only from the cell owning its anchor pixel; build previews/minimap from low-zoom tiles; shard `places.json` per sector at `64×64` scale *(done in `7B` with viewport LRU loaders)*.~~
   - ~~Speedups: replace `iterrows` with `itertuples`/vectorized ops, clip water/plaza polygons before `shapely.union_all`, drop `indent=2` on temp scene JSONs.~~ *(done in pre-`7B`)*
 - [x] **Data engine (`fetch_detail_guides.py`, `build_gpkg.py`, `build_inspector.py`, `fetch_pilot.py`):** *(Completed in pre-`7B`)*
   - LiDAR DSM: drop withheld/overlap points + streaming `p95` instead of raw max (fewer spikes), fill remaining DSM voids from DEM, configurable coverage threshold (`min_dsm_coverage_pct`), determine vertical unit once per EPT dataset (+ removed stray duplicate `write_cache_manifest` bug in `fetch_usgs_naip`).

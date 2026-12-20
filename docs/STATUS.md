@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** `7B` — Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) Rendering in four `4×4` sub-blocks *(Prep + `R11+W6` + Midtown landmarks complete)*
-- **Last Clean Commit:** `c7fba43` — LiDAR `p95`/void-fill/withheld-overlap filter, DEM warp & vectorized heights, `export_scene` `iterrows` removal & dynamic cell halo/z-range (`?v=3.9`)
+- **Active Item:** `7B` Complete — Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) live & QA-passed (`z0–z9`, `R11+W6`, sharded `places`). Next: `7C` ring-by-ring ITP rollout.
+- **Last Clean Commit:** `9f787bb` + `7B` closeout — Sector 1 `64/64` cells stitched (`131072²`, `5,464` JPGs, `94.83 MB`), calibrated depth & `961`-lane traffic shard (`?v=4.0`)
 
 ---
 
@@ -33,24 +33,26 @@
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
 | `data/sectors/atlanta_itp/s_3_4/` | `sector.gpkg` (`140.69 MB`, `39,969` bldgs), `sector_dem.tif` (`2870²`), `sector_naip.tif` (`3827²` 4-band), `sector_dsm.tif` (`5458×5741` `p95`, `100%` cov, `176.6M` pts) | `7B` prep (`?v=4.0`) | `2026-12-19 10:53 PM` (all 7 Midtown landmarks verified in `s_3_4`) |
-| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`8192×8192`, `1,365` JPGs, `z=0..5`, `19.91 MB`) | `7A.4` (`?v=3.9`) | `2026-12-19 9:44 PM` (`16/16` cells streamed bottom-up) |
+| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`131072×131072` `64×64` master, `64/4096` cells, `5,464` JPGs, `z=0..9`, `94.83 MB`) | `7B` (`?v=4.0`) | `2026-12-20 6:45 AM` (Sector 1 `s_3_4`, `27` landmarks, `1,473` bldgs, `68` roads, `14` neighborhoods) |
+| `output/tiles/atlanta/_depth/sectors/s_3_4_depth_rg.png` & `traffic/s_3_4.json` | Calibrated RG16 depth (`1024×1024`) + `961` lanes (`1,292` edges, `0` dead-ends/orphans) + `traffic_manifest.json` | `7B` (`?v=4.0`) | `2026-12-20 7:04 AM` (legacy `traffic.json` removed) |
+| `output/tiles/atlanta/places/s_3_4.json` | Sharded Sector 1 overlays (`1,473` bldgs, `68` major roads) + compact `places.json` index | `7B` (`?v=4.0`) | `2026-12-20 6:45 AM` (`max_err=0.0049 px`) |
 | `output/tiles/atlanta_4x4_backup/` | Safety backup of original `4096×4096` PNG tiles (`ligne_claire` + `normal`) | `7A.1` (`64d0e30`) | `2026-12-19 8:31 PM` |
-| `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:03 PM` |
-| `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` lanes (`367` edges, `8192px`) | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:05 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 | `data/original/marta_gtfs/google_transit.zip` & `.env` | Static GTFS cache + active `MARTA_API_KEY` (gitignored) | `ec4f378` | `2026-12-14` (`rail_status: active`, `~28` live trains) |
 
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7B]`** Prep & render Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
-2. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
+1. **`[7C]`** Ring-by-ring ITP rollout (Intown Ring: `s_4_4` East Intown, `s_2_4` West Midtown, `s_3_3` NE Intown) + optional Bank of America spire / Fox Theatre drop-in hero models (`heroes.json`) & emit calibrated depth during `render_tiles.py` to avoid double scene exports.
+2. **Minor `7B` follow-ups:** `georgia-state-capitol` pin activates automatically when SE neighbor sector renders (gold dome already baked in `(31,39)`); update minimap `alt` text (`"Atlanta overview minimap"`); `/api/weather` timed out at `8s` (upstream `api.weather.gov` latency).
+3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`.
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
+| `9f787bb`+ | 2026-12-20 | `7B` Sector 1 Complete | Prep (`39,969` bldgs, `2870²` DEM, `3827²` NAIP, `5458×5741` `p95` LiDAR DSM), tiled ArcGIS fetches, `R11+W6` chunked depth/traffic (`0.5s` `layers=` fast path) + sharded `places/s_3_4.json`, `7` Midtown landmarks, rendered `64/64` cells (`71m 4s`), stitched `5,464` JPGs (`z0–z9`, `94.83 MB`), built `961`-lane shard (`0` dead-ends/orphans), browser QA passed (`?v=4.0`) |
 | `c7fba43` | 2026-12-19 | Pre-`7B` Hardening | LiDAR DSM `p95` streaming accumulator, withheld/overlap filter, DEM void-fill, configurable coverage & single vertical-unit detection (+ fixed stray manifest call in `fetch_usgs_naip`); one-time DEM warp + vectorized heights in `build_gpkg.py`; removed all `iterrows` in `export_scene.py` & added dynamic cell halo/z-range |
 | `575a397` | 2026-12-19 | `7A.4` Streaming Pyramid | Upgraded `build_city_tiles.py` & `build_city_chunks.py` to streaming bottom-up 2×2 progressive JPEG pyramid (`<20 MB` RAM, skips empty tiles), atomic dir swap (`R3+R4`), tile-based previews/minimap, `1024px` streaming depth & building-anchor ownership filter (verified on `4×4` `8192px` Downtown, `1,365` JPGs, `19.91 MB`) |
 | `51c9cab` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |

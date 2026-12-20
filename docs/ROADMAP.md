@@ -94,7 +94,7 @@
   - Upgrade `rendering/build_city_chunks.py` to **streaming bottom-up tile pyramid slicing** (`<20 MB` RAM, sparse-sector ready) and per-sector (`8×8`) GIS / DEM / LiDAR / NAIP caching (full USGS 3DEP LiDAR + USDA NAIP everywhere for Atlanta tree canopy, true heights, penthouses, and roof colors).
   - Retire `Basic` (`normal`) style from `web/` (Illustrated `ligne_claire` only) and add zoom-adaptive **Neighborhood Labels** (`Downtown`, `Midtown`, `Georgia Tech`, `Old Fourth Ward`, etc.) + Layers toggle.
   - Back up current `4×4` Downtown tiles safely before switching.
-- [ ] **7B — Sector 1: Downtown + Midtown Core (`8×8` = 64 Cells, ~4.1 km × 4.1 km)**:
+- [x] **7B — Sector 1: Downtown + Midtown Core (`8×8` = 64 Cells, ~4.1 km × 4.1 km)**:
   - Prep full Overture + DEM + LiDAR + NAIP for Sector 1 (Downtown, Midtown, Georgia Tech, O4W West) and render locally on `Ether` in four `4×4` (16-cell, ~5 min) sub-blocks with `--resume`.
   - Add viewport-tiled depth/traffic support + expanded Midtown `landmarks.json` (Fox Theatre, Georgia Tech, Piedmont Park, Ponce City Market, Colony Square, High Museum, Bank of America Plaza) and browser QA.
 - [ ] **7C — Ring-by-Ring ITP Rollout & Drop-In Hero Models**:

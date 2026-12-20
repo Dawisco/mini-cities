@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: Option B railways + multi-level bridge fixes verified on `(32,38)` and queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`, `72` visible-rail cells in `s_3_4+s_4_4`, `auto_stitch: true`); next after morning QA: Ring 1 (`s_2_4` / `s_3_3`).
-- **Last Clean Commit:** `730f3b1` (`s_3_4 + s_4_4` `128/4096` live, QA passed; `?v=4.1`)
+- **Active Item:** Milestone `7C`: Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` active cells, prepped + `8` landmarks added) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`); next after morning QA: Ring 1 `s_3_3`.
+- **Last Clean Commit:** `59601ca` (Option B rail + bridge fix + `MiniCities_NightBatch` scheduler; `?v=4.1`)
 
 ---
 
@@ -32,6 +32,7 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
+| `data/sectors/atlanta_itp/s_2_4/` | `sector.gpkg` (`90.47 MB`, `27,465` bldgs, `80.1%` h, `406` rail), `sector_dem.tif` (`2869²`, `100%`), `sector_naip.tif` (`3825²` 4-band, `100%`), `sector_dsm.tif` (`5458×5738` `p95`, `99.39%` raw / `100%` fill, `233.8M` pts from `B2+B3`) | `7C` prep | `2026-12-20 4:47 PM` (`8` West Midtown landmarks verified in `s_2_4`, `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_4_4/` | `sector.gpkg` (`116.38 MB`, `44,029` bldgs, `79.7%` h), `sector_dem.tif` (`2872²`, `100%`), `sector_naip.tif` (`3829²` 4-band, `100%`), `sector_dsm.tif` (`5457×5744` `p95`, `99.88%` raw / `100%` fill, `216.3M` pts from `B2+B3`) | `7C` prep | `2026-12-20 8:22 AM` (`8` East Intown landmarks verified in `s_4_4`) |
 | `data/sectors/atlanta_itp/s_3_4/` | `sector.gpkg` (`140.69 MB`, `39,969` bldgs), `sector_dem.tif` (`2870²`), `sector_naip.tif` (`3827²` 4-band), `sector_dsm.tif` (`5458×5741` `p95`, `100%` cov, `176.6M` pts) | `7B` prep (`?v=4.0`) | `2026-12-19 10:53 PM` (all 7 Midtown landmarks verified in `s_3_4`) |
 | `output/tiles/atlanta/_cells/ligne_claire/` | Re-rendered `128/128` cells (`s_3_4+s_4_4`, `384` PNGs + `128` `ok` logs, `0` leftover temps, `2048²` color + preview depth + `I;16` `_depth_cal.png`) | `0b850d7` / `3f7fd1e` | `2026-12-20` (`8078.5s` / `2h 14m 58s`, `render` min `16.04s` / med `96.81s` / mean `133.61s` / max `589.56s`) |
@@ -45,8 +46,11 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Option B Rail Update (`MiniCities_NightBatch`):** Scheduled daily `23:00` (`cutoff 06:30`) via `rendering/register_night_task.ps1` → `rendering/run_night_batch.py` (`--workers 3 --batch-size 6`, AC-only + keep-awake lock, state in `.gemini/night_batch_state.json`, log in `.gemini/night_batch.log`). Queued **`72` visible above-ground rail cells** (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`); inspect morning result in browser QA.
-2. **`[7C]` Continue Ring 1 Rollout:** Prep & queue **`s_2_4` West Midtown** or **`s_3_3` NE Intown** into `projects/atlanta_itp/night_queue.json` (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `06:30`):** Runs `rendering/run_night_batch.py` (`--workers 3 --batch-size 6`, AC-only + keep-awake lock, state in `.gemini/night_batch_state.json`, log in `.gemini/night_batch.log`).
+   - Job #1 `option_b_rail_s34_s44`: **`72` visible above-ground rail cells** (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`, `rebuild_traffic: false`).
+   - Job #2 `ring1_s24_west_midtown`: **`64/64` active `s_2_4` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_4"]`).
+   - Inspect morning results in browser QA (Option B rail bridges/MARTA/Streetcar + West Midtown seam & traffic).
+2. **`[7C]` Continue Ring 1 Rollout:** Prep & queue **`s_3_3` NE Intown** into `projects/atlanta_itp/night_queue.json` (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
 3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`; **Protomaps (`PMTiles`)** bookmarked for `8A` R2 deploy in `docs/ROADMAP.md`.
 
 ---
@@ -54,7 +58,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | `7C` Option B Rail & Night Batch | Added Option B gravel ballast/timber ties/twin steel rails (`preset.py`, `export_scene.py`, `render_city.py`), fixed `L2/L3→L0` bridge cliffs + `14 m` embankment aprons (`25/26` junctions `0.000 m`, `(32,38)` verified), built `rendering/run_night_batch.py` + `register_night_task.ps1` (`MiniCities_NightBatch`, `23:00–06:30`), queued `72` visible-rail cells (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`) |
+| *(this)* | 2026-12-20 | `7C` `s_2_4` Prep & Queued | Prepped Ring 1 **`s_2_4` West Midtown** (`27,465` bldgs, `80.1%` h, `406` rail, `2869²` DEM, `3825²` NAIP, `5458×5738` `p95` DSM `99.39%` raw / `100%` fill, `233.8M` pts from `B2+B3`), added `8` verified landmarks (`44` total), appended `ring1_s24_west_midtown` (`64/64` cells + stitch + traffic) as Job #2 in `night_queue.json` (`--dry-run` PASS) |
+| `59601ca` | 2026-12-20 | `7C` Option B Rail & Night Batch | Added Option B gravel ballast/timber ties/twin steel rails (`preset.py`, `export_scene.py`, `render_city.py`), fixed `L2/L3→L0` bridge cliffs + `14 m` embankment aprons (`25/26` junctions `0.000 m`, `(32,38)` verified), built `rendering/run_night_batch.py` + `register_night_task.ps1` (`MiniCities_NightBatch`, `23:00–06:30`), queued `72` visible-rail cells (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`) |
 | `730f3b1` | 2026-12-20 | `7C` Re-render Live | Re-rendered `128/128` `s_3_4+s_4_4` cells (`8078.5s`, `0b850d7` grass/road-cut-parks/`12m`-snapped seams + green-only trees), stitched `10,927` JPGs (`188.94 MB`, `224.9s`, `max_err=0.0049 px`), rebuilt traffic (`s_3_4`: `1,063` lanes, `s_4_4`: `974` lanes, `2,037` total, `128/128` single-pass depth reused, `0` dead-ends/orphans), live browser QA passed (`Mini Cities: Atlanta`, `0` console/HTTP errors, Ansley Park + Downtown + Capitol seam verified) |
 | `3f7fd1e` | 2026-12-20 | GitHub Connected | Connected `origin` (`Dawisco/mini-cities`), kept remote `README.md`, pushed `main` (`ce11239` `Mini Cities` rebrand, `?v=4.1`) |
 | `0b850d7` | 2026-12-20 | `7C` Ground & Park Fix | Reversed default terrain to grass green with NAIP smoothed-NDVI concrete layering (`TerrainCover` vertex attr), subtracted `roads`+`sidewalks` from `parks_land` with symmetric terrain refinement (`12 m` / `0.25 m` tol), snapped terrain grid to global `12 m` lattice (verified on Ansley Park `25,33`/`26,33` seam) |

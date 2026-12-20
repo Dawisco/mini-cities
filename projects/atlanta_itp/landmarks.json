@@ -327,5 +327,77 @@
     "lat": 33.7548,
     "z_offset_m": 16.0,
     "description": "Historic 27-acre railcar repair complex in Kirkwood revived into an arts, entertainment, and film production campus."
+  },
+  {
+    "id": "westside-park",
+    "name": "Westside Park (Bellwood Quarry)",
+    "category": "park",
+    "lon": -84.4421,
+    "lat": 33.7853,
+    "z_offset_m": 2.0,
+    "description": "Atlanta's largest public park (now Shirley Clarke Franklin Park), wrapping the emerald Bellwood Quarry emergency water reservoir."
+  },
+  {
+    "id": "the-works-atl",
+    "name": "The Works (Chattahoochee Food Works)",
+    "category": "landmark",
+    "lon": -84.4286,
+    "lat": 33.8030,
+    "z_offset_m": 10.0,
+    "description": "80-acre adaptive-reuse Upper Westside district anchored by Chattahoochee Food Works, breweries, and greenspace."
+  },
+  {
+    "id": "topgolf-atlanta-midtown",
+    "name": "Topgolf Atlanta Midtown",
+    "category": "landmark",
+    "lon": -84.4281,
+    "lat": 33.7989,
+    "z_offset_m": 12.0,
+    "description": "Multi-level golf and entertainment complex perched beside the Upper Westside rail corridor off Ellsworth Industrial Boulevard."
+  },
+  {
+    "id": "the-interlock",
+    "name": "The Interlock",
+    "category": "landmark",
+    "lon": -84.4114,
+    "lat": 33.7852,
+    "z_offset_m": 44.0,
+    "description": "Mixed-use West Midtown hub at Howell Mill Road and 14th Street featuring offices, dining, a rooftop pool, and food hall."
+  },
+  {
+    "id": "king-plow-arts-center",
+    "name": "King Plow Arts Center (Terminal West)",
+    "category": "landmark",
+    "lon": -84.4160,
+    "lat": 33.7818,
+    "z_offset_m": 12.0,
+    "description": "Historic 1902 brick plow foundry converted into art studios, galleries, theater space, and live music venue Terminal West."
+  },
+  {
+    "id": "piedmont-atlanta-hospital",
+    "name": "Piedmont Atlanta Hospital",
+    "category": "landmark",
+    "lon": -84.3946,
+    "lat": 33.8078,
+    "z_offset_m": 87.0,
+    "description": "Flagship Peachtree Road medical campus anchored by the Marcus Tower overlooking Brookwood and Tanyard Creek."
+  },
+  {
+    "id": "bobby-jones-golf-course",
+    "name": "Bobby Jones Golf Course",
+    "category": "park",
+    "lon": -84.4033,
+    "lat": 33.8162,
+    "z_offset_m": 2.0,
+    "description": "Historic public golf course along Peachtree Creek next to Bitsy Grant Tennis Center, redesigned as a reversible 9-hole layout."
+  },
+  {
+    "id": "tanyard-creek-park",
+    "name": "Tanyard Creek Park",
+    "category": "park",
+    "lon": -84.4022,
+    "lat": 33.8084,
+    "z_offset_m": 2.0,
+    "description": "Wooded neighborhood park along the Atlanta BeltLine Northside Trail connecting Collier Hills and Brookwood."
   }
 ]

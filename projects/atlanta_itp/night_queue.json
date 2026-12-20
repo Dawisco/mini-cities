@@ -25,6 +25,15 @@
       "auto_stitch": true,
       "rebuild_traffic": false,
       "traffic_sectors": []
+    },
+    {
+      "id": "ring1_s24_west_midtown",
+      "description": "Render Ring 1 Sector s_2_4 (West Midtown — Howell Mill, Georgia Tech West), auto-stitch & build s_2_4 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_4"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_4"]
     }
   ]
 }

@@ -89,7 +89,7 @@
 ## Milestone 7 *(Priority 3 — Next)* — Atlanta Inside-the-Perimeter (I-285) Master Grid & Expansion
 **Goal**: Upgrade the tiling and GIS architecture to an immutable `64×64` (`32.77 km × 32.77 km`, `z0–z8`, `ligne_claire` only) master grid of `8×8` sectors clipped to I-285 (+500 m buffer, expandable outside later without re-rendering), starting with Sector 1 (**Downtown + Midtown**) and expanding outward ring-by-ring.
 
-- [ ] **7A — ITP Master-Grid Engine, Style Cleanup & Neighborhood Labels**:
+- [x] **7A — ITP Master-Grid Engine, Style Cleanup & Neighborhood Labels**:
   - Lock immutable Atlanta ITP global frame (`world_span_m: 32768`, `grid_n: 64`, fixed `origin_utm` & elevation baseline) + I-285 skip-list clip mask (`projects/atlanta_itp/`).
   - Upgrade `rendering/build_city_chunks.py` to **streaming bottom-up tile pyramid slicing** (`<20 MB` RAM, sparse-sector ready) and per-sector (`8×8`) GIS / DEM / LiDAR / NAIP caching (full USGS 3DEP LiDAR + USDA NAIP everywhere for Atlanta tree canopy, true heights, penthouses, and roof colors).
   - Retire `Basic` (`normal`) style from `web/` (Illustrated `ligne_claire` only) and add zoom-adaptive **Neighborhood Labels** (`Downtown`, `Midtown`, `Georgia Tech`, `Old Fourth Ward`, etc.) + Layers toggle.

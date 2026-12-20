@@ -35,7 +35,12 @@ from engine.sectors import (
     sector_cell_coords,
     sector_id_str,
 )
-from rendering.build_city_tiles import _prepare_landmarks_rel, _slice_leaflet_pyramid, _verify_png
+from rendering.build_city_tiles import (
+    _build_previews_from_tiles,
+    _prepare_landmarks_rel,
+    _stream_leaflet_pyramid,
+    _verify_png,
+)
 from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
@@ -159,32 +164,44 @@ def _stitch_cells(
     z_min_m: float,
     z_mean_rel: float,
 ) -> None:
-    """Assemble rendered cells into seamless master PNG, depth pass, and Leaflet z/x/y pyramid."""
+    """Stream rendered cells into bottom-up Leaflet z/x/y JPEG pyramid (<20 MB RAM), depth pass & previews."""
     city_tiles_root = resolve_path(f"output/tiles/{city_id}")
     cells_dir = city_tiles_root / "_cells" / style
     full_px = grid_n * cell_px
 
     bg_fill = (203, 191, 169) if style == "ligne_claire" else (218, 210, 194)
-    master = Image.new("RGB", (full_px, full_px), bg_fill)
-    depth_master = Image.new("I;16", (grid_n * 256, grid_n * 256), 0)
+    depth_out_px = 1024
+    depth_full = Image.new("I;16", (depth_out_px, depth_out_px), 0)
 
-    rendered_cells = 0
+    cell_paths: dict[tuple[int, int], Path] = {}
     affine_basis = None
-    buildings_by_id: dict[str, dict] = {}
+    buildings_owned: dict[str, dict] = {}
+    buildings_fallback: dict[str, dict] = {}
     agg_counts = {"buildings": 0, "building_parts": 0, "trees": 0}
 
     for ty in range(grid_n):
         for tx in range(grid_n):
             cell_png = cells_dir / f"cell_{tx}_{ty}.png"
             if _verify_png(cell_png):
-                with Image.open(cell_png) as c_img:
-                    master.paste(c_img.convert("RGB"), (tx * cell_px, ty * cell_px))
-                rendered_cells += 1
+                cell_paths[(tx, ty)] = cell_png
 
             cd_png = cells_dir / f"cell_{tx}_{ty}_depth.png"
             if _verify_png(cd_png):
+                x0 = round(tx * depth_out_px / grid_n)
+                x1 = round((tx + 1) * depth_out_px / grid_n)
+                y0 = round(ty * depth_out_px / grid_n)
+                y1 = round((ty + 1) * depth_out_px / grid_n)
+                tw = max(1, x1 - x0)
+                th = max(1, y1 - y0)
                 with Image.open(cd_png) as d_img:
-                    depth_master.paste(d_img, (tx * 256, ty * 256))
+                    if d_img.size == (tw, th):
+                        depth_full.paste(d_img, (x0, y0))
+                    else:
+                        resized_d = d_img.resize((tw, th), Image.Resampling.BILINEAR)
+                        try:
+                            depth_full.paste(resized_d, (x0, y0))
+                        finally:
+                            resized_d.close()
 
             log_p = cells_dir / f"cell_{tx}_{ty}_log.json"
             if log_p.exists():
@@ -195,41 +212,71 @@ def _stitch_cells(
                         affine_basis = cand_basis
                     else:
                         _assert_basis_matches(affine_basis, cand_basis, f"cell ({tx},{ty})")
+                cx0, cx1 = tx * cell_px, (tx + 1) * cell_px
+                cy0, cy1 = ty * cell_px, (ty + 1) * cell_px
                 for b in cdata.get("projected_buildings", []):
                     bid = str(b.get("id") or f"{b.get('name')}_{b.get('px')}_{b.get('py')}")
-                    buildings_by_id.setdefault(bid, b)
+                    bpx = float(b.get("px", -1.0))
+                    bpy = float(b.get("py", -1.0))
+                    if cx0 <= bpx < cx1 and cy0 <= bpy < cy1:
+                        buildings_owned[bid] = b
+                    else:
+                        buildings_fallback.setdefault(bid, b)
                 cnts = cdata.get("counts") or {}
                 for k in agg_counts:
                     agg_counts[k] += int(cnts.get(k, 0))
 
+    rendered_cells = len(cell_paths)
     if rendered_cells == 0:
         raise RuntimeError(f"No valid rendered cell PNGs found in {cells_dir}")
     if affine_basis is None:
         raise RuntimeError(f"No valid cell log with camera_projection found in {cells_dir}")
 
+    for bid, b in buildings_fallback.items():
+        buildings_owned.setdefault(bid, b)
+
     depth_dir = city_tiles_root / "_depth"
     depth_dir.mkdir(parents=True, exist_ok=True)
-    depth_master.resize((1024, 1024), Image.Resampling.BILINEAR).save(depth_dir / "depth_full.png", format="PNG")
+    try:
+        depth_full.save(depth_dir / "depth_full.png", format="PNG")
+    finally:
+        depth_full.close()
+
+    style_tiles_dir = city_tiles_root / style
+    pyr = _stream_leaflet_pyramid(
+        cell_paths=cell_paths,
+        style_dir=style_tiles_dir,
+        grid_n=grid_n,
+        cell_px=cell_px,
+        tile_px=256,
+        tile_format="jpg",
+        jpeg_quality=88,
+        bg_fill=bg_fill,
+        skip_empty=True,
+    )
+    total_tiles = int(pyr["total_tiles"])
+    skipped_tiles = int(pyr["skipped_tiles"])
+    max_zoom = int(pyr["max_zoom"])
+    tile_ext = str(pyr["ext"])
 
     previews_dir = resolve_path("output/previews")
     previews_dir.mkdir(parents=True, exist_ok=True)
     preview_full = previews_dir / f"{city_id}_{style}_full.png"
-    master.resize((1536, 1536), Image.Resampling.LANCZOS).save(preview_full, format="PNG")
-
-    cx_p = full_px // 2
-    cy_p = full_px // 2
-    detail_crop = master.crop((cx_p - 550, cy_p - 650, cx_p + 650, cy_p + 250))
     preview_detail = previews_dir / f"{city_id}_{style}_detail.png"
-    detail_crop.save(preview_detail, format="PNG")
-
     minimap_path = city_tiles_root / "minimap.png"
-    if style == "ligne_claire" or not minimap_path.exists():
-        master.resize((512, 512), Image.Resampling.LANCZOS).save(minimap_path, format="PNG", optimize=True)
-
-    max_zoom = int(math.log2(max(1, full_px // 256)))
-    style_tiles_dir = city_tiles_root / style
-    total_tiles = _slice_leaflet_pyramid(
-        master, style_tiles_dir, max_zoom=max_zoom, tile_px=256, tile_format="jpg", jpeg_quality=88
+    write_minimap = (style == "ligne_claire") or (not minimap_path.exists())
+    _build_previews_from_tiles(
+        style_dir=style_tiles_dir,
+        max_zoom=max_zoom,
+        full_px=full_px,
+        preview_full=preview_full,
+        preview_detail=preview_detail,
+        minimap_path=minimap_path if write_minimap else None,
+        tile_px=256,
+        ext=tile_ext,
+        bg_fill=bg_fill,
+        rendered_cells=list(cell_paths.keys()),
+        cell_px=cell_px,
     )
 
     # Project curated landmarks onto stitched full_px canvas
@@ -296,13 +343,17 @@ def _stitch_cells(
 
     places_payload = {
         "landmarks": projected_landmarks,
-        "buildings": list(buildings_by_id.values()),
+        "buildings": list(buildings_owned.values()),
     }
     atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root)
 
+    tiles_mb = sum(p.stat().st_size for p in style_tiles_dir.rglob(f"*.{tile_ext}")) / (1024 * 1024)
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")
-    print(f"Cells assembled: {rendered_cells}/{grid_n * grid_n} -> {full_px}x{full_px} px ({total_tiles} JPGs, z=0..{max_zoom})")
+    print(
+        f"Cells assembled: {rendered_cells}/{grid_n * grid_n} -> {full_px}x{full_px} px "
+        f"({total_tiles} {tile_ext.upper()}s, skipped={skipped_tiles}, z=0..{max_zoom}, {tiles_mb:.2f} MB)"
+    )
     print(f"Overlays:        {len(projected_landmarks)} landmarks + {overlay_summary['clean_buildings']} buildings + {overlay_summary['major_roads']} roads")
 
 

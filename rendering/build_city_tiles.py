@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Mapping
 
 from PIL import Image
 from pyproj import Transformer
@@ -78,40 +81,285 @@ def _prepare_landmarks_rel(
     atomic_write_json(out_path, prepared, indent=2)
 
 
-def _slice_leaflet_pyramid(
-    master: Image.Image,
+def _is_uniform_background(
+    img: Image.Image,
+    bg_fill: tuple[int, int, int] | None,
+    tol: int = 2,
+) -> bool:
+    """Return True if every pixel in img is within tol of bg_fill (skip empty background tiles)."""
+    if bg_fill is None:
+        return False
+    rgb = img if img.mode == "RGB" else img.convert("RGB")
+    extrema = rgb.getextrema()
+    return all(
+        abs(int(lo) - int(c)) <= tol and abs(int(hi) - int(c)) <= tol
+        for (lo, hi), c in zip(extrema, bg_fill)
+    )
+
+
+def _save_tile(img: Image.Image, path: Path, ext: str, jpeg_quality: int = 88) -> None:
+    if ext == "jpg":
+        rgb = img if img.mode == "RGB" else img.convert("RGB")
+        rgb.save(
+            path,
+            format="JPEG",
+            quality=jpeg_quality,
+            optimize=True,
+            progressive=True,
+        )
+    else:
+        img.save(path, format="PNG", optimize=True)
+
+
+def _atomic_swap_dir(src_dir: Path, dst_dir: Path) -> None:
+    """Windows-safe atomic directory swap with rollback if the live rename fails."""
+    backup_dir = dst_dir.parent / f".{dst_dir.name}.old_{os.getpid()}"
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir)
+    had_dst = dst_dir.exists()
+    if had_dst:
+        dst_dir.rename(backup_dir)
+    try:
+        src_dir.rename(dst_dir)
+    except Exception:
+        if had_dst and backup_dir.exists() and not dst_dir.exists():
+            backup_dir.rename(dst_dir)
+        raise
+    if had_dst and backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
+
+
+def _stream_leaflet_pyramid(
+    cell_paths: Mapping[tuple[int, int], Path],
     style_dir: Path,
-    max_zoom: int = 4,
+    grid_n: int,
+    cell_px: int,
     tile_px: int = 256,
     tile_format: str = "jpg",
     jpeg_quality: int = 88,
-) -> int:
-    """Slice a square master canvas into standard Leaflet CRS.Simple z/x/y tiles."""
-    if style_dir.exists():
-        shutil.rmtree(style_dir)
+    bg_fill: tuple[int, int, int] = (203, 191, 169),
+    skip_empty: bool = True,
+) -> dict[str, int | str]:
+    """Build a Leaflet CRS.Simple z/x/y pyramid bottom-up (<20 MB RAM) and swap atomically.
+
+    Opens one rendered cell PNG at a time to slice base-level z=max_zoom tiles, then
+    downsamples 2x2 child blocks bottom-up to z=0, skipping unrendered regions and
+    uniform-background tiles. Writes into a sibling temp directory before swapping in.
+    """
+    if cell_px % tile_px != 0:
+        raise ValueError(f"cell_px ({cell_px}) must be a multiple of tile_px ({tile_px})")
+    full_px = grid_n * cell_px
+    grid_tiles = full_px // tile_px
+    if grid_tiles < 1 or (grid_tiles & (grid_tiles - 1)) != 0:
+        raise ValueError(f"full_px/tile_px ({grid_tiles}) must be a power of 2")
+    if not cell_paths:
+        raise RuntimeError("No rendered cell PNGs supplied to _stream_leaflet_pyramid")
+
+    max_zoom = int(math.log2(grid_tiles))
+    tiles_per_cell = cell_px // tile_px
     ext = "jpg" if tile_format.lower() in ("jpg", "jpeg") else "png"
+
+    style_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = style_dir.parent / f".{style_dir.name}.tmp_{os.getpid()}"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
     total_tiles = 0
-    for z in range(max_zoom + 1):
-        n = 2**z
-        level_size = n * tile_px
-        level_img = master if level_size == master.width else master.resize((level_size, level_size), Image.Resampling.LANCZOS)
-        for x in range(n):
-            x_dir = style_dir / str(z) / str(x)
-            x_dir.mkdir(parents=True, exist_ok=True)
-            for y in range(n):
-                crop = level_img.crop((x * tile_px, y * tile_px, (x + 1) * tile_px, (y + 1) * tile_px))
-                if ext == "jpg":
-                    crop.convert("RGB").save(
-                        x_dir / f"{y}.jpg",
-                        format="JPEG",
-                        quality=jpeg_quality,
-                        optimize=True,
-                        progressive=True,
+    skipped_tiles = 0
+    active_by_z: dict[int, set[tuple[int, int]]] = {max_zoom: set()}
+
+    try:
+        # 1. Base zoom (z = max_zoom): stream one cell PNG at a time
+        z_base_dir = tmp_dir / str(max_zoom)
+        for tx, ty in sorted(cell_paths.keys(), key=lambda c: (c[1], c[0])):
+            cpath = cell_paths[(tx, ty)]
+            if not _verify_png(cpath):
+                raise RuntimeError(f"Missing/invalid rendered cell PNG: {cpath}")
+            with Image.open(cpath) as raw_img:
+                if raw_img.size != (cell_px, cell_px):
+                    raise ValueError(
+                        f"Cell ({tx},{ty}) size {raw_img.size} != expected {(cell_px, cell_px)}"
                     )
-                else:
-                    crop.save(x_dir / f"{y}.png", format="PNG", optimize=True)
-                total_tiles += 1
-    return total_tiles
+                cell_rgb = raw_img.convert("RGB")
+            try:
+                for ox in range(tiles_per_cell):
+                    x = tx * tiles_per_cell + ox
+                    x_dir = z_base_dir / str(x)
+                    x_dir_ready = False
+                    for oy in range(tiles_per_cell):
+                        y = ty * tiles_per_cell + oy
+                        crop = cell_rgb.crop(
+                            (ox * tile_px, oy * tile_px, (ox + 1) * tile_px, (oy + 1) * tile_px)
+                        )
+                        try:
+                            if skip_empty and _is_uniform_background(crop, bg_fill):
+                                skipped_tiles += 1
+                                continue
+                            if not x_dir_ready:
+                                x_dir.mkdir(parents=True, exist_ok=True)
+                                x_dir_ready = True
+                            _save_tile(crop, x_dir / f"{y}.{ext}", ext, jpeg_quality=jpeg_quality)
+                            active_by_z[max_zoom].add((x, y))
+                            total_tiles += 1
+                        finally:
+                            crop.close()
+            finally:
+                cell_rgb.close()
+
+        # 2. Parent zooms (z = max_zoom - 1 down to 0): 2x2 bottom-up composite
+        buf = Image.new("RGB", (tile_px * 2, tile_px * 2), bg_fill)
+        try:
+            for z in range(max_zoom - 1, -1, -1):
+                child_set = active_by_z[z + 1]
+                parents = sorted({(cx // 2, cy // 2) for (cx, cy) in child_set})
+                active_by_z[z] = set()
+                z_child_dir = tmp_dir / str(z + 1)
+                z_dir = tmp_dir / str(z)
+
+                for px, py in parents:
+                    buf.paste(bg_fill, (0, 0, tile_px * 2, tile_px * 2))
+                    for dx in (0, 1):
+                        for dy in (0, 1):
+                            cx, cy = px * 2 + dx, py * 2 + dy
+                            if (cx, cy) in child_set:
+                                cpath = z_child_dir / str(cx) / f"{cy}.{ext}"
+                                with Image.open(cpath) as c_img:
+                                    buf.paste(c_img.convert("RGB"), (dx * tile_px, dy * tile_px))
+                    down = buf.resize((tile_px, tile_px), Image.Resampling.LANCZOS)
+                    try:
+                        x_dir = z_dir / str(px)
+                        x_dir.mkdir(parents=True, exist_ok=True)
+                        _save_tile(down, x_dir / f"{py}.{ext}", ext, jpeg_quality=jpeg_quality)
+                    finally:
+                        down.close()
+                    active_by_z[z].add((px, py))
+                    total_tiles += 1
+        finally:
+            buf.close()
+
+        # 3. Atomic swap into live style directory
+        _atomic_swap_dir(tmp_dir, style_dir)
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+    return {
+        "total_tiles": total_tiles,
+        "skipped_tiles": skipped_tiles,
+        "max_zoom": max_zoom,
+        "ext": ext,
+    }
+
+
+def _assemble_tile_region(
+    style_dir: Path,
+    z: int,
+    tx0: int,
+    ty0: int,
+    tx1: int,
+    ty1: int,
+    tile_px: int = 256,
+    ext: str = "jpg",
+    bg_fill: tuple[int, int, int] = (203, 191, 169),
+) -> Image.Image:
+    """Stitch a bounded rectangle of tiles [tx0, tx1) x [ty0, ty1) at zoom z."""
+    w = max(1, tx1 - tx0) * tile_px
+    h = max(1, ty1 - ty0) * tile_px
+    canvas = Image.new("RGB", (w, h), bg_fill)
+    z_dir = style_dir / str(z)
+    for tx in range(tx0, tx1):
+        x_dir = z_dir / str(tx)
+        if not x_dir.exists():
+            continue
+        for ty in range(ty0, ty1):
+            tpath = x_dir / f"{ty}.{ext}"
+            if tpath.exists():
+                with Image.open(tpath) as t_img:
+                    canvas.paste(t_img.convert("RGB"), ((tx - tx0) * tile_px, (ty - ty0) * tile_px))
+    return canvas
+
+
+def _build_previews_from_tiles(
+    style_dir: Path,
+    max_zoom: int,
+    full_px: int,
+    preview_full: Path,
+    preview_detail: Path,
+    minimap_path: Path | None = None,
+    tile_px: int = 256,
+    ext: str = "jpg",
+    bg_fill: tuple[int, int, int] = (203, 191, 169),
+    rendered_cells: list[tuple[int, int]] | None = None,
+    cell_px: int | None = None,
+) -> None:
+    """Build minimap (512px), full preview (1536px), and 1:1 detail crop from pyramid tiles."""
+    # Minimap (512x512) from z=1 (2x2 tiles = 512x512)
+    if minimap_path is not None:
+        z_mini = min(1, max_zoom)
+        n_mini = 2**z_mini
+        mini = _assemble_tile_region(style_dir, z_mini, 0, 0, n_mini, n_mini, tile_px, ext, bg_fill)
+        try:
+            if mini.size != (512, 512):
+                out_mini = mini.resize((512, 512), Image.Resampling.LANCZOS)
+                try:
+                    out_mini.save(minimap_path, format="PNG", optimize=True)
+                finally:
+                    out_mini.close()
+            else:
+                mini.save(minimap_path, format="PNG", optimize=True)
+        finally:
+            mini.close()
+
+    # Full preview (1536x1536) from z=3 (2048x2048, clamped to max_zoom)
+    z_full = min(3, max_zoom)
+    n_full = 2**z_full
+    full_img = _assemble_tile_region(style_dir, z_full, 0, 0, n_full, n_full, tile_px, ext, bg_fill)
+    try:
+        resized = full_img.resize((1536, 1536), Image.Resampling.LANCZOS)
+        try:
+            resized.save(preview_full, format="PNG")
+        finally:
+            resized.close()
+    finally:
+        full_img.close()
+
+    # 1:1 native detail crop (1200x900) stitched only from intersecting z=max_zoom tiles
+    cx_p = full_px // 2
+    cy_p = full_px // 2
+    if rendered_cells and cell_px:
+        center_cell = (cx_p // cell_px, cy_p // cell_px)
+        if center_cell not in rendered_cells:
+            mean_x = sum(c[0] for c in rendered_cells) / len(rendered_cells)
+            mean_y = sum(c[1] for c in rendered_cells) / len(rendered_cells)
+            best_tx, best_ty = min(
+                rendered_cells,
+                key=lambda c: (c[0] - mean_x) ** 2 + (c[1] - mean_y) ** 2,
+            )
+            cx_p = best_tx * cell_px + cell_px // 2
+            cy_p = best_ty * cell_px + cell_px // 2
+
+    crop_w = min(1200, full_px)
+    crop_h = min(900, full_px)
+    left = max(0, min(full_px - crop_w, cx_p - 550))
+    top = max(0, min(full_px - crop_h, cy_p - 650))
+    right = left + crop_w
+    bottom = top + crop_h
+
+    tx0 = left // tile_px
+    ty0 = top // tile_px
+    tx1 = (right - 1) // tile_px + 1
+    ty1 = (bottom - 1) // tile_px + 1
+
+    win = _assemble_tile_region(style_dir, max_zoom, tx0, ty0, tx1, ty1, tile_px, ext, bg_fill)
+    try:
+        detail = win.crop((left - tx0 * tile_px, top - ty0 * tile_px, right - tx0 * tile_px, bottom - ty0 * tile_px))
+        try:
+            detail.save(preview_detail, format="PNG")
+        finally:
+            detail.close()
+    finally:
+        win.close()
 
 
 def main() -> None:
@@ -188,35 +436,51 @@ def main() -> None:
         error_label="Blender tile render",
     )
 
-    # Stitch 4x4 1024x1024 tiles into 4096x4096 master canvas
+    # Stream bottom-up 2x2 JPEG tile pyramid directly from raw cell PNGs (atomic swap)
     full_px = int(res["full_px"])
-    master = Image.new("RGB", (full_px, full_px))
+    bg_fill = (203, 191, 169) if args.style == "ligne_claire" else (218, 210, 194)
+    cell_paths: dict[tuple[int, int], Path] = {}
     for tf in res["tile_files"]:
         tp = Path(tf["path"])
         if not _verify_png(tp):
             raise RuntimeError(f"Missing/invalid rendered tile: {tp}")
-        with Image.open(tp) as tile_img:
-            master.paste(tile_img.convert("RGB"), (tf["tx"] * args.tile_px, tf["ty"] * args.tile_px))
+        cell_paths[(int(tf["tx"]), int(tf["ty"]))] = tp
 
-    # Save previews & minimap
+    style_tiles_dir = city_tiles_root / args.style
+    pyr = _stream_leaflet_pyramid(
+        cell_paths=cell_paths,
+        style_dir=style_tiles_dir,
+        grid_n=args.grid_n,
+        cell_px=args.tile_px,
+        tile_px=256,
+        tile_format="jpg",
+        jpeg_quality=88,
+        bg_fill=bg_fill,
+        skip_empty=True,
+    )
+    total_tiles = int(pyr["total_tiles"])
+    max_zoom = int(pyr["max_zoom"])
+    tile_ext = str(pyr["ext"])
+
+    # Build previews & minimap from low-zoom tiles (no full-canvas Image.new)
     previews_dir = resolve_path("output/previews")
     previews_dir.mkdir(parents=True, exist_ok=True)
     preview_full = previews_dir / f"{args.city_id}_{args.style}_full.png"
-    master.resize((1536, 1536), Image.Resampling.LANCZOS).save(preview_full, format="PNG")
-
-    # 1:1 native detail crop centered around map midpoint
-    cx_p = full_px // 2
-    cy_p = full_px // 2
-    detail_crop = master.crop((cx_p - 550, cy_p - 650, cx_p + 650, cy_p + 250))
     preview_detail = previews_dir / f"{args.city_id}_{args.style}_detail.png"
-    detail_crop.save(preview_detail, format="PNG")
-
     minimap_path = city_tiles_root / "minimap.png"
-    master.resize((512, 512), Image.Resampling.LANCZOS).save(minimap_path, format="PNG", optimize=True)
-
-    # Slice into z=0..4 (256x256) Leaflet CRS.Simple tile pyramid
-    style_tiles_dir = city_tiles_root / args.style
-    total_tiles = _slice_leaflet_pyramid(master, style_tiles_dir, max_zoom=4, tile_px=256)
+    _build_previews_from_tiles(
+        style_dir=style_tiles_dir,
+        max_zoom=max_zoom,
+        full_px=full_px,
+        preview_full=preview_full,
+        preview_detail=preview_detail,
+        minimap_path=minimap_path,
+        tile_px=256,
+        ext=tile_ext,
+        bg_fill=bg_fill,
+        rendered_cells=list(cell_paths.keys()),
+        cell_px=args.tile_px,
+    )
 
     # Clean up intermediate raw tiles
     if raw_dir.exists():
@@ -256,7 +520,7 @@ def main() -> None:
         "subtitle": cfg.get("description", ""),
         "canvas_px": full_px,
         "tile_px": 256,
-        "max_zoom": 4,
+        "max_zoom": max_zoom,
         "min_zoom": 0,
         "world_span_m": args.world_span,
         "crs_metric": scene_data["crs_metric"],
@@ -275,9 +539,12 @@ def main() -> None:
     atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root)
 
-    tiles_bytes = sum(p.stat().st_size for p in style_tiles_dir.rglob("*.png"))
+    tiles_bytes = sum(p.stat().st_size for p in style_tiles_dir.rglob(f"*.{tile_ext}"))
     print(f"\n=== City Tile Pyramid Built ({args.city_id} / {args.style}) ===")
-    print(f"Tiles sliced:  {total_tiles} PNGs (z=0..4, {round(tiles_bytes / (1024 * 1024), 2)} MB)")
+    print(
+        f"Tiles sliced:  {total_tiles} {tile_ext.upper()}s "
+        f"(z=0..{max_zoom}, skipped={pyr['skipped_tiles']}, {round(tiles_bytes / (1024 * 1024), 2)} MB)"
+    )
     print(
         f"Landmarks:     {len(res['projected_landmarks'])} curated + "
         f"{overlay_summary['clean_buildings']} named buildings + "

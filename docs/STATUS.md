@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** `7A.4` — Streaming Bottom-Up 2×2 JPEG Tile Pyramid (`<20 MB` RAM) + Atomic Swap (`R3 + R4`) (Next)
-- **Last Clean Commit:** `7A.3` (pending commit) — `64×64` ITP Master Frame, I-285 Mask (`R9`) & Per-Sector Cache (`?v=3.9`)
+- **Active Item:** `7B` — Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) Prep/Render + Chunked Depth/Traffic (`R11 + W6`) (Next)
+- **Last Clean Commit:** `7A.4` (pending commit) — Streaming Bottom-Up 2×2 JPEG Tile Pyramid (`<20 MB` RAM) + Atomic Swap (`R3 + R4`, `?v=3.9`)
 
 ---
 
@@ -24,6 +24,7 @@
   - **`2048 px/cell` (`0.25 m/px`) + progressive JPEG (`q=88`) tiles + `maxZoom = maxZ`** (no digital over-zoom): `4×` sharper close-ups, `~15 KB/tile` avg (`19.94 MB` for `8192×8192` Downtown; `~2.0–2.7 GB` estimated for full ITP on R2).
   - Immutable `64×64` (`32.77 km`, `z0–z9` at `2048 px/cell`, `origin_utm: [745300, 3740800]`, `z_min: 220 m`, `z_mean_rel: 80 m`) master grid (`projects/atlanta_itp/`) clipped to I-285 (+500 m buffer: `2,022 / 4,096` active cells across `46` sectors; Sector 1 `s_3_4` aligns Downtown + Midtown + Georgia Tech + Piedmont Park) + per-sector (`8×8`) GIS/DEM/LiDAR/NAIP cache (`7A.3`).
   - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` sub-blocks (`--workers 3` default); original `4×4` `1024 px` Downtown backup saved at `output/tiles/atlanta_4x4_backup/`.
+  - Streaming bottom-up 2×2 progressive JPEG tile pyramid (`<20 MB` RAM, skips unrendered/background tiles) + Windows-safe atomic directory swap (`R3 + R4`), tile-based previews/minimap, `1024px` streaming depth buffer, and cell-owned building anchor filter (`7A.4` — `7A` complete).
   - Zoom-adaptive **Neighborhood Labels** (`9` Downtown + `15` ITP anchors ready) + Layers toggle complete (`7A.2`, `9abd203`).
 
 ---
@@ -31,7 +32,7 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
-| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`8192×8192`, `1,365` JPGs, `z=0..5`, `19.94 MB`) | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:03 PM` (`16/16` cells at `2048px`) |
+| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`8192×8192`, `1,365` JPGs, `z=0..5`, `19.91 MB`) | `7A.4` (`?v=3.9`) | `2026-12-19 9:44 PM` (`16/16` cells streamed bottom-up) |
 | `output/tiles/atlanta_4x4_backup/` | Safety backup of original `4096×4096` PNG tiles (`ligne_claire` + `normal`) | `7A.1` (`64d0e30`) | `2026-12-19 8:31 PM` |
 | `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:03 PM` |
 | `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` lanes (`367` edges, `8192px`) | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:05 PM` |
@@ -41,16 +42,16 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7A.4]`** Upgrade `build_city_chunks.py` / `build_city_tiles.py` to streaming bottom-up 2×2 JPEG tile pyramid (`<20 MB` RAM) + atomic swap (`R3+R4`).
-2. **`[7B]`** Prep & render Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
-3. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
+1. **`[7B]`** Prep & render Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
+2. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `7A.3` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |
+| `7A.4` | 2026-12-19 | `7A.4` Streaming Pyramid | Upgraded `build_city_tiles.py` & `build_city_chunks.py` to streaming bottom-up 2×2 progressive JPEG pyramid (`<20 MB` RAM, skips empty tiles), atomic dir swap (`R3+R4`), tile-based previews/minimap, `1024px` streaming depth & building-anchor ownership filter (verified on `4×4` `8192px` Downtown, `1,365` JPGs, `19.91 MB`) |
+| `51c9cab` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |
 | `ddc0c0f` | 2026-12-19 | Render Workers | Increased default chunk render workers to `--workers 3` (clamped `1–4`) |
 | `51d5fa2` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |
 | `9abd203` | 2026-12-19 | `7A.2` Neighborhoods | Added `24` curated Atlanta neighborhood anchors (`9` in Downtown), projection in `update_city_overlays.py`, zoom-adaptive labels & Layers toggle (`?v=3.8`) |

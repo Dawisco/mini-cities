@@ -8,6 +8,7 @@ data/sectors/
 output/tiles/
 output/previews/*.png
 output/previews/*.html
+output/previews/*.json
 rendering/geometry/*.json
 *.blend1
 docs/import/style_refs/

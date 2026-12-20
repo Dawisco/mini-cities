@@ -493,8 +493,46 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
         reverse=True,
     )
 
+    # 3. Project curated neighborhood anchors (if neighborhoods.json sits next to config)
+    neighborhoods_out: list[dict] = []
+    cfg_path_raw = cfg.get("_config_path")
+    if cfg_path_raw:
+        nbhd_path = Path(cfg_path_raw).parent / "neighborhoods.json"
+        if nbhd_path.exists():
+            nbhd_raw = json.loads(nbhd_path.read_text(encoding="utf-8"))
+            wgs_to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+            margin_px = 48.0
+            for item in nbhd_raw:
+                name = _clean_str(item.get("name"))
+                if not name or "lat" not in item or "lon" not in item:
+                    continue
+                wx, wy = wgs_to_metric.transform(float(item["lon"]), float(item["lat"]))
+                z_rel = float(sample_z_rel(np.array([wx]), np.array([wy]))[0]) + 12.0
+                px_arr, py_arr = _project_xyz(
+                    np.array([wx - cx]),
+                    np.array([wy - cy]),
+                    np.array([z_rel]),
+                    proj,
+                )
+                px_v = float(px_arr[0])
+                py_v = float(py_arr[0])
+                if margin_px <= px_v <= (canvas_px - margin_px) and margin_px <= py_v <= (canvas_px - margin_px):
+                    tier = str(item.get("tier") or "district").strip().lower()
+                    if tier not in ("major", "district"):
+                        tier = "district"
+                    neighborhoods_out.append(
+                        {
+                            "id": str(item.get("id") or f"nbhd-{len(neighborhoods_out)}"),
+                            "name": name,
+                            "tier": tier,
+                            "px": round(px_v, 1),
+                            "py": round(py_v, 1),
+                        }
+                    )
+
     updated_payload = {
         "landmarks": landmarks,
+        "neighborhoods": neighborhoods_out,
         "buildings": clean_buildings,
         "major_roads": major_roads_out,
     }
@@ -522,6 +560,7 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
         "places_corroborated": places_corroborated,
         "potential_mismatches": len(potential_mismatches),
         "major_roads": len(major_roads_out),
+        "neighborhoods": len(neighborhoods_out),
     }
     print(
         f"Updated overlays in {places_path}: "
@@ -529,6 +568,7 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
         f"(reanchored {summary['reanchored_towers']} towers, hid {summary['occluded_lowrise_removed']} occluded low-rise, "
         f"places corroborated {summary['places_corroborated']}, mismatches {summary['potential_mismatches']}), "
         f"{summary['major_roads']} major roads, "
+        f"{summary['neighborhoods']} neighborhoods, "
         f"landmark check max_err={summary['landmark_projection_max_err_px']} px"
     )
     return summary

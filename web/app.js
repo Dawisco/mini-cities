@@ -38,11 +38,13 @@
     stylesData: null,
     activeStyleId: "ligne_claire",
     places: [],
+    neighborhoods: [],
     buildings: [],
     majorRoads: [],
     map: null,
     tileLayer: null,
     landmarkMarkers: [],
+    neighborhoodMarkers: [],
     roadsLayer: null,
     roadsRenderer: null,
     buildingsLayer: null,
@@ -51,6 +53,7 @@
     placesFilter: "all",
     showLandmarks: true,
     showParks: true,
+    showNeighborhoods: true,
     showTraffic: true,
     showTransit: true,
     showAircraft: true,
@@ -75,6 +78,8 @@
     styleList: document.getElementById("style-list"),
     toggleLandmarks: document.getElementById("toggle-landmarks"),
     toggleParks: document.getElementById("toggle-parks"),
+    toggleNeighborhoods: document.getElementById("toggle-neighborhoods"),
+    neighborhoodsCount: document.getElementById("neighborhoods-count"),
     toggleTraffic: document.getElementById("toggle-traffic"),
     toggleTransit: document.getElementById("toggle-transit"),
     toggleAircraft: document.getElementById("toggle-aircraft"),
@@ -586,6 +591,38 @@
     });
   }
 
+  function rebuildNeighborhoodMarkers() {
+    if (!state.map) return;
+    state.neighborhoodMarkers.forEach((marker) => state.map.removeLayer(marker));
+    state.neighborhoodMarkers = [];
+
+    if (!state.showNeighborhoods || !state.neighborhoods.length) return;
+
+    const zoom = state.map.getZoom();
+    const majorMaxZ = getZoomFromMax(1);
+    const districtMinZ = getZoomFromMax(2);
+
+    state.neighborhoods.forEach((nbhd) => {
+      const isMajor = nbhd.tier === "major";
+      if (isMajor && zoom > majorMaxZ) return;
+      if (!isMajor && zoom < districtMinZ) return;
+
+      const icon = L.divIcon({
+        className: "tw-nbhd-marker",
+        iconSize: null,
+        html: `<span class="tw-nbhd-label ${isMajor ? "is-major" : "is-district"}">${escapeHtml(nbhd.name)}</span>`
+      });
+      const marker = L.marker(pxToLatLng(nbhd.px, nbhd.py), {
+        icon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: -50
+      });
+      marker.addTo(state.map);
+      state.neighborhoodMarkers.push(marker);
+    });
+  }
+
   function toggleMajorRoadsLayer() {
     if (!state.map) return;
     if (!state.showMajorRoads) {
@@ -970,6 +1007,12 @@
       state.showParks = dom.toggleParks.checked;
       rebuildLandmarkMarkers();
     });
+    if (dom.toggleNeighborhoods) {
+      dom.toggleNeighborhoods.addEventListener("change", () => {
+        state.showNeighborhoods = dom.toggleNeighborhoods.checked;
+        rebuildNeighborhoodMarkers();
+      });
+    }
     if (dom.toggleTraffic) {
       dom.toggleTraffic.addEventListener("change", () => {
         state.showTraffic = dom.toggleTraffic.checked;
@@ -1065,6 +1108,7 @@
     };
     state.stylesData = stylesData;
     state.places = placesData.landmarks || [];
+    state.neighborhoods = (placesData.neighborhoods || []).filter((n) => isValidName(n.name));
     state.buildings = (placesData.buildings || [])
       .filter((b) => isValidName(b.name))
       .map((b) => ({
@@ -1087,6 +1131,9 @@
     const counts = cityMeta.counts || {};
     dom.statusText.textContent = `${state.activeCity.areaLabel || "Downtown"} · ${(counts.buildings || 0).toLocaleString()} buildings · ${(counts.trees || 0).toLocaleString()} trees`;
     dom.majorRoadsCount.textContent = `${state.majorRoads.length.toLocaleString()} highways & downtown arteries`;
+    if (dom.neighborhoodsCount) {
+      dom.neighborhoodsCount.textContent = `${state.neighborhoods.length.toLocaleString()} zoom-adaptive districts`;
+    }
     dom.namedBuildingsCount.textContent = `${state.buildings.length.toLocaleString()} officially named buildings`;
     dom.attributionBar.textContent = cityMeta.attribution || "Overture Maps · USGS 3DEP";
     dom.aboutTileStats.textContent = `${cityMeta.canvas_px} × ${cityMeta.canvas_px} px (z${cityMeta.min_zoom}–z${cityMeta.max_zoom})`;
@@ -1281,6 +1328,7 @@
     map.on("zoomend", () => {
       updateZoomReadout();
       rebuildLandmarkMarkers();
+      rebuildNeighborhoodMarkers();
       updateMinimapViewport();
       syncUrlState();
     });
@@ -1296,6 +1344,7 @@
     bindUiEvents();
     updateZoomReadout();
     rebuildLandmarkMarkers();
+    rebuildNeighborhoodMarkers();
     updateMinimapViewport();
 
     if (initialUrl.hashId) {

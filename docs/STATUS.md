@@ -1,14 +1,18 @@
 # Tiny World — Live Status & Crash-Recovery Checkpoint
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
-- **Last Updated:** 2026-12-15
+- **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
 - **Active Item:** `7A` — ITP `64×64` Master Frame, Streaming Tile Pyramid, Retire `Basic` Style & Neighborhood Labels (Next)
-- **Last Clean Commit:** `169e94b` / Quick Hardening Fixes (`?v=3.1`)
+- **Last Clean Commit:** `5907183` / Pre-`7A` Hardening Complete (`?v=3.6`)
 
 ---
 
 ## 1. Current State
+- **Pre-`7A` Hardening Complete (`3004d64` → `5907183`, `?v=3.6`):**
+  - **Web & API (`W1–W5`, `W7–W10`):** Zero-alloc `traffic.js` loop, no canvas layout thrash/pan double-draws/idle rAF, shared `traffic.json`/depth/sprite loader, dynamic `city_meta`/`cities.json` bounds & zooms, unified `?v=3.6`, sanitized `/api/*` errors, and per-key single-flight cache.
+  - **Engine & GIS (`E1–E9`):** Atomic JSON writes & streaming downloads, retrying HTTP session, cache collision fixes + metric `buffer_m` + pinned Overture `2026-11-18.0` + `.cache.json` manifests, metric square-pixel DEM/NAIP + EPT cache + chunked LAZ + sampled DSM checks.
+  - **Rendering & Traffic (`R1–R2`, `R5–R8`, `R10`):** Per-cell ortho camera standoff + `cell_local` depth math, Blender timeout orphan cleanup, windowed raster + bbox GPKG reads + lock-free parallel exports, and 2D spatial grid + `deque` road-merge/lane-graph optimization (`119×` faster lane graph, exact match).
 - **Milestone 6 Complete (`2A` + `2B`, `?v=3.0`):**
   - **`[2B.4]` (MARTA Live Rail & GTFS Enhancements, `?v=3.0`):** Added `engine/acquisition/sync_marta_gtfs.py` (`86` routes, `7,033` stops, `86` route shapes + ~4.5 m precision rail polylines, full-metro `RED`/`GOLD`/`BLUE`/`GREEN` corridors), GTFS-RT `tripupdates.pb` next-stop ETAs, live MARTA Rail track-circuit GPS + `DELAY` (`On time`/`+X min late`) with non-realtime ghost-row filtering and monotonic forward arc-length animation (zero rewind), gitignored `.env` `MARTA_API_KEY` loader, and map-clipped route highlighting.
   - **`[2B.3]` (`af764f4`, `5b7407b`):** Live Aircraft (`adsb.lol`, altitude projection + ground shadows, user-verified live flyover) & NWS Weather/Daylight (`web/weather.js`, `Live` first in Atmosphere tabs, bottom-left `#weather-pill`, `Traffic Sim (not live)` label).
@@ -44,7 +48,12 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `pending` | 2026-12-15 | Pre-`7A` Hardening | Shared `atomic_write_json` & `stream_download`, Blender timeout orphan cleanup, sanitized `/api/*` errors + `.env` cache, unified `?v=3.1` |
+| `5907183` | 2026-12-19 | Pre-`7A` `R10` | Spatial grid + `deque` for road merging (`9–38×` faster) and lane-graph build/prune (`119×` faster, bit-for-bit exact match) |
+| `c2ecdb8` | 2026-12-15 | Pre-`7A` `E5–E7` | Metric square-pixel DEM/NAIP requests, EPT cache, chunked LAZ & sampled DSM checks |
+| `ed8552f` | 2026-12-15 | Pre-`7A` `R6–R8` | Windowed raster reads, spatial-index GPKG reads & lock-free parallel cell exports |
+| `7932405` | 2026-12-15 | Pre-`7A` `E1–E4`, `E9` | Cache collision fixes, metric `buffer_m`, pinned Overture `2026-11-18.0`, `.cache.json` manifests & retrying HTTP session (`47382a1`) |
+| `cf00532` | 2026-12-15 | Pre-`7A` `R1–R2` | Per-cell ortho camera standoff/clipping & synced `cell_local` depth math (`?v=3.6`) |
+| `b54644a` | 2026-12-15 | Pre-`7A` `W1–W10`, `E8`, `R5` | Dynamic `city_meta`/`cities.json` sizing (`?v=3.5`), shared traffic/depth/sprite loader (`?v=3.4`), zero-alloc traffic loop (`?v=3.3`), canvas/rAF fixes (`?v=3.2`), single-flight cache & quick hardening (`3004d64`, `?v=3.1`) |
 | `ec4f378` | 2026-12-14 | `2B.4` MARTA Live Rail | Live MARTA rail track-circuit GPS, ghost-row filter, monotonic arc-length glide, `tripupdates.pb` ETAs, full-ITP GTFS shapes/corridors & `.env` key (`?v=3.0`) |
 | `5b7407b` | 2026-12-13 | `2B.3` Polish | Moved Atmosphere `Live` tab first, labeled `Traffic Sim (not live)` (`?v=2.7`) |
 | `af764f4` | 2026-12-13 | `2B.3` | Live Aircraft (`adsb.lol` + ground shadows) & NWS Weather / Daylight overlays (`?v=2.6`) |

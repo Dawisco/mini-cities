@@ -282,6 +282,9 @@ def _collect_ept_nodes(
     qx0, qy0 = to_ept.transform(buffered_bbox[0], buffered_bbox[1])
     qx1, qy1 = to_ept.transform(buffered_bbox[2], buffered_bbox[3])
 
+    if bounds[3] < qx0 or bounds[0] > qx1 or bounds[4] < qy0 or bounds[1] > qy1:
+        return [], ept_crs
+
     root_hier = _cached_ept_json(
         f"{ept_base_url}/ept-hierarchy/0-0-0-0.json",
         (cache_dir / "0-0-0-0.json") if cache_dir is not None else None,
@@ -446,15 +449,25 @@ def fetch_usgs_lidar_dsm(
     min_coverage_pct: float = 95.0,
     res_m: float = 1.5,
     force_download: bool = False,
+    ept_sources: list[tuple[str, Path]] | None = None,
 ) -> tuple[Path, dict]:
     """Download intersecting USGS AWS EPT LAZ chunks and rasterize a 1.5 m Digital Surface Model."""
+    sources = (
+        [(str(u).rstrip("/"), Path(c)) for u, c in ept_sources]
+        if ept_sources
+        else [(str(ept_base_url).rstrip("/"), Path(lidar_cache_dir))]
+    )
     expected_cache = {
         "project_id": project_id,
         "crs_metric": crs_metric,
         "res_m": round(float(res_m), 3),
-        "ept_base_url": ept_base_url,
         "bbox_hash": bbox_fingerprint(buffered_bbox),
     }
+    if len(sources) == 1:
+        expected_cache["ept_base_url"] = sources[0][0]
+    else:
+        expected_cache["ept_base_urls"] = [u for u, _ in sources]
+
     if not force_download and cache_matches(
         out_dsm_path,
         expected_cache,
@@ -465,13 +478,18 @@ def fetch_usgs_lidar_dsm(
             width, height = dsm_src.width, dsm_src.height
         manifest = read_cache_manifest(out_dsm_path) or {}
         print(f"  [cached] LiDAR DSM: {width}x{height} px -> {out_dsm_path.name}")
+        cached_urls = (
+            f"{sources[0][0]}/ept.json"
+            if len(sources) == 1
+            else ", ".join(f"{u}/ept.json" for u, _ in sources)
+        )
         rec = {
             "dataset_id": f"{project_id}_usgs_3dep_lidar_dsm",
             "project_id": project_id,
             "source": lidar_label,
             "overture_type": None,
             "release": "2018+",
-            "url": f"{ept_base_url}/ept.json",
+            "url": cached_urls,
             "license_id": "US-Public-Domain-USGS",
             "bbox_buffered": list(buffered_bbox),
             "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -484,31 +502,48 @@ def fetch_usgs_lidar_dsm(
         }
         return out_dsm_path, rec
 
-    t_collect = time.perf_counter()
-    nodes, ept_crs = _collect_ept_nodes(
-        ept_base_url,
-        buffered_bbox,
-        max_depth=10,
-        cache_dir=lidar_cache_dir / "_ept_meta",
-    )
-    if not nodes:
-        raise RuntimeError("No USGS AWS EPT LiDAR nodes found intersecting bbox")
-    total_expected_pts = sum(c for _, c in nodes)
-    print(f"  [ept] Found {len(nodes)} octree chunks ({total_expected_pts:,} pts) in {time.perf_counter() - t_collect:.1f}s")
+    active_sources: list[tuple[str, CRS, list[Path], int]] = []
+    for src_url, src_cache_dir in sources:
+        src_name = src_url.rstrip("/").split("/")[-1]
+        t_collect = time.perf_counter()
+        nodes, ept_crs = _collect_ept_nodes(
+            src_url,
+            buffered_bbox,
+            max_depth=10,
+            cache_dir=src_cache_dir / "_ept_meta",
+        )
+        if not nodes:
+            print(f"  [ept] {src_name}: 0 intersecting chunks (skipped)")
+            continue
+        total_expected_pts = sum(c for _, c in nodes)
+        print(
+            f"  [ept] {src_name}: Found {len(nodes)} octree chunks ({total_expected_pts:,} pts) "
+            f"in {time.perf_counter() - t_collect:.1f}s"
+        )
 
-    lidar_cache_dir.mkdir(parents=True, exist_ok=True)
-    laz_paths: list[Path] = []
-    if not out_dsm_path.exists() or force_download:
-        t_dl = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futs = [
-                pool.submit(_download_ept_laz, ept_base_url, key, lidar_cache_dir / f"{key}.laz", force_download)
-                for key, _ in nodes
-            ]
-            for fut in as_completed(futs):
-                laz_paths.append(fut.result())
-        total_mb = round(sum(p.stat().st_size for p in laz_paths) / 1e6, 1)
-        print(f"  [ready] {len(laz_paths)} EPT LAZ chunks ({total_mb} MB) in {time.perf_counter() - t_dl:.1f}s")
+        src_cache_dir.mkdir(parents=True, exist_ok=True)
+        src_laz_paths: list[Path] = []
+        if not out_dsm_path.exists() or force_download:
+            t_dl = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                futs = [
+                    pool.submit(_download_ept_laz, src_url, key, src_cache_dir / f"{key}.laz", force_download)
+                    for key, _ in nodes
+                ]
+                for fut in as_completed(futs):
+                    src_laz_paths.append(fut.result())
+            total_mb = round(sum(p.stat().st_size for p in src_laz_paths) / 1e6, 1)
+            print(f"  [ready] {src_name}: {len(src_laz_paths)} EPT LAZ chunks ({total_mb} MB) in {time.perf_counter() - t_dl:.1f}s")
+        active_sources.append((src_url, ept_crs, src_laz_paths, len(nodes)))
+
+    if not active_sources:
+        raise RuntimeError("No USGS AWS EPT LiDAR nodes found intersecting bbox")
+    total_nodes = sum(n for _, _, _, n in active_sources)
+    urls_str = (
+        f"{active_sources[0][0]}/ept.json"
+        if len(active_sources) == 1
+        else ", ".join(f"{u}/ept.json" for u, _, _, _ in active_sources)
+    )
 
     # Load DEM baseline for vertical unit verification & coverage/nDSM validation
     with rasterio.open(dem_path) as dem_src:
@@ -543,58 +578,59 @@ def fetch_usgs_lidar_dsm(
         top2 = np.full(n_cells, nodata, dtype=np.float32)
         top3 = np.full(n_cells, nodata, dtype=np.float32)
         counts = np.zeros(n_cells, dtype=np.uint16)
-        xf_to_metric = Transformer.from_crs(ept_crs, crs_metric, always_xy=True)
 
         z_min_clip = dem_median - 60.0
         z_max_clip = dem_max + 360.0
         total_pts_used = 0
-        # Determine vertical unit once per EPT dataset (not per LAZ file)
-        z_scale: float | None = None
 
-        for laz_p in laz_paths:
-            with laspy.open(laz_p) as las_fh:
-                for chunk in las_fh.chunk_iterator(500_000):
-                    zs = np.asarray(chunk.z, dtype=np.float64)
-                    if len(zs) == 0:
-                        continue
-                    if z_scale is None:
-                        z_scale = _detect_vertical_scale(ept_crs, zs[: min(5000, len(zs))], dem_median)
-                    if z_scale != 1.0:
-                        zs = zs * z_scale
+        for src_url, ept_crs, src_laz_paths, _ in active_sources:
+            xf_to_metric = Transformer.from_crs(ept_crs, crs_metric, always_xy=True)
+            # Determine vertical unit once per EPT dataset (not per LAZ file)
+            z_scale: float | None = None
+            for laz_p in src_laz_paths:
+                with laspy.open(laz_p) as las_fh:
+                    for chunk in las_fh.chunk_iterator(500_000):
+                        zs = np.asarray(chunk.z, dtype=np.float64)
+                        if len(zs) == 0:
+                            continue
+                        if z_scale is None:
+                            z_scale = _detect_vertical_scale(ept_crs, zs[: min(5000, len(zs))], dem_median)
+                        if z_scale != 1.0:
+                            zs = zs * z_scale
 
-                    cls_arr = np.asarray(chunk.classification)
-                    # Drop noise (7, 18), LAS 1.2 overlap class (12), and withheld/overlap bitflags
-                    keep = (
-                        (cls_arr != 7)
-                        & (cls_arr != 18)
-                        & (cls_arr != 12)
-                        & (zs >= z_min_clip)
-                        & (zs <= z_max_clip)
-                    )
-                    withheld = getattr(chunk, "withheld", None)
-                    if withheld is not None:
-                        keep &= ~np.asarray(withheld, dtype=bool)
-                    overlap = getattr(chunk, "overlap", None)
-                    if overlap is not None:
-                        keep &= ~np.asarray(overlap, dtype=bool)
-                    if not np.any(keep):
-                        continue
+                        cls_arr = np.asarray(chunk.classification)
+                        # Drop noise (7, 18), LAS 1.2 overlap class (12), and withheld/overlap bitflags
+                        keep = (
+                            (cls_arr != 7)
+                            & (cls_arr != 18)
+                            & (cls_arr != 12)
+                            & (zs >= z_min_clip)
+                            & (zs <= z_max_clip)
+                        )
+                        withheld = getattr(chunk, "withheld", None)
+                        if withheld is not None:
+                            keep &= ~np.asarray(withheld, dtype=bool)
+                        overlap = getattr(chunk, "overlap", None)
+                        if overlap is not None:
+                            keep &= ~np.asarray(overlap, dtype=bool)
+                        if not np.any(keep):
+                            continue
 
-                    xs_w, ys_w = xf_to_metric.transform(
-                        np.asarray(chunk.x, dtype=np.float64)[keep],
-                        np.asarray(chunk.y, dtype=np.float64)[keep],
-                    )
-                    zs_k = zs[keep].astype(np.float32)
+                        xs_w, ys_w = xf_to_metric.transform(
+                            np.asarray(chunk.x, dtype=np.float64)[keep],
+                            np.asarray(chunk.y, dtype=np.float64)[keep],
+                        )
+                        zs_k = zs[keep].astype(np.float32)
 
-                    cols = np.floor((xs_w - x_min) / res_m).astype(np.int64)
-                    rows = np.floor((y_max - ys_w) / res_m).astype(np.int64)
-                    in_grid = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
-                    if not np.any(in_grid):
-                        continue
+                        cols = np.floor((xs_w - x_min) / res_m).astype(np.int64)
+                        rows = np.floor((y_max - ys_w) / res_m).astype(np.int64)
+                        in_grid = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
+                        if not np.any(in_grid):
+                            continue
 
-                    flat_in = rows[in_grid] * width + cols[in_grid]
-                    _accumulate_top3_p95(top1, top2, top3, counts, flat_in, zs_k[in_grid], nodata=nodata)
-                    total_pts_used += int(len(flat_in))
+                        flat_in = rows[in_grid] * width + cols[in_grid]
+                        _accumulate_top3_p95(top1, top2, top3, counts, flat_in, zs_k[in_grid], nodata=nodata)
+                        total_pts_used += int(len(flat_in))
 
         dsm = _finalize_p95_dsm(top1, top2, top3, counts, height, width, nodata=nodata)
         del top1, top2, top3, counts
@@ -690,7 +726,7 @@ def fetch_usgs_lidar_dsm(
             **expected_cache,
             "bbox_buffered": list(buffered_bbox),
             "dimensions_px": f"{width}x{height}",
-            "tile_count": len(nodes),
+            "tile_count": total_nodes,
             "coverage_pct": round(coverage_pct, 2),
             "max_ndsm_m": round(max_ndsm, 2),
         },
@@ -701,14 +737,14 @@ def fetch_usgs_lidar_dsm(
         "source": lidar_label,
         "overture_type": None,
         "release": "2018+",
-        "url": f"{ept_base_url}/ept.json",
+        "url": urls_str,
         "license_id": "US-Public-Domain-USGS",
         "bbox_buffered": list(buffered_bbox),
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "local_path": str(out_dsm_path.relative_to(resolve_path("."))).replace("\\", "/"),
         "size_bytes": out_dsm_path.stat().st_size,
         "dimensions_px": f"{width}x{height}",
-        "tile_count": len(nodes),
+        "tile_count": total_nodes,
         "coverage_pct": round(coverage_pct, 2),
         "max_ndsm_m": round(max_ndsm, 2),
     }
@@ -753,23 +789,43 @@ def main() -> None:
     )
     records = [naip_rec]
 
+    raw_ept_sources = dg.get("lidar_ept_sources")
+    ept_sources: list[tuple[str, Path]] = []
+    if raw_ept_sources:
+        for entry in raw_ept_sources:
+            if isinstance(entry, dict):
+                s_url = str(entry["url"]).rstrip("/")
+                s_name = s_url.split("/")[-1]
+                s_cache = resolve_path(entry.get("cache_dir") or f"data/original/lidar/ept_{s_name}")
+            else:
+                s_url = str(entry).rstrip("/")
+                s_name = s_url.split("/")[-1]
+                s_cache = resolve_path(f"data/original/lidar/ept_{s_name}")
+            ept_sources.append((s_url, s_cache))
+
     ept_url = dg.get("lidar_ept_url")
-    if ept_url:
-        cache_dir = resolve_path(dg.get("lidar_cache_dir") or f"data/original/lidar/{project_id}_ept")
+    if ept_sources or ept_url:
+        if ept_sources:
+            primary_url, primary_cache = ept_sources[0]
+        else:
+            primary_url = str(ept_url).rstrip("/")
+            primary_cache = resolve_path(dg.get("lidar_cache_dir") or f"data/original/lidar/{project_id}_ept")
+            ept_sources = [(primary_url, primary_cache)]
         _, dsm_rec = fetch_usgs_lidar_dsm(
             project_id,
             buffered_bbox,
             crs_metric=cfg["crs_metric"],
             dem_path=dem_path,
             out_dsm_path=out_dsm_path,
-            ept_base_url=str(ept_url).rstrip("/"),
-            lidar_cache_dir=cache_dir,
+            ept_base_url=primary_url,
+            lidar_cache_dir=primary_cache,
             lidar_label=str(dg.get("lidar_label") or "USGS 3DEP Lidar Point Cloud via AWS EPT"),
             min_expected_ndsm_m=float(dg.get("min_expected_ndsm_m", 10.0)),
             max_expected_ndsm_m=float(dg.get("max_expected_ndsm_m", 500.0)),
             min_coverage_pct=float(dg.get("min_dsm_coverage_pct", 95.0)),
             res_m=1.5,
             force_download=args.force,
+            ept_sources=ept_sources,
         )
         records.append(dsm_rec)
     else:

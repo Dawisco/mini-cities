@@ -255,5 +255,77 @@
     "lat": 33.7901,
     "z_offset_m": 26.0,
     "description": "Premier art museum in Midtown featuring Richard Meier and Renzo Piano's bright white modernist galleries."
+  },
+  {
+    "id": "mlk-historic-park",
+    "name": "MLK Jr. National Historical Park",
+    "category": "landmark",
+    "lon": -84.3730,
+    "lat": 33.7553,
+    "z_offset_m": 14.0,
+    "description": "Sweet Auburn landmark encompassing Dr. Martin Luther King Jr.'s birth home, The King Center, and historic Ebenezer Baptist Church."
+  },
+  {
+    "id": "oakland-cemetery",
+    "name": "Historic Oakland Cemetery",
+    "category": "park",
+    "lon": -84.3731,
+    "lat": 33.7487,
+    "z_offset_m": 4.0,
+    "description": "Atlanta's oldest public park and Victorian garden cemetery, spanning 48 tree-lined acres between Grant Park and Cabbagetown."
+  },
+  {
+    "id": "krog-street-market",
+    "name": "Krog Street Market",
+    "category": "landmark",
+    "lon": -84.3641,
+    "lat": 33.7565,
+    "z_offset_m": 14.0,
+    "description": "Restored 1920s brick stoveworks turned food hall and retail hub directly on the Atlanta BeltLine Eastside Trail in Inman Park."
+  },
+  {
+    "id": "grant-park",
+    "name": "Grant Park",
+    "category": "park",
+    "lon": -84.3718,
+    "lat": 33.7368,
+    "z_offset_m": 2.0,
+    "description": "Atlanta's oldest city park, a 131-acre canopy of rolling lawns, historic pavilions, and neighborhood trails surrounding Zoo Atlanta."
+  },
+  {
+    "id": "zoo-atlanta",
+    "name": "Zoo Atlanta",
+    "category": "landmark",
+    "lon": -84.3722,
+    "lat": 33.7341,
+    "z_offset_m": 12.0,
+    "description": "Major conservation zoo anchored inside Grant Park, home to Savanna Hall and diverse wildlife habitats."
+  },
+  {
+    "id": "carter-center",
+    "name": "The Carter Center",
+    "category": "landmark",
+    "lon": -84.3569,
+    "lat": 33.7677,
+    "z_offset_m": 20.0,
+    "description": "Parkland campus of Jimmy Carter's presidential library, museum, and global peace and health foundation overlooking the Downtown skyline."
+  },
+  {
+    "id": "little-five-points",
+    "name": "Little Five Points",
+    "category": "landmark",
+    "lon": -84.3492,
+    "lat": 33.7655,
+    "z_offset_m": 12.0,
+    "description": "Eclectic five-way commercial crossroads uniting Inman Park and Candler Park with indie music venues, theaters, and vintage shops."
+  },
+  {
+    "id": "pullman-yards",
+    "name": "Pullman Yards",
+    "category": "landmark",
+    "lon": -84.3296,
+    "lat": 33.7548,
+    "z_offset_m": 16.0,
+    "description": "Historic 27-acre railcar repair complex in Kirkwood revived into an arts, entertainment, and film production campus."
   }
 ]

@@ -471,5 +471,77 @@
     "lat": 33.8099,
     "z_offset_m": 2.0,
     "description": "Wooded 30-acre DeKalb County park tucked between Toco Hills and the Emory corridor with tennis courts and forested trails."
+  },
+  {
+    "id": "emory-university",
+    "name": "Emory University",
+    "category": "landmark",
+    "lon": -84.3226,
+    "lat": 33.7930,
+    "z_offset_m": 20.0,
+    "description": "Historic Druid Hills research university and Emory University Hospital campus anchored by marble quadrangles and wooded ravines."
+  },
+  {
+    "id": "fernbank-museum",
+    "name": "Fernbank Museum of Natural History",
+    "category": "landmark",
+    "lon": -84.3277,
+    "lat": 33.7739,
+    "z_offset_m": 16.0,
+    "description": "Renowned natural history museum bordering Fernbank Forest, famous for towering dinosaur skeletons and WildWoods."
+  },
+  {
+    "id": "decatur-square",
+    "name": "Decatur Square & Old Courthouse",
+    "category": "landmark",
+    "lon": -84.2965,
+    "lat": 33.7751,
+    "z_offset_m": 16.0,
+    "description": "Walkable civic heart of Decatur centered on the historic DeKalb County Courthouse, MARTA station, restaurants, and music venues."
+  },
+  {
+    "id": "lullwater-preserve",
+    "name": "Lullwater Preserve",
+    "category": "park",
+    "lon": -84.3152,
+    "lat": 33.7988,
+    "z_offset_m": 2.0,
+    "description": "154-acre forested Emory University sanctuary featuring Candler Lake, a historic stone powerhouse, and a pedestrian suspension bridge."
+  },
+  {
+    "id": "druid-hills-golf-club",
+    "name": "Druid Hills Golf Club",
+    "category": "park",
+    "lon": -84.3285,
+    "lat": 33.7802,
+    "z_offset_m": 2.0,
+    "description": "Historic 1912 golf course and green oasis woven through the heart of the Olmsted-planned Druid Hills neighborhood."
+  },
+  {
+    "id": "mason-mill-park",
+    "name": "Mason Mill Park",
+    "category": "park",
+    "lon": -84.3037,
+    "lat": 33.8061,
+    "z_offset_m": 2.0,
+    "description": "Expansive DeKalb County park along the South Peachtree Creek PATH Trail, known for its boardwalks and historic waterworks ruins."
+  },
+  {
+    "id": "candler-park",
+    "name": "Candler Park",
+    "category": "park",
+    "lon": -84.3377,
+    "lat": 33.7683,
+    "z_offset_m": 2.0,
+    "description": "55-acre intown neighborhood park and 9-hole public golf course linking Freedom Park, Lake Claire, and the Druid Hills corridor."
+  },
+  {
+    "id": "callanwolde-fine-arts-center",
+    "name": "Callanwolde Fine Arts Center",
+    "category": "landmark",
+    "lon": -84.3451,
+    "lat": 33.7819,
+    "z_offset_m": 10.0,
+    "description": "1920 Gothic-Tudor Candler family estate on Briarcliff Road preserved as a historic arts center, gallery, and formal gardens."
   }
 ]

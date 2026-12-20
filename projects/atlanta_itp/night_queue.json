@@ -43,6 +43,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_3"]
+    },
+    {
+      "id": "ring2_s43_decatur_emory",
+      "description": "Render Ring 2 Sector s_4_3 (Decatur + Emory — Druid Hills, Fernbank, Candler Park, Decatur Square), auto-stitch & build s_4_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_3"]
     }
   ]
 }

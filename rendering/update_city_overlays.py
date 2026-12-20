@@ -146,10 +146,20 @@ def _load_dem_sampler(
                 + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
             ) / 9.0
         dem_crs = str(dem_src.crs)
+        dem_bounds = dem_src.bounds
         dem_inv = ~dem_src.transform
         dem_h, dem_w = dem_clean.shape
 
     to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
+    if dem_crs == crs_metric:
+        bounds_metric = (float(dem_bounds.left), float(dem_bounds.bottom), float(dem_bounds.right), float(dem_bounds.top))
+    else:
+        to_metric_b = Transformer.from_crs(dem_crs, crs_metric, always_xy=True)
+        bx_vals, by_vals = to_metric_b.transform(
+            [dem_bounds.left, dem_bounds.right, dem_bounds.left, dem_bounds.right],
+            [dem_bounds.bottom, dem_bounds.bottom, dem_bounds.top, dem_bounds.top],
+        )
+        bounds_metric = (float(min(bx_vals)), float(min(by_vals)), float(max(bx_vals)), float(max(by_vals)))
 
     def sample_z_rel(world_xs: np.ndarray, world_ys: np.ndarray) -> np.ndarray:
         if len(world_xs) == 0:
@@ -165,6 +175,36 @@ def _load_dem_sampler(
         v01 = dem_clean[r0 + 1, c0]
         v11 = dem_clean[r0 + 1, c0 + 1]
         return (1.0 - fr) * ((1.0 - fc) * v00 + fc * v10) + fr * ((1.0 - fc) * v01 + fc * v11)
+
+    sample_z_rel.bounds_metric = bounds_metric
+    return sample_z_rel
+
+
+def _combine_dem_samplers(samplers_list: list):
+    """Sample each metric point from the first sector DEM whose bounds contain it."""
+    if not samplers_list:
+        raise ValueError("_combine_dem_samplers requires at least one sampler")
+    if len(samplers_list) == 1:
+        return samplers_list[0]
+
+    def sample_z_rel(world_xs: np.ndarray, world_ys: np.ndarray) -> np.ndarray:
+        xs = np.asarray(world_xs, dtype=float)
+        ys = np.asarray(world_ys, dtype=float)
+        if len(xs) == 0:
+            return np.array([], dtype=float)
+        out = np.empty(len(xs), dtype=float)
+        unassigned = np.ones(len(xs), dtype=bool)
+        for s in samplers_list:
+            if not unassigned.any():
+                break
+            x0, y0, x1, y1 = s.bounds_metric
+            mask = unassigned & (xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1)
+            if mask.any():
+                out[mask] = s(xs[mask], ys[mask])
+                unassigned[mask] = False
+        if unassigned.any():
+            out[unassigned] = samplers_list[0](xs[unassigned], ys[unassigned])
+        return out
 
     return sample_z_rel
 
@@ -276,7 +316,7 @@ def update_city_overlays(
                 pl_list.append(gpd.read_file(sgpkg, layer="places").to_crs(crs_metric))
             if "roads" in savail:
                 r_list.append(gpd.read_file(sgpkg, layer="roads").to_crs(crs_metric))
-        sample_z_rel = samplers[rendered_sids[0]]
+        sample_z_rel = _combine_dem_samplers([samplers[sid] for sid in rendered_sids])
         bldgs_gdf = pd.concat(b_list, ignore_index=True).drop_duplicates(subset=["id"]) if b_list else gpd.GeoDataFrame()
         parts_gdf = pd.concat(p_list, ignore_index=True).drop_duplicates(subset=["id"]) if p_list else gpd.GeoDataFrame()
         places_gdf = pd.concat(pl_list, ignore_index=True).drop_duplicates(subset=["id"]) if pl_list else gpd.GeoDataFrame()
@@ -654,8 +694,8 @@ def update_city_overlays(
             "sharded": True,
             "landmarks": landmarks,
             "neighborhoods": neighborhoods_out,
-            "buildings_total": len(clean_buildings),
-            "major_roads_total": len(major_roads_out),
+            "buildings_total": sum(len(b["buildings"]) for b in shard_buckets.values()),
+            "major_roads_total": sum(len(b["major_roads"]) for b in shard_buckets.values()),
             "sector_shards": sector_shards_index,
             "buildings": [],
             "major_roads": [],

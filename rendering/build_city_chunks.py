@@ -456,7 +456,10 @@ def _stitch_cells(
             "z_mean_rel_m": round(z_mean_rel, 2),
         }
         if use_sector_cache and rendered_sector_keys:
-            lm_dem_path = resolve_path(resolve_sector_config(cfg, *rendered_sector_keys[0])["outputs"]["dem"])
+            lm_dem_path = [
+                resolve_path(resolve_sector_config(cfg, sx, sy)["outputs"]["dem"])
+                for sx, sy in rendered_sector_keys
+            ]
         else:
             lm_dem_path = resolve_path(cfg["outputs"]["dem"])
         _prepare_landmarks_rel(curated_in, scene_stub, lm_dem_path, curated_rel_path)

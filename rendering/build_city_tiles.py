@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, Sequence
 
 from PIL import Image
 from pyproj import Transformer
@@ -40,44 +40,69 @@ def _verify_png(path: Path) -> bool:
 def _prepare_landmarks_rel(
     landmarks_path: Path,
     scene_data: dict,
-    dem_path: Path,
+    dem_path: Path | Sequence[Path],
     out_path: Path,
 ) -> None:
-    """Convert curated lon/lat landmarks to centered relative (x_rel, y_rel, z_rel)."""
+    """Convert curated lon/lat landmarks to centered relative (x_rel, y_rel, z_rel).
+
+    Accepts either a single DEM path or a sequence of sector DEM paths so multi-sector
+    grids sample each landmark from a DEM that covers it instead of edge-clamping.
+    """
     raw_lms = json.loads(landmarks_path.read_text(encoding="utf-8"))
     crs_metric = scene_data["crs_metric"]
     cx, cy = scene_data["origin_utm"]
     z_min_m = scene_data["z_min_m"]
     z_mean_rel = scene_data["z_mean_rel_m"]
 
-    to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
-    with rasterio.open(dem_path) as dem_src:
-        dem_arr = dem_src.read(1)
-        dem_nodata = dem_src.nodata
-        to_dem = Transformer.from_crs("EPSG:4326", str(dem_src.crs), always_xy=True)
-        dem_inv = ~dem_src.transform
-        h, w = dem_arr.shape
+    dem_paths = [Path(dem_path)] if isinstance(dem_path, (str, Path)) else [Path(p) for p in dem_path]
+    if not dem_paths:
+        raise ValueError("_prepare_landmarks_rel requires at least one DEM path")
 
-        prepared = []
-        for lm in raw_lms:
-            mx, my = to_metric.transform(lm["lon"], lm["lat"])
-            dx, dy = to_dem.transform(lm["lon"], lm["lat"])
+    to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+    dem_entries = []
+    for dp in dem_paths:
+        with rasterio.open(dp) as dem_src:
+            dem_arr = dem_src.read(1)
+            dem_nodata = dem_src.nodata
+            to_dem = Transformer.from_crs("EPSG:4326", str(dem_src.crs), always_xy=True)
+            dem_entries.append((dem_arr, dem_nodata, dem_src.bounds, ~dem_src.transform, to_dem))
+
+    def _sample_z_ground(lon: float, lat: float) -> float:
+        for dem_arr, dem_nodata, bounds, dem_inv, to_dem in dem_entries:
+            dx, dy = to_dem.transform(lon, lat)
+            if not (bounds.left <= dx <= bounds.right and bounds.bottom <= dy <= bounds.top):
+                continue
+            h, w = dem_arr.shape
             col, row = dem_inv * (dx, dy)
             ci = min(w - 1, max(0, int(round(col))))
             ri = min(h - 1, max(0, int(round(row))))
             val = float(dem_arr[ri, ci])
-            if dem_nodata is not None and val == dem_nodata:
-                z_ground = z_mean_rel
-            else:
-                z_ground = val - z_min_m
-            prepared.append(
-                {
-                    **lm,
-                    "x_rel": round(float(mx - cx), 3),
-                    "y_rel": round(float(my - cy), 3),
-                    "z_rel": round(float(z_ground + float(lm.get("z_offset_m", 10.0))), 3),
-                }
-            )
+            if (dem_nodata is None or val != dem_nodata) and math.isfinite(val):
+                return val - z_min_m
+        # Fallback: edge-clamp the first DEM if no DEM strictly covers the point
+        dem_arr, dem_nodata, _bounds, dem_inv, to_dem = dem_entries[0]
+        dx, dy = to_dem.transform(lon, lat)
+        h, w = dem_arr.shape
+        col, row = dem_inv * (dx, dy)
+        ci = min(w - 1, max(0, int(round(col))))
+        ri = min(h - 1, max(0, int(round(row))))
+        val = float(dem_arr[ri, ci])
+        if (dem_nodata is not None and val == dem_nodata) or not math.isfinite(val):
+            return z_mean_rel
+        return val - z_min_m
+
+    prepared = []
+    for lm in raw_lms:
+        mx, my = to_metric.transform(lm["lon"], lm["lat"])
+        z_ground = _sample_z_ground(lm["lon"], lm["lat"])
+        prepared.append(
+            {
+                **lm,
+                "x_rel": round(float(mx - cx), 3),
+                "y_rel": round(float(my - cy), 3),
+                "z_rel": round(float(z_ground + float(lm.get("z_offset_m", 10.0))), 3),
+            }
+        )
     atomic_write_json(out_path, prepared, indent=2)
 
 

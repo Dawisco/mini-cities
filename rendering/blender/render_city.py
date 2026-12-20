@@ -102,6 +102,16 @@ def _build_terrain(grid: dict, mat: bpy.types.Material) -> bpy.types.Object:
     mesh = bpy.data.meshes.new("Terrain_Mesh")
     bm.to_mesh(mesh)
     bm.free()
+
+    imp_rows = grid.get("impervious_rows")
+    attr = mesh.color_attributes.new(name="TerrainCover", type="BYTE_COLOR", domain="POINT")
+    for iy in range(ny):
+        imp_r = imp_rows[iy] if imp_rows is not None else None
+        row_off = iy * nx
+        for ix in range(nx):
+            v_imp = float(imp_r[ix]) if imp_r is not None else 0.0
+            attr.data[row_off + ix].color = (v_imp, v_imp, v_imp, 1.0)
+
     mesh.materials.append(mat)
     obj = bpy.data.objects.new("Terrain", mesh)
     bpy.context.scene.collection.objects.link(obj)

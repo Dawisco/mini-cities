@@ -248,6 +248,79 @@ def _make_cel_plaza_mat(name: str) -> bpy.types.Material:
     return mat
 
 
+def _make_cel_ground_mat(
+    name: str,
+    grass_a: str = "#64A856",
+    grass_b: str = "#72B55E",
+    concrete_a: str = "#A4ABB1",
+    concrete_b: str = "#969DA4",
+    ao_strength: float = 0.22,
+    ao_distance: float = 14.0,
+) -> bpy.types.Material:
+    """Grass-default terrain material layering warm urban concrete over NAIP impervious areas."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.06
+    noise.inputs["Detail"].default_value = 3.0
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+    grass_mix = nt.nodes.new("ShaderNodeMix")
+    grass_mix.data_type = "RGBA"
+    grass_mix.inputs[6].default_value = _hex_to_rgba(grass_a)
+    grass_mix.inputs[7].default_value = _hex_to_rgba(grass_b)
+    nt.links.new(noise.outputs["Fac"], grass_mix.inputs["Factor"])
+
+    conc_mix = nt.nodes.new("ShaderNodeMix")
+    conc_mix.data_type = "RGBA"
+    conc_mix.inputs[6].default_value = _hex_to_rgba(concrete_a)
+    conc_mix.inputs[7].default_value = _hex_to_rgba(concrete_b)
+    nt.links.new(noise.outputs["Fac"], conc_mix.inputs["Factor"])
+
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "TerrainCover"
+
+    edge_noise = nt.nodes.new("ShaderNodeTexNoise")
+    edge_noise.inputs["Scale"].default_value = 0.035
+    edge_noise.inputs["Detail"].default_value = 2.5
+    nt.links.new(tc.outputs["Object"], edge_noise.inputs["Vector"])
+
+    jitter = nt.nodes.new("ShaderNodeMapRange")
+    jitter.clamp = True
+    jitter.inputs["From Min"].default_value = 0.0
+    jitter.inputs["From Max"].default_value = 1.0
+    jitter.inputs["To Min"].default_value = -0.08
+    jitter.inputs["To Max"].default_value = 0.08
+    nt.links.new(edge_noise.outputs["Fac"], jitter.inputs["Value"])
+
+    add_j = nt.nodes.new("ShaderNodeMath")
+    add_j.operation = "ADD"
+    nt.links.new(attr.outputs["Factor"], add_j.inputs[0])
+    nt.links.new(jitter.outputs["Result"], add_j.inputs[1])
+
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.interpolation_type = "SMOOTHSTEP"
+    ramp.clamp = True
+    ramp.inputs["From Min"].default_value = 0.42
+    ramp.inputs["From Max"].default_value = 0.58
+    ramp.inputs["To Min"].default_value = 0.0
+    ramp.inputs["To Max"].default_value = 1.0
+    nt.links.new(add_j.outputs["Value"], ramp.inputs["Value"])
+
+    cover_mix = nt.nodes.new("ShaderNodeMix")
+    cover_mix.data_type = "RGBA"
+    nt.links.new(ramp.outputs["Result"], cover_mix.inputs["Factor"])
+    nt.links.new(grass_mix.outputs[2], cover_mix.inputs[6])
+    nt.links.new(conc_mix.outputs[2], cover_mix.inputs[7])
+
+    _attach_cel_shade(nt, cover_mix.outputs[2], grain_strength=0.07, ao_strength=ao_strength, ao_distance=ao_distance)
+    return mat
+
+
 def _make_cel_roof_mat(
     name: str,
     hex_a: str,
@@ -561,7 +634,7 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "lamp_glow": _make_pure_emit_mat("lc_lamp_glow", "#FFD47A", strength=2.0),
         "landmark_white": _make_cel_mat("lc_lm_white", "#FAF4E8"),
         "landmark_accent": _make_cel_mat("lc_lm_accent", "#3B7EB8"),
-        "ground": _make_cel_roof_mat("lc_ground", "#A4ABB1", "#969DA4", ao_strength=0.22, ao_distance=14.0),
+        "ground": _make_cel_ground_mat("lc_ground", ao_strength=0.22, ao_distance=14.0),
         "park": _make_cel_park_mat("lc_park", "#4C9A4B", "#62B052"),
         "plaza": _make_cel_plaza_mat("lc_plaza"),
         "water": _make_cel_roof_mat("lc_water", "#2E90B2", "#47B6D4"),

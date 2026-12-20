@@ -348,10 +348,10 @@ def _refine_tris_against_terrain(
 
         poke = np.maximum.reduce(
             [
-                tzs[:n] - 0.5 * (z0 + z1),
-                tzs[n : 2 * n] - 0.5 * (z1 + z2),
-                tzs[2 * n : 3 * n] - 0.5 * (z2 + z0),
-                tzs[3 * n :] - (z0 + z1 + z2) / 3.0,
+                np.abs(tzs[:n] - 0.5 * (z0 + z1)),
+                np.abs(tzs[n : 2 * n] - 0.5 * (z1 + z2)),
+                np.abs(tzs[2 * n : 3 * n] - 0.5 * (z2 + z0)),
+                np.abs(tzs[3 * n :] - (z0 + z1 + z2) / 3.0),
             ]
         )
 
@@ -602,13 +602,27 @@ def export_scene(
         active_poly = buf_poly
 
     grid_pad_m = 160.0 if clip_bbox_metric is not None else 750.0
-    grid_n = 96 if clip_bbox_metric is not None else 140
+    if clip_bbox_metric is not None:
+        # Snap terrain grid to a global 12 m lattice so adjacent cells share identical vertices across seams
+        grid_step_m = 12.0
+        gx_min = math.floor((bminx - grid_pad_m) / grid_step_m) * grid_step_m
+        gx_max = math.ceil((bmaxx + grid_pad_m) / grid_step_m) * grid_step_m
+        gy_min = math.floor((bminy - grid_pad_m) / grid_step_m) * grid_step_m
+        gy_max = math.ceil((bmaxy + grid_pad_m) / grid_step_m) * grid_step_m
+        gx_world = np.arange(gx_min, gx_max + 0.5 * grid_step_m, grid_step_m, dtype=float)
+        gy_world = np.arange(gy_min, gy_max + 0.5 * grid_step_m, grid_step_m, dtype=float)
+    else:
+        grid_n_full = 140
+        gx_world = np.linspace(bminx - grid_pad_m, bmaxx + grid_pad_m, grid_n_full)
+        gy_world = np.linspace(bminy - grid_pad_m, bmaxy + grid_pad_m, grid_n_full)
+    nx_g = len(gx_world)
+    ny_g = len(gy_world)
 
     # Open DEM, lightly smooth pixel micro-noise, and build exact bilinear terrain grid
     with rasterio.open(dem_path) as dem_src:
         dem_nodata = dem_src.nodata
         if clip_bbox_metric is not None and z_min_override is not None and z_mean_override is not None:
-            dem_query_bbox = (bminx - grid_pad_m, bminy - grid_pad_m, bmaxx + grid_pad_m, bmaxy + grid_pad_m)
+            dem_query_bbox = (float(gx_world[0]), float(gy_world[0]), float(gx_world[-1]), float(gy_world[-1]))
             win_arr, win_tf = _read_raster_window(
                 dem_src, dem_query_bbox, crs_metric, 1, pad_px=6, min_size=2
             )
@@ -683,14 +697,12 @@ def export_scene(
                 gdf = gdf[~gdf.geometry.is_empty].copy()
         return gdf
 
-    # 1. Terrain mesh grid (padded around bounds so 45-deg isometric tile corners stay grounded)
-    gx_world = np.linspace(bminx - grid_pad_m, bmaxx + grid_pad_m, grid_n)
-    gy_world = np.linspace(bminy - grid_pad_m, bmaxy + grid_pad_m, grid_n)
+    # 1. Terrain mesh grid (snapped to global 12 m lattice for cells so seams match verbatim)
     gxx, gyy = np.meshgrid(gx_world, gy_world)
-    gz = _sample_dem_bilinear(gxx.ravel(), gyy.ravel()).reshape(grid_n, grid_n)
+    gz = _sample_dem_bilinear(gxx.ravel(), gyy.ravel()).reshape(ny_g, nx_g)
     terrain_grid = {
-        "nx": grid_n,
-        "ny": grid_n,
+        "nx": nx_g,
+        "ny": ny_g,
         "x_coords": [round(float(x - cx), 3) for x in gx_world],
         "y_coords": [round(float(y - cy), 3) for y in gy_world],
         "z_rows": [[round(float(v), 3) for v in row] for row in gz],
@@ -699,14 +711,14 @@ def export_scene(
     # All layers sample bilinearly from the exact exported terrain_grid surface
     gx0, gx1 = gx_world[0], gx_world[-1]
     gy0, gy1 = gy_world[0], gy_world[-1]
-    dx_g = (gx1 - gx0) / (grid_n - 1)
-    dy_g = (gy1 - gy0) / (grid_n - 1)
+    dx_g = (gx1 - gx0) / max(1, nx_g - 1)
+    dy_g = (gy1 - gy0) / max(1, ny_g - 1)
 
     def sample_z_rel(world_xs: list[float] | np.ndarray, world_ys: list[float] | np.ndarray) -> np.ndarray:
         if len(world_xs) == 0:
             return np.array([], dtype=float)
-        fx = np.clip((np.asarray(world_xs, dtype=float) - gx0) / dx_g, 0.0, grid_n - 1.000001)
-        fy = np.clip((np.asarray(world_ys, dtype=float) - gy0) / dy_g, 0.0, grid_n - 1.000001)
+        fx = np.clip((np.asarray(world_xs, dtype=float) - gx0) / dx_g, 0.0, nx_g - 1.000001)
+        fy = np.clip((np.asarray(world_ys, dtype=float) - gy0) / dy_g, 0.0, ny_g - 1.000001)
         ix = np.floor(fx).astype(int)
         iy = np.floor(fy).astype(int)
         tx = fx - ix
@@ -734,6 +746,21 @@ def export_scene(
         else None
     )
 
+    def _box_blur_2d(arr: np.ndarray, radius: int = 4) -> np.ndarray:
+        w = 2 * radius + 1
+        p = np.pad(arr, ((0, 0), (radius, radius)), mode="edge")
+        cs = np.cumsum(np.pad(p, ((0, 0), (1, 0)), mode="constant"), axis=1)
+        h = (cs[:, w:] - cs[:, :-w]) / w
+        p2 = np.pad(h, ((radius, radius), (0, 0)), mode="edge")
+        cs2 = np.cumsum(np.pad(p2, ((1, 0), (0, 0)), mode="constant"), axis=0)
+        return (cs2[w:, :] - cs2[:-w, :]) / w
+
+    naip_query_bbox = (
+        (float(gx_world[0]), float(gy_world[0]), float(gx_world[-1]), float(gy_world[-1]))
+        if clip_bbox_metric is not None
+        else None
+    )
+
     naip_bands = None
     naip_inv = None
     naip_w = naip_h = 0
@@ -741,9 +768,9 @@ def export_scene(
     if not traffic_only and naip_path is not None and naip_path.exists():
         with rasterio.open(naip_path) as n_src:
             if n_src.count >= 4:
-                if guide_query_bbox is not None:
+                if naip_query_bbox is not None:
                     win_bands, win_tf = _read_raster_window(
-                        n_src, guide_query_bbox, crs_metric, [1, 2, 3, 4], pad_px=4, min_size=1
+                        n_src, naip_query_bbox, crs_metric, [1, 2, 3, 4], pad_px=16, min_size=1
                     )
                     if win_bands is not None:
                         naip_bands = win_bands.astype(np.float32)
@@ -755,6 +782,25 @@ def export_scene(
                     naip_inv = ~n_src.transform
                     naip_h, naip_w = n_src.height, n_src.width
                     to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
+
+    # Derive grass-default imperviousness mask (0 = grass/yard/wooded, 1 = concrete/urban apron) from smoothed NAIP NDVI
+    if naip_bands is not None and to_naip is not None:
+        ndvi_grid = (naip_bands[3] - naip_bands[0]) / (naip_bands[3] + naip_bands[0] + 1e-5)
+        veg_smooth = _box_blur_2d(_box_blur_2d(np.clip(ndvi_grid, 0.0, 0.50), radius=4), radius=4)
+        nxs_g, nys_g = to_naip.transform(gxx.ravel(), gyy.ravel())
+        cols_g, rows_g = naip_inv * (np.asarray(nxs_g), np.asarray(nys_g))
+        c0_g = np.clip(np.floor(cols_g).astype(int), 0, max(0, naip_w - 2))
+        r0_g = np.clip(np.floor(rows_g).astype(int), 0, max(0, naip_h - 2))
+        fc_g = np.clip(cols_g - c0_g, 0.0, 1.0)
+        fr_g = np.clip(rows_g - r0_g, 0.0, 1.0)
+        c1_g = np.minimum(c0_g + 1, naip_w - 1)
+        r1_g = np.minimum(r0_g + 1, naip_h - 1)
+        veg_vals = (
+            (1.0 - fr_g) * ((1.0 - fc_g) * veg_smooth[r0_g, c0_g] + fc_g * veg_smooth[r0_g, c1_g])
+            + fr_g * ((1.0 - fc_g) * veg_smooth[r1_g, c0_g] + fc_g * veg_smooth[r1_g, c1_g])
+        )
+        imp_grid = np.clip((0.085 - veg_vals) / (0.085 - 0.035), 0.0, 1.0).reshape(ny_g, nx_g)
+        terrain_grid["impervious_rows"] = [[round(float(v), 2) for v in row] for row in imp_grid]
 
     dsm_arr = None
     dsm_nodata = -9999.0
@@ -1377,8 +1423,12 @@ def export_scene(
             if rec:
                 parts_out.append(rec)
 
-    # 3. Parks (split green parks vs paved civic plazas) & Water — loaded first so wide-water bridges stay elevated
-    def _export_flat_polys(gdf: gpd.GeoDataFrame, subtract_geom=None) -> tuple[list[dict], list]:
+    # 3. Water first (so wide-water bridges stay elevated); parks/plazas export after roads so roads cut cleanly
+    def _export_flat_polys(
+        gdf: gpd.GeoDataFrame,
+        subtract_geom=None,
+        terrain_tol_m: float = 0.0,
+    ) -> tuple[list[dict], list]:
         items: list[dict] = []
         raw_polys: list = []
         for row_geom, row_name in zip(gdf.geometry.tolist(), _col_list(gdf, "primary_name")):
@@ -1400,7 +1450,7 @@ def export_scene(
                 )
                 rec = _polygon_to_dict(p_shifted, zb, {"name": _clean_str(row_name) or ""})
                 pminx_s, pminy_s, pmaxx_s, pmaxy_s = p_shifted.bounds
-                if rec and max(pmaxx_s - pminx_s, pmaxy_s - pminy_s) > 12.0:
+                if rec and (len(p_shifted.interiors) > 0 or max(pmaxx_s - pminx_s, pmaxy_s - pminy_s) > 12.0):
                     tris_geom = constrained_delaunay_triangles(segmentize(p_shifted, max_segment_length=10.0))
                     raw_t = []
                     for g in getattr(tris_geom, "geoms", [tris_geom]):
@@ -1410,6 +1460,12 @@ def export_scene(
                                 raw_t.append([(float(q[0]), float(q[1])) for q in ring])
                     if raw_t:
                         sub_t = _subdivide_long_tris(raw_t, max_edge_m=12.0, max_passes=7)
+                        if terrain_tol_m > 0.0:
+                            sub_t = _refine_tris_against_terrain(
+                                sub_t,
+                                lambda xs, ys: sample_z_rel(np.asarray(xs, dtype=float) + cx, np.asarray(ys, dtype=float) + cy),
+                                terrain_tol_m=terrain_tol_m,
+                            )
                         rec["roof_tris"] = [[[round(pt[0], 3), round(pt[1], 3)] for pt in tri] for tri in sub_t]
                 if rec:
                     items.append(rec)
@@ -1421,36 +1477,10 @@ def export_scene(
     water_union_large = None
     if layer_set is None or "water" in layer_set:
         water_gdf = _read("water", clip_geoms=True)
-        water_out, water_polys_raw = _export_flat_polys(water_gdf)
+        water_out, water_polys_raw = _export_flat_polys(water_gdf, terrain_tol_m=0.25)
         water_union = unary_union(water_polys_raw).buffer(1.5) if water_polys_raw else None
         large_water_polys = [wp for wp in water_polys_raw if wp.area >= 400.0]
         water_union_large = unary_union(large_water_polys) if large_water_polys else None
-
-    if traffic_only:
-        plazas_out: list[dict] = []
-        plaza_polys_raw: list = []
-        parks_out: list[dict] = []
-        park_polys_raw: list = []
-    else:
-        parks_land_gdf = _read("parks_land", clip_geoms=True)
-        if len(parks_land_gdf) > 0:
-            pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
-            pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
-            is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
-            plazas_gdf = parks_land_gdf[is_plaza_mask]
-            green_parks_gdf = parks_land_gdf[~is_plaza_mask]
-        else:
-            plazas_gdf = parks_land_gdf
-            green_parks_gdf = parks_land_gdf
-
-        plazas_out, plaza_polys_raw = _export_flat_polys(plazas_gdf)
-        sub_parts = []
-        if plaza_polys_raw:
-            sub_parts.append(unary_union(plaza_polys_raw).buffer(0.25))
-        if water_polys_raw:
-            sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
-        park_subtract = unary_union(sub_parts) if sub_parts else None
-        parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract)
 
     # 4. Line ribbons: roads, pedestrian, rail (with elevated bridge decks over wide water crossings)
     def _export_lines(gdf: gpd.GeoDataFrame, group_col: str | None = None) -> list[dict]:
@@ -1812,6 +1842,38 @@ def export_scene(
             z_lift_fn=lambda xs_a, ys_a, l_cur=lvl_re: _smoothstep_deck_lift(xs_a, ys_a, l_cur, rail_trans_xy, deck_step_m=deck_step_m, touchdown_sink_m=0.18),
         )
         elevated_rail_tris.extend(ertris)
+
+    # Export parks & plazas after roads/sidewalks so paved networks cut cleanly out of green park meshes
+    parks_land_gdf = _read("parks_land", clip_geoms=True)
+    if len(parks_land_gdf) > 0:
+        pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
+        pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
+        is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
+        plazas_gdf = parks_land_gdf[is_plaza_mask]
+        green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+    else:
+        plazas_gdf = parks_land_gdf
+        green_parks_gdf = parks_land_gdf
+
+    plaza_sub_parts = []
+    if water_polys_raw:
+        plaza_sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
+    if roads_poly is not None:
+        plaza_sub_parts.append(roads_poly.buffer(0.20, quad_segs=2))
+    plaza_subtract = unary_union(plaza_sub_parts) if plaza_sub_parts else None
+    plazas_out, plaza_polys_raw = _export_flat_polys(plazas_gdf, subtract_geom=plaza_subtract, terrain_tol_m=0.25)
+
+    sub_parts = []
+    if plaza_polys_raw:
+        sub_parts.append(unary_union(plaza_polys_raw).buffer(0.25))
+    if water_polys_raw:
+        sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
+    if roads_poly is not None:
+        sub_parts.append(roads_poly.buffer(0.20, quad_segs=2))
+    if sidewalks_poly is not None:
+        sub_parts.append(sidewalks_poly.buffer(0.15, quad_segs=2))
+    park_subtract = unary_union(sub_parts) if sub_parts else None
+    parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
 
     all_visible_road_geoms = surface_road_geoms + [ln for lns in elev_road_lw.values() for ln, _ in lns]
     bldg_base_union = unary_union(building_polys_for_trees) if building_polys_for_trees else None

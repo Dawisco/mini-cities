@@ -40,8 +40,9 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7A]`** Lock `64×64` Atlanta ITP master frame + I-285 mask, upgrade `build_city_chunks.py` to streaming tile pyramid + per-sector cache, retire `Basic` style, add Neighborhood Labels, back up `4×4` Downtown tiles.
-2. **`[7B]`** Prep & render Sector 1 (`Downtown + Midtown`, `8×8` in four `4×4` sub-blocks locally on `Ether`) + expanded Midtown landmarks & browser QA.
+1. **`[7A]`** Lock `64×64` Atlanta ITP master frame + I-285 mask (`R9`), upgrade `build_city_chunks.py` to streaming tile pyramid (`R3+R4`) + per-sector cache, retire `Basic` style, add Neighborhood Labels, back up `4×4` Downtown tiles.
+2. **`[7B]`** Prep & render Sector 1 (`Downtown + Midtown`, `8×8` in four `4×4` sub-blocks locally on `Ether`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
+3. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
 
 ---
 

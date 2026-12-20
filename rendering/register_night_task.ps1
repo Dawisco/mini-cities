@@ -1,6 +1,7 @@
 param(
     [string]$StartTime = "23:00",
-    [string]$Cutoff = "06:30",
+    [string]$Cutoff = "10:00",
+    [int]$MaxHours = 12,
     [string]$TaskName = "MiniCities_NightBatch",
     [switch]$Unregister
 )
@@ -26,7 +27,7 @@ $trigger = New-ScheduledTaskTrigger -Daily -At $StartTime
 $settings = New-ScheduledTaskSettingsSet `
     -WakeToRun `
     -StartWhenAvailable `
-    -ExecutionTimeLimit (New-TimeSpan -Hours 9) `
+    -ExecutionTimeLimit (New-TimeSpan -Hours $MaxHours) `
     -MultipleInstances IgnoreNew
 
 Register-ScheduledTask `

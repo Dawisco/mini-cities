@@ -3,7 +3,7 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: `?v=4.5` sector-aware tile fallback live (zero border `404`s); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` cells) + Ring 1 **`s_3_3` NE Intown** (`64` cells) + Ring 2 **`s_4_3` Decatur + Emory** (`64` cells) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`).
+- **Active Item:** Milestone `7C`: `?v=4.5` sector-aware tile fallback live (zero border `404`s); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` cells) + Ring 1 **`s_3_3` NE Intown** (`64` cells) + Ring 2 **`s_4_3` Decatur + Emory** (`64` cells) queued in `MiniCities_NightBatch` (`11:00 PM – 10:00 AM`).
 - **Last Clean Commit:** `c03e1c8` (`?v=4.5` sector-aware tile fallback; `s_4_3` prep & queue next)
 
 ---
@@ -48,7 +48,7 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `06:30`):** Runs `rendering/run_night_batch.py` (`--workers 3 --batch-size 6`, AC-only + keep-awake lock, state in `.gemini/night_batch_state.json`, log in `.gemini/night_batch.log`).
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `10:00`, `12h` task limit):** Runs `rendering/run_night_batch.py` (`--workers 3 --batch-size 6`, AC-only + keep-awake lock, state in `.gemini/night_batch_state.json`, log in `.gemini/night_batch.log`).
    - Job #1 `option_b_rail_s34_s44`: **`72` visible above-ground rail cells** (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`, `rebuild_traffic: false`).
    - Job #2 `ring1_s24_west_midtown`: **`64/64` active `s_2_4` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_4"]`).
    - Job #3 `ring1_s33_ne_intown`: **`64/64` active `s_3_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_3_3"]`).

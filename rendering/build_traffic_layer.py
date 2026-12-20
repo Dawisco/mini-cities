@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
@@ -93,12 +94,40 @@ def _merge_road_segments(
         )
 
     used = [False] * len(segs)
+    cell_size = max(float(snap_tol_m), 1e-6)
+    inv_cell = 1.0 / cell_size
+    head_grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    tail_grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for idx, seg in enumerate(segs):
+        c0 = seg["coords"][0]
+        c1 = seg["coords"][-1]
+        head_grid[(math.floor(c0[0] * inv_cell), math.floor(c0[1] * inv_cell))].append(idx)
+        tail_grid[(math.floor(c1[0] * inv_cell), math.floor(c1[1] * inv_cell))].append(idx)
+
+    def _nearby_unused(pt: list[float], grids: tuple[dict[tuple[int, int], list[int]], ...]) -> list[int]:
+        gx = math.floor(pt[0] * inv_cell)
+        gy = math.floor(pt[1] * inv_cell)
+        cands: set[int] = set()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                key = (gx + dx, gy + dy)
+                for grid in grids:
+                    bucket = grid.get(key)
+                    if bucket:
+                        for j in bucket:
+                            if not used[j]:
+                                cands.add(j)
+        return sorted(cands)
+
+    tail_grids = (head_grid,) if directed_only else (head_grid, tail_grid)
+    head_grids = (tail_grid,) if directed_only else (tail_grid, head_grid)
+
     merged: list[dict] = []
     for i in range(len(segs)):
         if used[i]:
             continue
         used[i] = True
-        chain = [list(p) for p in segs[i]["coords"]]
+        chain = deque(list(p) for p in segs[i]["coords"])
         tier_len = {segs[i]["tier"]: segs[i]["len"]}
         has_motorway = segs[i]["road_class"].lower() == "motorway"
         max_lvl = segs[i]["level"]
@@ -111,9 +140,7 @@ def _merge_road_segments(
             best_j = -1
             best_rev = False
             best_d2 = tol2
-            for j in range(len(segs)):
-                if used[j]:
-                    continue
+            for j in _nearby_unused(chain[-1], tail_grids):
                 c = segs[j]["coords"]
                 if abs(chain[-1][2] - c[0][2]) <= max_dz_m:
                     d_head = _dist2(chain[-1], c[0])
@@ -139,7 +166,7 @@ def _merge_road_segments(
             has_motorway = has_motorway or (sj["road_class"].lower() == "motorway")
             max_lvl = max(max_lvl, sj["level"])
             ext = list(reversed(sj["coords"])) if best_rev else sj["coords"]
-            chain.extend([list(p) for p in ext[1:]])
+            chain.extend(list(p) for p in ext[1:])
 
         # Extend head repeatedly
         while True:
@@ -149,9 +176,7 @@ def _merge_road_segments(
             best_j = -1
             best_rev = False
             best_d2 = tol2
-            for j in range(len(segs)):
-                if used[j]:
-                    continue
+            for j in _nearby_unused(chain[0], head_grids):
                 c = segs[j]["coords"]
                 if abs(c[-1][2] - chain[0][2]) <= max_dz_m:
                     d_tail = _dist2(c[-1], chain[0])
@@ -177,11 +202,11 @@ def _merge_road_segments(
             has_motorway = has_motorway or (sj["road_class"].lower() == "motorway")
             max_lvl = max(max_lvl, sj["level"])
             pre = list(reversed(sj["coords"])) if best_rev else sj["coords"]
-            chain = [list(p) for p in pre[:-1]] + chain
+            chain.extendleft(list(p) for p in reversed(pre[:-1]))
 
-        chain = _dedup_coords(chain, min_step=0.4)
-        total_len = _polyline_length(chain)
-        if len(chain) >= 2 and total_len >= min_len_m:
+        deduped = _dedup_coords(list(chain), min_step=0.4)
+        total_len = _polyline_length(deduped)
+        if len(deduped) >= 2 and total_len >= min_len_m:
             art_len = tier_len.get("arterial", 0.0)
             dom_tier = "arterial" if art_len >= 0.35 * total_len else max(tier_len, key=tier_len.get)
             merged.append(
@@ -189,7 +214,7 @@ def _merge_road_segments(
                     "tier": dom_tier,
                     "road_class": "motorway" if has_motorway else dom_tier,
                     "level": max_lvl,
-                    "coords": chain,
+                    "coords": deduped,
                 }
             )
     return merged
@@ -328,6 +353,20 @@ def _build_and_prune_lane_graph(
     ramp_cos = math.cos(math.radians(85.0))
     next_raw: list[list[list]] = [[] for _ in range(n)]
 
+    # Spatial index of all candidate target lane vertices (cell size >= max search radius 14.0 m)
+    search_cell_m = 14.0
+    inv_search_cell = 1.0 / search_cell_m
+    pt_grid: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
+    for j, lj in enumerate(lanes):
+        w_list = lj["world_pts"]
+        len_j = lj["length_m"]
+        for k in range(len(w_list) - 1):
+            wj = w_list[k]
+            if k > 0 and (len_j - wj[4]) < 8.0:
+                continue
+            key = (math.floor(wj[0] * inv_search_cell), math.floor(wj[1] * inv_search_cell))
+            pt_grid[key].append((j, k))
+
     for i in range(n):
         li = lanes[i]
         wi_end = li["world_pts"][-1]
@@ -336,7 +375,17 @@ def _build_and_prune_lane_graph(
         ki = li["kind"]
         pi = li.get("pair_key")
 
-        for j in range(n):
+        gx = math.floor(ex * inv_search_cell)
+        gy = math.floor(ey * inv_search_cell)
+        cand_by_lane: dict[int, list[int]] = defaultdict(list)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                bucket = pt_grid.get((gx + dx, gy + dy))
+                if bucket:
+                    for j, k in bucket:
+                        cand_by_lane[j].append(k)
+
+        for j in sorted(cand_by_lane):
             lj = lanes[j]
             kj = lj["kind"]
             pj = lj.get("pair_key")
@@ -371,15 +420,13 @@ def _build_and_prune_lane_graph(
                 continue
 
             w_list = lj["world_pts"]
-            k_limit = 1 if i == j else len(w_list) - 1
             best_cand = None
             best_d2 = 1e18
-            len_j = lj["length_m"]
 
-            for k in range(k_limit):
+            for k in sorted(cand_by_lane[j]):
+                if i == j and k >= 1:
+                    break
                 wj = w_list[k]
-                if k > 0 and (len_j - wj[4]) < 8.0:
-                    continue
                 max_xy = max_xy_start if k == 0 else max_xy_mid
                 if abs(ez - wj[2]) > max_dz:
                     continue
@@ -414,26 +461,38 @@ def _build_and_prune_lane_graph(
     end_perim = [c[1] for c in end_cls]
 
     active = [True] * n
-    while True:
-        in_deg = [0] * n
-        for i in range(n):
-            if not active[i]:
-                continue
-            for edge in next_raw[i]:
-                j = edge[0]
-                if active[j]:
-                    in_deg[j] += 1
+    in_deg = [0] * n
+    out_deg = [0] * n
+    prev_raw: list[list[int]] = [[] for _ in range(n)]
+    for i in range(n):
+        edges = next_raw[i]
+        out_deg[i] = len(edges)
+        for edge in edges:
+            j = edge[0]
+            in_deg[j] += 1
+            prev_raw[j].append(i)
 
-        removed_any = False
-        for i in range(n):
-            if not active[i]:
-                continue
-            out_cnt = sum(1 for edge in next_raw[i] if active[edge[0]])
-            if (not end_hidden[i] and out_cnt == 0) or (not start_hidden[i] and in_deg[i] == 0):
-                active[i] = False
-                removed_any = True
-        if not removed_any:
-            break
+    prune_q: deque[int] = deque()
+    for i in range(n):
+        if (not end_hidden[i] and out_deg[i] == 0) or (not start_hidden[i] and in_deg[i] == 0):
+            active[i] = False
+            prune_q.append(i)
+
+    while prune_q:
+        u = prune_q.popleft()
+        for edge in next_raw[u]:
+            v = edge[0]
+            if active[v]:
+                in_deg[v] -= 1
+                if not start_hidden[v] and in_deg[v] == 0:
+                    active[v] = False
+                    prune_q.append(v)
+        for p in prev_raw[u]:
+            if active[p]:
+                out_deg[p] -= 1
+                if not end_hidden[p] and out_deg[p] == 0:
+                    active[p] = False
+                    prune_q.append(p)
 
     old_to_new: dict[int, int] = {}
     kept_lanes: list[dict] = []

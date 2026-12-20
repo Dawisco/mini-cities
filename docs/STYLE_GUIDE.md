@@ -1,8 +1,8 @@
-# Tiny World — Visual Style Guide (Blender Eevee Presets)
+# Mini Cities — Visual Style Guide (Blender Eevee Presets)
 
 ## 1. Reference Policy & Originality
 - The three images in `docs/import/style_refs/` (`normal-1.webp`, `night-1.webp`, `cyber-1.webp`) are **private visual inspiration only**. They are watermarked stock references and must **never** be published, traced, or redistributed.
-- All Tiny World map tiles are **100% original procedural renders** generated in Blender Eevee on our own open-licensed GIS geometry (Overture Maps, OpenStreetMap, Atlanta GIS, USGS 3DEP).
+- All Mini Cities map tiles are **100% original procedural renders** generated in Blender Eevee on our own open-licensed GIS geometry (Overture Maps, OpenStreetMap, Atlanta GIS, USGS 3DEP).
 
 ---
 

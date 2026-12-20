@@ -1,4 +1,4 @@
-# Tiny World — Project Roadmap
+# Mini Cities — Project Roadmap
 
 ## Milestone 0 — Ingestion & Planning Foundation *(Complete)*
 - [x] Recover full 20-turn planning session (`docs/import/chatgpt_full_transcript.md`).
@@ -52,11 +52,11 @@
 
 ---
 
-## Milestone 4 — Local `Tiny World: Atlanta` Base Interactive Web App *(Complete)*
+## Milestone 4 — Local `Mini Cities: Atlanta` Base Interactive Web App *(Complete)*
 **Goal**: Build and verify the local multi-city interactive web map (`web/`, zero Node.js) modeled after Small SF's clean HUD before adding extra styles or garnishes.
 
 - [x] Built `web/cities.json`, `web/index.html`, `web/style.css`, `web/app.js`, and `web/serve_local.py` (zero Node.js, pure Leaflet `CRS.Simple` + Python stdlib server).
-- [x] Wired full-bleed smooth pan & zoom (`z0–z5`, `4096×4096`), URL state sync (`?at=...`, `#landmark`), `Tiny World: Atlanta ▾` multi-city switcher (`Pensacola — Coming soon`), `Search`, `Places`, live `Style` switcher (`Illustrated` default + `Daylight` active; `Night` / `Cyber` slots), `Layers` (**Landmark Labels**, **Park Labels**, **Major Roads**, **All Named Buildings**), `Share`, `About`, Light/Dark HUD, `+`/`−`/Fullscreen/Compass, clickable `SELECTED` cards, and interactive bottom-right `minimap.png`.
+- [x] Wired full-bleed smooth pan & zoom (`z0–z5`, `4096×4096`), URL state sync (`?at=...`, `#landmark`), `Mini Cities: Atlanta ▾` multi-city switcher (`Pensacola — Coming soon`), `Search`, `Places`, live `Style` switcher (`Illustrated` default + `Daylight` active; `Night` / `Cyber` slots), `Layers` (**Landmark Labels**, **Park Labels**, **Major Roads**, **All Named Buildings**), `Share`, `About`, Light/Dark HUD, `+`/`−`/Fullscreen/Compass, clickable `SELECTED` cards, and interactive bottom-right `minimap.png`.
 - [x] Sanitized `'nan'` building placeholders (`372` genuinely named buildings) and projected `39` named Major Roads (`max_err = 0.0176 px`) via `rendering/update_city_overlays.py`.
 - [x] Acquired **USDA NAIP** (4-band RGB+NIR) + **USGS 3DEP 2018+ LiDAR** (`17.26M` points via AWS Open Data EPT -> `1.5 m` DSM), built the **Pictorial Ligne-Claire (`ligne_claire`)** Blender preset (`7,488` real trees, `357` LiDAR heights, `177` LiDAR penthouses, `1,321` NAIP-colored roofs), and rebuilt the full `4096×4096` Downtown Atlanta tile pyramid (`341` PNGs, `31.21 MB`) with verified live browser rendering (`0` console errors, `0` failed requests).
 
@@ -112,7 +112,7 @@
 ## Milestone 9 *(Priority 5 — Secondary)* — Extra Styles & Second City
 - [ ] **9A — Pre-Rendered Dusk/Night Tile Twin**: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Time of Day switcher.
 - [ ] **9B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
-- [ ] **9C — Second City (`Tiny World: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
+- [ ] **9C — Second City (`Mini Cities: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
 - [ ] **9D — Live Feature Verification for Coastal/River/Non-GA Code *(already implemented, untested on a coastal/non-GA city)***:
   - **9D.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
   - **9D.2** — `biome: "coastal"` palm prototype & sandy ground shader.

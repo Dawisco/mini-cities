@@ -677,7 +677,7 @@ def setup_lighting_and_render(
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
 
-    world = bpy.data.worlds.new("TinyWorld_LigneClaire")
+    world = bpy.data.worlds.new("MiniCities_LigneClaire")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")

@@ -1,4 +1,4 @@
-"""Build static MARTA GTFS route & Downtown rail corridor lookup JSON for Tiny World.
+"""Build static MARTA GTFS route & Downtown rail corridor lookup JSON for Mini Cities.
 
 Downloads MARTA's official static GTFS archive (google_transit.zip), extracts
 route_id -> public route_short_name/long_name/color/mode mappings, and anchors

@@ -1,11 +1,11 @@
 {
-  "brand": "Tiny World",
+  "brand": "Mini Cities",
   "defaultCity": "atlanta",
   "cities": [
     {
       "id": "atlanta",
       "name": "Atlanta",
-      "title": "Tiny World: Atlanta",
+      "title": "Mini Cities: Atlanta",
       "areaLabel": "Downtown & Midtown Atlanta",
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
@@ -14,7 +14,7 @@
     {
       "id": "pensacola",
       "name": "Pensacola",
-      "title": "Tiny World: Pensacola",
+      "title": "Mini Cities: Pensacola",
       "areaLabel": "Downtown Pensacola",
       "status": "coming_soon",
       "centerLatLon": [30.4133, -87.2169],

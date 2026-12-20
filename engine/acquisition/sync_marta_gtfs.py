@@ -280,7 +280,7 @@ def _download_gtfs(dest: Path, refresh: bool) -> Path:
     stream_download(
         GTFS_URL,
         dest,
-        headers={"User-Agent": "TinyWorldMap/1.0 (GTFS sync)"},
+        headers={"User-Agent": "MiniCitiesMap/1.0 (GTFS sync)"},
         timeout=(15.0, 45.0),
         min_bytes=1024,
         validator=_validate_zip,
@@ -463,7 +463,7 @@ def build_marta_data(zip_path: Path, tol_deg: float = 0.00018) -> tuple[dict[str
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sync MARTA static GTFS into Tiny World web/data/*.json")
+    parser = argparse.ArgumentParser(description="Sync MARTA static GTFS into Mini Cities web/data/*.json")
     parser.add_argument("--refresh", action="store_true", help="Force re-download of google_transit.zip")
     parser.add_argument("--zip", type=Path, default=DEFAULT_CACHE_ZIP, help="Local cache path for google_transit.zip")
     parser.add_argument("--tol", type=float, default=0.00018, help="Douglas-Peucker simplification tolerance in degrees")

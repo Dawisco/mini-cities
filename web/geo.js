@@ -153,16 +153,16 @@
 
   function getAssetVersion() {
     if (typeof document !== "undefined") {
-      const meta = document.querySelector('meta[name="tinyworld-asset-version"]');
+      const meta = document.querySelector('meta[name="minicities-asset-version"]');
       const content = meta && meta.getAttribute("content");
       if (content && content.trim()) {
         return content.trim();
       }
     }
-    return "4.0";
+    return "4.1";
   }
 
-  window.TinyWorldGeo = {
+  window.MiniCitiesGeo = {
     parseUtmEpsg,
     wgs84ToUtm,
     bearingDegToWorldRad,

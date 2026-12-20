@@ -569,7 +569,7 @@ def main() -> None:
     # Write city_meta.json & places.json
     city_meta = {
         "city_id": args.city_id,
-        "title": f"Tiny World: {args.city_id.title()}",
+        "title": f"Mini Cities: {args.city_id.title()}",
         "subtitle": cfg.get("description", ""),
         "canvas_px": full_px,
         "tile_px": 256,

@@ -20,7 +20,7 @@ from mathutils import Matrix, Vector
 
 def _parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Tiny World Blender isometric renderer")
+    parser = argparse.ArgumentParser(description="Mini Cities Blender isometric renderer")
     parser.add_argument("--scene", required=True)
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--out-dir", required=True)
@@ -39,7 +39,7 @@ def _load_style_module(repo_root: Path, style_id: str):
     preset_path = repo_root / "rendering" / "styles" / style_id / "preset.py"
     if not preset_path.exists():
         raise FileNotFoundError(f"Style preset not found: {preset_path}")
-    spec = importlib.util.spec_from_file_location(f"tinyworld_style_{style_id}", preset_path)
+    spec = importlib.util.spec_from_file_location(f"minicities_style_{style_id}", preset_path)
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(mod)

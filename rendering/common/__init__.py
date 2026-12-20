@@ -1,1 +1,1 @@
-"""Shared helpers for Tiny World rendering orchestrators."""
+"""Shared helpers for Mini Cities rendering orchestrators."""

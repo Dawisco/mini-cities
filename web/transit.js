@@ -1059,11 +1059,11 @@
     map.on("click", onMapClick);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__tinyWorldTransitStats = getStats;
+    window.__miniCitiesTransitStats = getStats;
 
     const v = encodeURIComponent(
-      window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
-        ? window.TinyWorldGeo.getAssetVersion()
+      window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
+        ? window.MiniCitiesGeo.getAssetVersion()
         : "3.6"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
@@ -1179,5 +1179,5 @@
     };
   }
 
-  window.TinyWorldTransit = { create };
+  window.MiniCitiesTransit = { create };
 })();

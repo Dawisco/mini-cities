@@ -1,4 +1,4 @@
-# Tiny World — Hardening & Code-Review Backlog
+# Mini Cities — Hardening & Code-Review Backlog
 
 Tracks all remaining items from the pre-7A codebase audit (all standalone High-severity fixes `E1–E9`, `R1–R2`, `R5–R8`, `R10`, `W1–W5`, `W7–W10` are complete through `5907183`). Check off `[x]` as each item is completed and committed.
 
@@ -51,5 +51,5 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 
 - [x] Delete retired `rendering/styles/normal/` and `chunky/` presets *(done in `7A.1` when retiring `Basic`)*.
 - [ ] Deduplicate shared helpers (`_clean_str`, `_densify_line`, 3× DEM samplers, magic camera constants) and split monoliths (`render_city.py`, `export_scene.py`).
-- [ ] Clamp `?at=` URL coords to `[0, canvas_px]`; hide debug globals (`window.__tinyWorldTrafficStats`) behind a flag.
+- [ ] Clamp `?at=` URL coords to `[0, canvas_px]`; hide debug globals (`window.__miniCitiesTrafficStats`) behind a flag.
 - [ ] Add `immutable, max-age=31536000` tile cache headers once deployed; record `ETag`/`Last-Modified`/package version in provenance; declare `numpy`/`pyarrow` directly in `requirements.in`.

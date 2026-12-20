@@ -1,4 +1,4 @@
-"""Local HTTP test server for Tiny World static web app and rendered map tiles."""
+"""Local HTTP test server for Mini Cities static web app and rendered map tiles."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ if str(WEB_ROOT) not in sys.path:
 from live_feeds import handle_api_request  # noqa: E402
 
 
-class TinyWorldHandler(SimpleHTTPRequestHandler):
+class MiniCitiesHandler(SimpleHTTPRequestHandler):
     """Serve static frontend assets from web/ and rendered tiles from output/tiles/."""
 
     extensions_map = {
@@ -101,7 +101,7 @@ class TinyWorldHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Tiny World local test server")
+    parser = argparse.ArgumentParser(description="Mini Cities local test server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8080, help="Port to listen on (default: 8080)")
     args = parser.parse_args()
@@ -111,8 +111,8 @@ def main() -> None:
     if not TILES_ROOT.is_dir():
         raise FileNotFoundError(f"Missing tiles directory: {TILES_ROOT}")
 
-    server = ThreadingHTTPServer((args.host, args.port), TinyWorldHandler)
-    print(f"Tiny World local server running at http://{args.host}:{args.port}/", flush=True)
+    server = ThreadingHTTPServer((args.host, args.port), MiniCitiesHandler)
+    print(f"Mini Cities local server running at http://{args.host}:{args.port}/", flush=True)
     print(f"  web root : {WEB_ROOT}", flush=True)
     print(f"  tiles    : {TILES_ROOT}", flush=True)
     try:

@@ -501,7 +501,7 @@ def _stitch_cells(
 
     city_meta = {
         "city_id": city_id,
-        "title": f"Tiny World: {cfg.get('city', city_id.title())}",
+        "title": f"Mini Cities: {cfg.get('city', city_id.title())}",
         "subtitle": cfg.get("description", ""),
         "canvas_px": full_px,
         "tile_px": 256,

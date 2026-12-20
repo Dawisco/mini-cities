@@ -1,4 +1,4 @@
-"""Stdlib-only live transit, aircraft, and weather feed proxy for Tiny World.
+"""Stdlib-only live transit, aircraft, and weather feed proxy for Mini Cities.
 
 Designed with a clean JSON contract and zero third-party dependencies so it can
 run inside web/serve_local.py locally and mirror a Cloudflare Worker in prod.
@@ -30,7 +30,7 @@ CITIES: dict[str, dict[str, Any]] = {
         "marta_gtfs_rt_vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
         "marta_gtfs_rt_tripupdates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
         "marta_rail_url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
-        "nws_user_agent": "TinyWorldMap/1.0 (local-dev; contact@tinyworldmap.local)",
+        "nws_user_agent": "MiniCitiesMap/1.0 (local-dev; contact@minicities.local)",
     }
 }
 

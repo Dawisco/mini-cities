@@ -1,4 +1,4 @@
-"""City-agnostic calibrated depth & vector traffic-lane builder for Tiny World."""
+"""City-agnostic calibrated depth & vector traffic-lane builder for Mini Cities."""
 
 from __future__ import annotations
 
@@ -1260,7 +1260,7 @@ def build_traffic_layer(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build calibrated depth map and traffic.json for a Tiny World city")
+    parser = argparse.ArgumentParser(description="Build calibrated depth map and traffic.json for a Mini Cities city")
     parser.add_argument("--config", required=True)
     parser.add_argument("--city-id", required=True)
     parser.add_argument("--style", default="ligne_claire")

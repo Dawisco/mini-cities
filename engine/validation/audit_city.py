@@ -317,7 +317,7 @@ def run_audit(cfg: dict) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Tiny World city data audit")
+    parser = argparse.ArgumentParser(description="Mini Cities city data audit")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
     args = parser.parse_args()
     cfg = load_config(args.config)

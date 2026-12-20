@@ -1,4 +1,4 @@
-# Tiny World — Gemini Agent Rules
+# Mini Cities — Gemini Agent Rules
 
 > Supplements `AGENTS.md` inside the `Tiny World/` project folder.
 

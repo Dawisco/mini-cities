@@ -1,4 +1,4 @@
-# Tiny World — System & Hardware Architecture
+# Mini Cities — System & Hardware Architecture
 
 ## 1. Five-Layer Separation of Concerns
 The platform separates data acquisition, spatial truth, 3D geometry, and visual styling into five independent layers so visual skins can be swapped or upgraded without touching the geographic foundation:

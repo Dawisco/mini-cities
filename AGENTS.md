@@ -1,4 +1,4 @@
-# Tiny World — Project Rules & Context
+# Mini Cities — Project Rules & Context
 
 ## 1. Authoritative Project Docs
 Always read these before designing or editing code in `Tiny World`:
@@ -22,7 +22,7 @@ Always read these before designing or editing code in `Tiny World`:
 - **Respect Deferred Scope**: Do NOT introduce PostgreSQL/PostGIS, Docker, FastAPI, complex GIS tile servers, high-res LiDAR/aerials, AI image-gen stacks, or game-engine plumbing before the current milestone is verified.
 
 ## 3. Workstation & Environment Constraints (`Ether`)
-- **OS & Shell**: Windows; no `node`, `npm`, or `npx` installed. Use PowerShell/curl for shell/HTTP tasks and execute all Tiny World Python code using the isolated project venv (`Tiny World\.venv\Scripts\python.exe` with `BypassSandbox: true`). Keep `requirements.in` (direct dependencies) and `requirements.txt` (pinned `.venv` `pip freeze`) in sync whenever adding packages.
+- **OS & Shell**: Windows; no `node`, `npm`, or `npx` installed. Use PowerShell/curl for shell/HTTP tasks and execute all Mini Cities Python code using the isolated project venv (`Tiny World\.venv\Scripts\python.exe` with `BypassSandbox: true`). Keep `requirements.in` (direct dependencies) and `requirements.txt` (pinned `.venv` `pip freeze`) in sync whenever adding packages.
 - **Hardware Budgets**:
   - CPU (i7-13700H): Limit parallel GIS workers to **4–6**.
   - RAM (64 GB): Target **16–24 GB** max per processing job.

@@ -134,8 +134,8 @@
   }
 
   function getAssetVersion() {
-    return window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
-      ? window.TinyWorldGeo.getAssetVersion()
+    return window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
+      ? window.MiniCitiesGeo.getAssetVersion()
       : "3.6";
   }
 
@@ -502,7 +502,7 @@
   function applyTheme(theme) {
     const next = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("tinyworld_theme", next);
+    localStorage.setItem("minicities_theme", next);
     dom.iconSun.hidden = next === "light";
     dom.iconMoon.hidden = next !== "light";
   }
@@ -1351,7 +1351,7 @@
   }
 
   async function init() {
-    applyTheme(localStorage.getItem("tinyworld_theme") || "dark");
+    applyTheme(localStorage.getItem("minicities_theme") || "dark");
     const initialUrl = parseInitialUrlState();
 
     state.citiesConfig = await fetchJson("cities.json");
@@ -1369,8 +1369,8 @@
     ]);
 
     state.cityMeta = cityMeta;
-    state.geoProjector = window.TinyWorldGeo ? window.TinyWorldGeo.createProjector(cityMeta) : null;
-    window.TinyWorldApp = {
+    state.geoProjector = window.MiniCitiesGeo ? window.MiniCitiesGeo.createProjector(cityMeta) : null;
+    window.MiniCitiesApp = {
       getProjector: () => state.geoProjector
     };
     state.stylesData = stylesData;
@@ -1464,8 +1464,8 @@
     state.tileLayer = buildTileLayer(initialStyle).addTo(map);
 
     const needMotionAssets =
-      (window.TinyWorldTraffic && dom.toggleTraffic) ||
-      (window.TinyWorldTransit && dom.toggleTransit && state.geoProjector);
+      (window.MiniCitiesTraffic && dom.toggleTraffic) ||
+      (window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector);
     const sharedAssets = needMotionAssets ? createSharedMotionAssets(base, cityMeta) : null;
     state.sharedMotion = sharedAssets;
     if (sharedAssets) {
@@ -1476,9 +1476,9 @@
       syncPlaceShardsForViewport();
     }
 
-    if (window.TinyWorldTraffic && dom.toggleTraffic) {
+    if (window.MiniCitiesTraffic && dom.toggleTraffic) {
       state.showTraffic = dom.toggleTraffic.checked;
-      state.trafficController = window.TinyWorldTraffic.create({
+      state.trafficController = window.MiniCitiesTraffic.create({
         map,
         cityMeta,
         baseUrl: base,
@@ -1502,9 +1502,9 @@
       });
     }
 
-    if (window.TinyWorldTransit && dom.toggleTransit && state.geoProjector) {
+    if (window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector) {
       state.showTransit = dom.toggleTransit.checked;
-      state.transitController = window.TinyWorldTransit.create({
+      state.transitController = window.MiniCitiesTransit.create({
         map,
         cityMeta,
         projector: state.geoProjector,
@@ -1539,9 +1539,9 @@
       });
     }
 
-    if (window.TinyWorldAircraft && dom.toggleAircraft && state.geoProjector) {
+    if (window.MiniCitiesAircraft && dom.toggleAircraft && state.geoProjector) {
       state.showAircraft = dom.toggleAircraft.checked;
-      state.aircraftController = window.TinyWorldAircraft.create({
+      state.aircraftController = window.MiniCitiesAircraft.create({
         map,
         cityMeta,
         projector: state.geoProjector,
@@ -1569,7 +1569,7 @@
       });
     }
 
-    if (window.TinyWorldWeather) {
+    if (window.MiniCitiesWeather) {
       const weatherIcon = {
         clear: "☀",
         partly_cloudy: "⛅",
@@ -1579,7 +1579,7 @@
         snow: "❄",
         storm: "⛈"
       };
-      state.weatherController = window.TinyWorldWeather.create({
+      state.weatherController = window.MiniCitiesWeather.create({
         map,
         cityId: state.activeCity.id,
         cityCenter: state.activeCity.centerLatLon || [33.7565, -84.393],

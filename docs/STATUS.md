@@ -1,10 +1,10 @@
-# Tiny World — Live Status & Crash-Recovery Checkpoint
+# Mini Cities — Live Status & Crash-Recovery Checkpoint
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: Ground-cover & park-road fixes committed; next session: re-render `s_3_4` + `s_4_4` (`--workers 3`), stitch & verify, then Ring 1 `s_2_4` / `s_3_3`.
-- **Last Clean Commit:** `f439ffd` (`s_3_4 + s_4_4` `128/4096` live prior to ground-fix re-render)
+- **Active Item:** Rebranded to **Mini Cities** (`?v=4.1`) + added `README.md`; next: re-render `s_3_4` + `s_4_4` (`--workers 3`), stitch & verify, then Ring 1 `s_2_4` / `s_3_3`.
+- **Last Clean Commit:** `0b850d7` (ground-cover & park-road fixes; `s_3_4 + s_4_4` `128/4096` live prior to re-render)
 
 ---
 
@@ -53,7 +53,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | `7C` Ground & Park Fix | Reversed default terrain to grass green with NAIP smoothed-NDVI concrete layering (`TerrainCover` vertex attr), subtracted `roads`+`sidewalks` from `parks_land` with symmetric terrain refinement (`12 m` / `0.25 m` tol), snapped terrain grid to global `12 m` lattice (verified on Ansley Park `25,33`/`26,33` seam) |
+| *(this)* | 2026-12-20 | Rebrand `Mini Cities` | Rebranded brand strings, JS globals, `localStorage`/meta keys, User-Agents, Blender world/module names, titles, and docs from `Tiny World` to `Mini Cities` (`?v=4.1`), updated local `city_meta.json`, and added `README.md` (local folder `Tiny World/` kept to preserve `.venv`) |
+| `0b850d7` | 2026-12-20 | `7C` Ground & Park Fix | Reversed default terrain to grass green with NAIP smoothed-NDVI concrete layering (`TerrainCover` vertex attr), subtracted `roads`+`sidewalks` from `parks_land` with symmetric terrain refinement (`12 m` / `0.25 m` tol), snapped terrain grid to global `12 m` lattice (verified on Ansley Park `25,33`/`26,33` seam) |
 | `f439ffd` | 2026-12-20 | `7C` `s_4_4` Complete | Rendered `64/64` `s_4_4` cells (`--workers 3`, `6.40 GB` peak VRAM, `0` samples `>6.5 GB`), stitched `128/4096` (`10,927` JPGs, `190.75 MB`), built `s_4_4` traffic shard (`1,045` lanes, `0` dead-ends/orphans, `64/64` cal depth reused in `11s`), fixed multi-sector DEM sampling (`pullman-yards` `7.2m` & `zoo-atlanta` `1.2m`) & sharded `buildings_total`, browser QA passed (`36` landmarks, `17` nbhds, Capitol seam + `2,006` live lanes) |
 | `6f0b2bc` | 2026-12-20 | `7C` `s_4_4` Prep | Added multi-EPT LiDAR mosaicking (`GA_Statewide_B2/B3 + GA_Central_5 2018` = `100%` I-285), prepped `s_4_4` (`44,029` bldgs, `2872²` DEM, `3829²` NAIP, `5457×5744` `p95` DSM `99.88%` raw / `100%` fill, `216.3M` pts), added `8` verified East Intown landmarks (`36` total) |
 | `90d2796` | 2026-12-20 | Pre-`7C` Speedup | Locked Variant A GPU rim/AO trees (`ink_trees_and_props: False`), replaced pink `lc_tree_5` with `#356B45`, single-pass `uint16` cal depth (`0.25s`, reused by `build_traffic_layer.py`), per-cell dynamic halo (`min 90m`, `--workers 1–6`), `100.0%` world-coord deterministic tree seeding (`_sample_dem_bilinear` CHM), minimap `alt` fix, `PMTiles` bookmarked for `8A` (`(24,32)`: `298.8s → 84.3s`, `3.54×` faster; audit JSON gitignored in `c499dc6`) |

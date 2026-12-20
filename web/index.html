@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="tinyworld-asset-version" content="4.0">
-  <title>Tiny World: Atlanta — Interactive Isometric City Map</title>
+  <meta name="minicities-asset-version" content="4.1">
+  <title>Mini Cities: Atlanta — Interactive Isometric City Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=4.0">
+  <link rel="stylesheet" href="style.css?v=4.1">
 </head>
 <body>
   <div id="app" class="app-shell">
     <!-- Full-bleed Leaflet map canvas -->
-    <div id="map" role="application" aria-label="Tiny World interactive isometric map"></div>
+    <div id="map" role="application" aria-label="Mini Cities interactive isometric map"></div>
 
     <!-- Top-left floating navigation & panels -->
     <header class="hud-top-left">
@@ -19,7 +19,7 @@
         <div class="nav-brand-wrap">
           <button id="btn-city" class="nav-btn nav-brand-btn" type="button" aria-expanded="false" aria-controls="panel-city">
             <span class="brand-dot" aria-hidden="true"></span>
-            <span id="city-title-label">Tiny World: Atlanta</span>
+            <span id="city-title-label">Mini Cities: Atlanta</span>
             <svg class="icon-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6l3.5 4 3.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
@@ -276,7 +276,7 @@
         <div class="modal-header">
           <div>
             <span class="panel-kicker">ABOUT THIS MAP</span>
-            <h2 id="about-title" class="modal-title">Tiny World: Atlanta</h2>
+            <h2 id="about-title" class="modal-title">Mini Cities: Atlanta</h2>
           </div>
           <button id="about-close" class="icon-close-btn" type="button" aria-label="Close About dialog">&times;</button>
         </div>
@@ -307,11 +307,11 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="geo.js?v=4.0"></script>
-  <script src="traffic.js?v=4.0"></script>
-  <script src="transit.js?v=4.0"></script>
-  <script src="aircraft.js?v=4.0"></script>
-  <script src="weather.js?v=4.0"></script>
-  <script src="app.js?v=4.0"></script>
+  <script src="geo.js?v=4.1"></script>
+  <script src="traffic.js?v=4.1"></script>
+  <script src="transit.js?v=4.1"></script>
+  <script src="aircraft.js?v=4.1"></script>
+  <script src="weather.js?v=4.1"></script>
+  <script src="app.js?v=4.1"></script>
 </body>
 </html>

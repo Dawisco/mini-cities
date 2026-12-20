@@ -460,7 +460,7 @@
     window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__tinyWorldWeatherState = getState;
+    window.__miniCitiesWeatherState = getState;
 
     syncCanvasSize();
     seedParticles();
@@ -505,5 +505,5 @@
     };
   }
 
-  window.TinyWorldWeather = { create };
+  window.MiniCitiesWeather = { create };
 })();

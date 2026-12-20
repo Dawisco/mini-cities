@@ -40,7 +40,7 @@ from rendering.common.camera import (
 
 def _parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Tiny World calibrated metric depth renderer")
+    parser = argparse.ArgumentParser(description="Mini Cities calibrated metric depth renderer")
     parser.add_argument("--scene", required=True)
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--out", required=True, help="Output 16-bit calibrated depth PNG path")

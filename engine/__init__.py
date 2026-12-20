@@ -1,4 +1,4 @@
-"""Tiny World reusable geographic engine."""
+"""Mini Cities reusable geographic engine."""
 
 from pathlib import Path
 from pyproj import Geod
@@ -20,7 +20,7 @@ def load_config(config_path: str | Path) -> dict:
 
 
 def resolve_path(rel_or_abs: str | Path) -> Path:
-    """Resolve a project path relative to the Tiny World repository root."""
+    """Resolve a project path relative to the Mini Cities repository root."""
     p = Path(rel_or_abs)
     return p if p.is_absolute() else (REPO_ROOT / p)
 

@@ -137,7 +137,7 @@ def export_png_overview(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchmar
     subtitle = cfg.get("description") or cfg["project_id"]
     rail_label = cfg.get("rail_label", "Rail / Transit")
     ax.set_title(
-        f"Tiny World — {cfg.get('city', 'City Study Area')} ({subtitle})\n"
+        f"Mini Cities — {cfg.get('city', 'City Study Area')} ({subtitle})\n"
         f"{bc['total']} buildings ({bc['with_height_pct']}% w/ height) · "
         f"{benchmark['layers'].get('roads', 0)} road segs · "
         f"{benchmark['layers'].get('pedestrian', 0)} walkways · "
@@ -212,7 +212,7 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
     bc = benchmark["buildings_coverage"]
     dem = benchmark["dem"]
     sizes = benchmark["disk_sizes_mb"]
-    title = html.escape(f"Tiny World Inspector — {cfg.get('city', cfg['project_id'])}")
+    title = html.escape(f"Mini Cities Inspector — {cfg.get('city', cfg['project_id'])}")
     rail_label_html = html.escape(cfg.get("rail_label", "Rail / Transit"))
     rail_label_js = json.dumps(cfg.get("rail_label", "Rail / Transit"))
 
@@ -252,7 +252,7 @@ def export_html_inspector(cfg: dict, layers: dict[str, gpd.GeoDataFrame], benchm
 <body>
   <div id="map"></div>
   <div class="info-panel">
-    <h2>Tiny World — Map Inspector</h2>
+    <h2>Mini Cities — Map Inspector</h2>
     <div class="sub">{html.escape(cfg.get('city', ''))}: {html.escape(cfg.get('description', cfg['project_id']))}</div>
     <div class="stat-grid">
       <div class="stat"><strong>{bc['total']}</strong>Buildings ({bc['with_height_pct']}% w/ height)</div>

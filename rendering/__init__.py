@@ -1,1 +1,1 @@
-"""Tiny World Stage B rendering modules."""
+"""Mini Cities Stage B rendering modules."""

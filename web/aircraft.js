@@ -728,7 +728,7 @@
     map.on("click", onMapClick);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__tinyWorldAircraftStats = getStats;
+    window.__miniCitiesAircraftStats = getStats;
 
     layoutDirty = true;
     if (isEnabled) {
@@ -782,5 +782,5 @@
     };
   }
 
-  window.TinyWorldAircraft = { create };
+  window.MiniCitiesAircraft = { create };
 })();

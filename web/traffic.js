@@ -584,11 +584,11 @@
     map.on("resize", onMoveOrResize);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__tinyWorldTrafficStats = getStats;
+    window.__miniCitiesTrafficStats = getStats;
 
     const v = encodeURIComponent(
-      window.TinyWorldGeo && typeof window.TinyWorldGeo.getAssetVersion === "function"
-        ? window.TinyWorldGeo.getAssetVersion()
+      window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
+        ? window.MiniCitiesGeo.getAssetVersion()
         : "3.6"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
@@ -796,5 +796,5 @@
     };
   }
 
-  window.TinyWorldTraffic = { create };
+  window.MiniCitiesTraffic = { create };
 })();

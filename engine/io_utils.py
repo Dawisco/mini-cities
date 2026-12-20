@@ -1,4 +1,4 @@
-"""Shared atomic file writes and streaming download helpers for Tiny World."""
+"""Shared atomic file writes and streaming download helpers for Mini Cities."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def get_http_session() -> requests.Session:
     )
     adapter = HTTPAdapter(max_retries=retry, pool_connections=8, pool_maxsize=8)
     sess = requests.Session()
-    sess.headers.update({"User-Agent": "TinyWorldMap/1.0"})
+    sess.headers.update({"User-Agent": "MiniCitiesMap/1.0"})
     sess.mount("https://", adapter)
     sess.mount("http://", adapter)
     _SESSION_LOCAL.session = sess

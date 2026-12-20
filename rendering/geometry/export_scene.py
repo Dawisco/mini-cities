@@ -2381,7 +2381,7 @@ def export_scene(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Export Tiny World metric 3D scene JSON")
+    parser = argparse.ArgumentParser(description="Export Mini Cities metric 3D scene JSON")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
     args = parser.parse_args()
     export_scene(load_config(args.config))

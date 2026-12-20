@@ -1,4 +1,4 @@
-# Tiny World — Architectural & Scope Decisions
+# Mini Cities — Architectural & Scope Decisions
 
 This file tracks all settled choices (incorporating the Antigravity second-opinion review), items explicitly deferred to keep cost and complexity at zero, and approaches explicitly rejected.
 

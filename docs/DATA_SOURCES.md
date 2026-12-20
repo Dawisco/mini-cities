@@ -1,4 +1,4 @@
-# Tiny World — Geographic Data Sources & Licensing Policy
+# Mini Cities — Geographic Data Sources & Licensing Policy
 
 ## 1. Strict Licensing & Provenance Policy
 - **No Google Photorealistic 3D Tiles**: Do **not** download, cache, prefetch, or redraw Google Map Tiles API / Photorealistic 3D Tiles for illustration or ML/AI pipelines (Google Maps Platform terms restrict storing, prefetching, and machine interpretation).
@@ -14,7 +14,7 @@
 ## 2. Primary Backbone: Overture Maps Foundation
 - **Portal**: `https://overturemaps.org/`
 - **Python CLI / Library**: `overturemaps` (`pip install overturemaps`) queries cloud-native GeoParquet releases directly by bounding box—downloading only a few megabytes for a neighborhood pilot instead of gigabytes of statewide archives.
-- **Key Themes for Tiny World**:
+- **Key Themes for Mini Cities**:
   - **`buildings`** (`building` + `building_part` features): Combines OSM, Microsoft Building Footprints, Google Open Buildings, and Esri community data with stronger height, floor-count, roof-shape, and multi-tier skyscraper/stadium part coverage than raw OSM alone.
   - **`transportation`**: Standardized road segments, connectors, rail, and explicitly mapped walkways/paths.
   - **`base`**: Parks, land use, water, and physical landscape features.

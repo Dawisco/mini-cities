@@ -20,7 +20,7 @@ from engine.validation.validate_geometry import run_validation
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Tiny World Stage A GIS pipeline")
+    parser = argparse.ArgumentParser(description="Mini Cities Stage A GIS pipeline")
     parser.add_argument(
         "--config",
         required=True,
@@ -63,7 +63,7 @@ def main() -> None:
     dem = benchmark["dem"]
     sizes = benchmark["disk_sizes_mb"]
 
-    print("\n=== Tiny World Pilot Summary ===")
+    print("\n=== Mini Cities Pilot Summary ===")
     print(f"Project:       {benchmark['project_id']} ({benchmark['city']})")
     print(f"Buildings:     {bc['total']} ({bc['with_height_pct']}% w/ height, {bc['with_num_floors_pct']}% w/ floors, max {bc['max_height_m']} m)")
     print(f"3D Parts:      {benchmark['layers'].get('building_parts', 0)}")

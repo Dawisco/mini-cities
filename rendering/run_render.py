@@ -27,7 +27,7 @@ def _verify_png(path: Path) -> tuple[bool, float]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Tiny World Stage B Blender render runner")
+    parser = argparse.ArgumentParser(description="Mini Cities Stage B Blender render runner")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--res", default="1920x1440")

@@ -1541,6 +1541,7 @@ def _build_street_life(
     scene_data: dict,
     mats: dict,
     ink_collection: bpy.types.Collection | None = None,
+    street_life_collection: bpy.types.Collection | None = None,
 ) -> int:
     """Add crosswalks, moving/parked vehicles, sidewalk streetlamps, and plaza patios."""
     roads = [r for r in scene_data.get("roads", []) if r.get("group") == "road_major"]
@@ -1751,7 +1752,7 @@ def _build_street_life(
         else:
             _stamp_proto(bm_plaza_wood, bench_v, bench_f, px, py, pz, ca_pl, sa_pl, 1.0, mat_idx=0)
 
-    scene_coll = bpy.context.scene.collection
+    scene_coll = street_life_collection if street_life_collection is not None else bpy.context.scene.collection
 
     if len(bm_cross.faces) > 0:
         bmesh.ops.recalc_face_normals(bm_cross, faces=bm_cross.faces)
@@ -2347,10 +2348,12 @@ def build_full_scene(
     style_mod,
     scene: bpy.types.Scene,
     include_street_life: bool = True,
+    ink_trees_override: bool | None = None,
 ) -> dict:
     """Populate a clean Blender scene with terrain, networks, buildings, landmarks, and trees."""
     opts = getattr(style_mod, "STYLE_OPTIONS", {})
-    mats = style_mod.create_materials()
+    ink_trees = bool(opts.get("ink_trees_and_props")) if ink_trees_override is None else bool(ink_trees_override)
+    mats = style_mod.create_materials(tree_rim_ink=not ink_trees)
     ink_coll = bpy.data.collections.new("Ink_Outline")
     scene.collection.children.link(ink_coll)
     style_mod.setup_lighting_and_render(scene, ink_collection=ink_coll)
@@ -2373,9 +2376,16 @@ def build_full_scene(
     )
     _build_special_landmarks(scene_data.get("special_landmarks", []), mats, ink_collection=ink_coll)
 
-    prop_ink_coll = ink_coll if opts.get("ink_trees_and_props") else None
+    prop_ink_coll = ink_coll if ink_trees else None
+    street_life_coll = bpy.data.collections.new("Street_Life")
+    scene.collection.children.link(street_life_coll)
     if include_street_life and opts.get("add_street_life"):
-        _build_street_life(scene_data, mats, ink_collection=prop_ink_coll)
+        _build_street_life(
+            scene_data,
+            mats,
+            ink_collection=prop_ink_coll,
+            street_life_collection=street_life_coll,
+        )
 
     tree_cnt = _build_trees(
         scene_data.get("trees", []),
@@ -2386,6 +2396,7 @@ def build_full_scene(
     )
     return {
         "ink_collection": ink_coll,
+        "street_life_collection": street_life_coll,
         "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt},
     }
 

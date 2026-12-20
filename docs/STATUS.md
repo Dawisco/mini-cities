@@ -1,10 +1,10 @@
 # Tiny World — Live Status & Crash-Recovery Checkpoint
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
-- **Last Updated:** 2026-12-19
+- **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** `7B` Complete — Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) live & QA-passed (`z0–z9`, `R11+W6`, sharded `places`). Next: `7C` ring-by-ring ITP rollout.
-- **Last Clean Commit:** `9f787bb` + `7B` closeout — Sector 1 `64/64` cells stitched (`131072²`, `5,464` JPGs, `94.83 MB`), calibrated depth & `961`-lane traffic shard (`?v=4.0`)
+- **Active Item:** Pre-`7C` Render Speedup Sprint Complete (`3.54×` faster on `(24,32)` + `~18 min/sector` saved on cal depth). Next: `7C` ring-by-ring ITP rollout.
+- **Last Clean Commit:** `6140df3` + Pre-`7C` Speedup (`s_3_4` `64/64` live at `?v=4.0`; GPU rim/AO green trees, single-pass cal depth, per-cell halo & deterministic seeding)
 
 ---
 
@@ -43,16 +43,17 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7C]`** Ring-by-ring ITP rollout (Intown Ring: `s_4_4` East Intown, `s_2_4` West Midtown, `s_3_3` NE Intown) + optional Bank of America spire / Fox Theatre drop-in hero models (`heroes.json`) & emit calibrated depth during `render_tiles.py` to avoid double scene exports.
-2. **Minor `7B` follow-ups:** `georgia-state-capitol` pin activates automatically when SE neighbor sector renders (gold dome already baked in `(31,39)`); update minimap `alt` text (`"Atlanta overview minimap"`); `/api/weather` timed out at `8s` (upstream `api.weather.gov` latency).
-3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`.
+1. **`[7C]`** Ring-by-ring ITP rollout (Intown Ring: `s_4_4` East Intown, `s_2_4` West Midtown, `s_3_3` NE Intown) + optional `2×2` batching / `--workers 4–5` test & Bank of America spire / Fox Theatre drop-in hero models (`heroes.json`).
+2. **Minor `7B` follow-ups:** `georgia-state-capitol` pin activates automatically when SE neighbor sector renders (gold dome already baked in `(31,39)`); `/api/weather` timed out at `8s` (upstream `api.weather.gov` latency). Minimap `alt` text fixed to `"Atlanta overview minimap"`.
+3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`; **Protomaps (`PMTiles`)** bookmarked for `8A` R2 deploy in `docs/ROADMAP.md`.
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `9f787bb`+ | 2026-12-20 | `7B` Sector 1 Complete | Prep (`39,969` bldgs, `2870²` DEM, `3827²` NAIP, `5458×5741` `p95` LiDAR DSM), tiled ArcGIS fetches, `R11+W6` chunked depth/traffic (`0.5s` `layers=` fast path) + sharded `places/s_3_4.json`, `7` Midtown landmarks, rendered `64/64` cells (`71m 4s`), stitched `5,464` JPGs (`z0–z9`, `94.83 MB`), built `961`-lane shard (`0` dead-ends/orphans), browser QA passed (`?v=4.0`) |
+| *(this)* | 2026-12-20 | Pre-`7C` Speedup | Locked Variant A GPU rim/AO trees (`ink_trees_and_props: False`), replaced pink `lc_tree_5` with `#356B45`, single-pass `uint16` cal depth (`0.25s`, reused by `build_traffic_layer.py`), per-cell dynamic halo (`min 90m`, `--workers 1–6`), `100.0%` world-coord deterministic tree seeding (`_sample_dem_bilinear` CHM), minimap `alt` fix, `PMTiles` bookmarked for `8A` (`(24,32)`: `298.8s → 84.3s`, `3.54×` faster) |
+| `6140df3` | 2026-12-20 | `7B` Sector 1 Complete | Prep (`39,969` bldgs, `2870²` DEM, `3827²` NAIP, `5458×5741` `p95` LiDAR DSM), tiled ArcGIS fetches, `R11+W6` chunked depth/traffic (`0.5s` `layers=` fast path) + sharded `places/s_3_4.json`, `7` Midtown landmarks, rendered `64/64` cells (`71m 4s`), stitched `5,464` JPGs (`z0–z9`, `94.83 MB`), built `961`-lane shard (`0` dead-ends/orphans), browser QA passed (`?v=4.0`) |
 | `c7fba43` | 2026-12-19 | Pre-`7B` Hardening | LiDAR DSM `p95` streaming accumulator, withheld/overlap filter, DEM void-fill, configurable coverage & single vertical-unit detection (+ fixed stray manifest call in `fetch_usgs_naip`); one-time DEM warp + vectorized heights in `build_gpkg.py`; removed all `iterrows` in `export_scene.py` & added dynamic cell halo/z-range |
 | `575a397` | 2026-12-19 | `7A.4` Streaming Pyramid | Upgraded `build_city_tiles.py` & `build_city_chunks.py` to streaming bottom-up 2×2 progressive JPEG pyramid (`<20 MB` RAM, skips empty tiles), atomic dir swap (`R3+R4`), tile-based previews/minimap, `1024px` streaming depth & building-anchor ownership filter (verified on `4×4` `8192px` Downtown, `1,365` JPGs, `19.91 MB`) |
 | `51c9cab` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |

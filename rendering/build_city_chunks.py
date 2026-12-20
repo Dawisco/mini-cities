@@ -188,6 +188,107 @@ def _compute_dynamic_z_and_halo(
     return dyn_halo, z_lo, z_hi
 
 
+def _compute_cell_dynamic_z_and_halo(
+    tx: int,
+    ty: int,
+    grid_n: int,
+    world_span_m: float,
+    global_cx: float,
+    global_cy: float,
+    z_min_m: float,
+    z_mean_rel: float,
+    gpkg_path: Path,
+    dem_path: Path,
+    crs_metric: str = "EPSG:32616",
+    min_halo_m: float = 90.0,
+    max_halo_m: float = 420.0,
+    bldg_cols: list[str] | None = None,
+) -> tuple[float, float, float]:
+    """Derive per-cell halo and z-range from local buildings & DEM within search radius."""
+    search_bbox = _cell_clip_bbox_metric(
+        tx,
+        ty,
+        grid_n,
+        world_span_m,
+        global_cx,
+        global_cy,
+        z_mean_rel,
+        halo_m=max_halo_m,
+        z_min_rel=-80.0,
+        z_max_rel=z_mean_rel + 360.0,
+    )
+    to_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
+    x0, y0, x1, y1 = search_bbox
+    corners = [to_ll.transform(x, y) for x in (x0, x1) for y in (y0, y1)]
+    bbox_wgs84 = (
+        min(p[0] for p in corners),
+        min(p[1] for p in corners),
+        max(p[0] for p in corners),
+        max(p[1] for p in corners),
+    )
+
+    local_max_bldg_h = 0.0
+    if gpkg_path.exists():
+        try:
+            cols = bldg_cols
+            if cols is None:
+                avail = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+                if "buildings" in avail:
+                    info = pyogrio.read_info(gpkg_path, layer="buildings")
+                    fields = set(info.get("fields", []))
+                    cols = [c for c in ("effective_height_m", "height") if c in fields]
+                else:
+                    cols = []
+            if cols:
+                df = pyogrio.read_dataframe(
+                    gpkg_path,
+                    layer="buildings",
+                    bbox=bbox_wgs84,
+                    columns=cols,
+                    read_geometry=False,
+                )
+                for c in cols:
+                    vals = np.asarray(df[c], dtype=np.float64)
+                    vals = vals[np.isfinite(vals)]
+                    if vals.size:
+                        local_max_bldg_h = max(local_max_bldg_h, float(vals.max()))
+        except Exception:
+            pass
+
+    terrain_min_rel = -5.0
+    terrain_max_rel = z_mean_rel
+    if dem_path.exists():
+        try:
+            with rasterio.open(dem_path) as dem_src:
+                dem_bbox = search_bbox
+                if dem_src.crs is not None and str(dem_src.crs).upper() != crs_metric.upper():
+                    to_dem = Transformer.from_crs(crs_metric, dem_src.crs, always_xy=True)
+                    dc = [to_dem.transform(x, y) for x in (x0, x1) for y in (y0, y1)]
+                    dem_bbox = (
+                        min(p[0] for p in dc),
+                        min(p[1] for p in dc),
+                        max(p[0] for p in dc),
+                        max(p[1] for p in dc),
+                    )
+                full_win = rasterio.windows.Window(0, 0, dem_src.width, dem_src.height)
+                win = rasterio.windows.from_bounds(*dem_bbox, transform=dem_src.transform)
+                win = win.round_offsets().round_lengths().intersection(full_win)
+                if win.width >= 1 and win.height >= 1:
+                    arr = dem_src.read(1, window=win).astype(np.float64)
+                    nd = dem_src.nodata
+                    valid = np.isfinite(arr) if nd is None else (np.isfinite(arr) & (arr != nd))
+                    if valid.any():
+                        terrain_min_rel = float(arr[valid].min() - z_min_m)
+                        terrain_max_rel = float(arr[valid].max() - z_min_m)
+        except Exception:
+            pass
+
+    z_lo = min(-30.0, terrain_min_rel - 25.0)
+    z_hi = max(z_mean_rel + 120.0, terrain_max_rel + local_max_bldg_h + 40.0)
+    dyn_halo = max(min_halo_m, min(max_halo_m, 1.35 * local_max_bldg_h + 45.0))
+    return dyn_halo, z_lo, z_hi
+
+
 def _project_from_basis(basis: dict, x_rel: float, y_rel: float, z_rel: float) -> tuple[float, float]:
     ox, oy = basis["origin_px"]
     dx_x, dx_y = basis["dx_per_m"]
@@ -463,7 +564,7 @@ def main() -> None:
     parser.add_argument("--cell-px", type=int, default=0)
     parser.add_argument("--halo-m", type=float, default=0.0)
     parser.add_argument("--samples", type=int, default=0)
-    parser.add_argument("--workers", type=int, default=3, help="Concurrent cell workers (default: 3; clamped 1-4)")
+    parser.add_argument("--workers", type=int, default=3, help="Concurrent cell workers (default: 3; clamped 1-6)")
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
 
@@ -474,9 +575,9 @@ def main() -> None:
     grid_n = args.grid_n or int(chunk_cfg.get("grid_n", 4))
     sector_cells = int(chunk_cfg.get("sector_cells", grid_n))
     cell_px = args.cell_px or int(chunk_cfg.get("cell_px", 1024))
-    halo_m = args.halo_m or float(chunk_cfg.get("cell_halo_m", 220.0))
+    min_halo_m = args.halo_m or float(chunk_cfg.get("min_cell_halo_m", 90.0))
     samples = args.samples or int(chunk_cfg.get("samples", 24))
-    workers = max(1, min(4, int(args.workers)))
+    workers = max(1, min(6, int(args.workers)))
 
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
     mask_poly = None if args.ignore_mask else load_mask_polygon_metric(cfg)
@@ -539,22 +640,28 @@ def main() -> None:
 
         blender_script = resolve_path("rendering/blender/render_tiles.py")
         print_lock = threading.Lock()
-        dyn_halo_lock = threading.Lock()
-        dyn_halo_cache: dict[tuple[Path, Path], tuple[float, float, float]] = {}
+        bldg_cols_lock = threading.Lock()
+        bldg_cols_cache: dict[Path, list[str]] = {}
         total_cells = len(target_cells)
 
-        def _get_dynamic_z_and_halo(cell_cfg: dict) -> tuple[float, float, float]:
-            gpkg_p = resolve_path(cell_cfg["outputs"]["gpkg"])
-            dem_p = resolve_path(cell_cfg["outputs"]["dem"])
-            key = (gpkg_p, dem_p)
-            with dyn_halo_lock:
-                cached = dyn_halo_cache.get(key)
+        def _get_bldg_cols(gpkg_p: Path) -> list[str]:
+            with bldg_cols_lock:
+                cached = bldg_cols_cache.get(gpkg_p)
             if cached is not None:
                 return cached
-            computed = _compute_dynamic_z_and_halo(gpkg_p, dem_p, z_min_m, z_mean_rel, halo_m)
-            with dyn_halo_lock:
-                dyn_halo_cache.setdefault(key, computed)
-                return dyn_halo_cache[key]
+            cols: list[str] = []
+            if gpkg_p.exists():
+                try:
+                    avail = {name for name, _ in pyogrio.list_layers(gpkg_p)}
+                    if "buildings" in avail:
+                        info = pyogrio.read_info(gpkg_p, layer="buildings")
+                        fields = set(info.get("fields", []))
+                        cols = [c for c in ("effective_height_m", "height") if c in fields]
+                except Exception:
+                    cols = []
+            with bldg_cols_lock:
+                bldg_cols_cache.setdefault(gpkg_p, cols)
+                return bldg_cols_cache[gpkg_p]
 
         def _log(msg: str) -> None:
             with print_lock:
@@ -563,6 +670,7 @@ def main() -> None:
         def _run_single_cell(idx_c: int, tx: int, ty: int) -> None:
             cell_png = cells_dir / f"cell_{tx}_{ty}.png"
             cell_depth_png = cells_dir / f"cell_{tx}_{ty}_depth.png"
+            cell_cal_depth_png = cells_dir / f"cell_{tx}_{ty}_depth_cal.png"
             cell_log = cells_dir / f"cell_{tx}_{ty}_log.json"
             if args.resume and _cell_is_complete(cell_png, cell_depth_png, cell_log):
                 _log(f"[{idx_c}/{total_cells}] Cell ({tx},{ty}) cached — skipping.")
@@ -570,7 +678,23 @@ def main() -> None:
 
             cell_cfg = _cfg_for_cell(tx, ty)
             t_cell = time.perf_counter()
-            cell_halo_m, cell_z_lo, cell_z_hi = _get_dynamic_z_and_halo(cell_cfg)
+            gpkg_path = resolve_path(cell_cfg["outputs"]["gpkg"])
+            dem_path = resolve_path(cell_cfg["outputs"]["dem"])
+            cell_halo_m, cell_z_lo, cell_z_hi = _compute_cell_dynamic_z_and_halo(
+                tx,
+                ty,
+                grid_n,
+                world_span_m,
+                global_cx,
+                global_cy,
+                z_min_m,
+                z_mean_rel,
+                gpkg_path,
+                dem_path,
+                crs_metric=cell_cfg["crs_metric"],
+                min_halo_m=min_halo_m,
+                bldg_cols=_get_bldg_cols(gpkg_path),
+            )
             clip_bbox = _cell_clip_bbox_metric(
                 tx,
                 ty,
@@ -583,7 +707,6 @@ def main() -> None:
                 z_min_rel=cell_z_lo,
                 z_max_rel=cell_z_hi,
             )
-            gpkg_path = resolve_path(cell_cfg["outputs"]["gpkg"])
             if not _cell_has_features(gpkg_path, clip_bbox, cell_cfg["crs_metric"]):
                 _log(f"[{idx_c}/{total_cells}] Cell ({tx},{ty}) has zero vector features — skipping (R9).")
                 return
@@ -612,6 +735,8 @@ def main() -> None:
                     str(cell_png),
                     "--cell-depth-out",
                     str(cell_depth_png),
+                    "--cell-cal-depth-out",
+                    str(cell_cal_depth_png),
                     "--world-span",
                     str(world_span_m),
                     "--grid-n",
@@ -621,7 +746,7 @@ def main() -> None:
                     "--samples",
                     str(samples),
                 ]
-                _log(f"[{idx_c}/{total_cells}] Rendering cell ({tx},{ty}) [export={exp_s:.1f}s]...")
+                _log(f"[{idx_c}/{total_cells}] Rendering cell ({tx},{ty}) [halo={cell_halo_m:.0f}m, export={exp_s:.1f}s]...")
                 res = run_blender_script(
                     blender_script,
                     script_args,
@@ -635,9 +760,11 @@ def main() -> None:
             finally:
                 tmp_scene.unlink(missing_ok=True)
 
+            cal_s = res["timings_s"].get("cal_depth")
+            cal_str = f" | cal_depth={cal_s}s" if cal_s is not None else ""
             _log(
                 f"  [CELL OK] ({tx},{ty}) -> render={res['timings_s']['tiles']}s | "
-                f"depth={res['timings_s']['depth']}s | cell_wall={time.perf_counter() - t_cell:.1f}s"
+                f"depth={res['timings_s']['depth']}s{cal_str} | cell_wall={time.perf_counter() - t_cell:.1f}s"
             )
 
         if workers == 1 or total_cells <= 1:

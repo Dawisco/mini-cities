@@ -804,6 +804,7 @@ def _run_blender_sector_calibrated_depth(
     out_16_path: Path,
     workers: int,
     resume: bool = True,
+    cells_dir: Path | None = None,
 ) -> None:
     blender_script = resolve_path("rendering/blender/render_depth_calibrated.py")
     depth_dir = out_16_path.parent
@@ -815,13 +816,17 @@ def _run_blender_sector_calibrated_depth(
     x0_cell = sx * sector_cells
     y0_cell = sy * sector_cells
 
-    def _run_cell(tx: int, ty: int) -> tuple[int, int, Path]:
+    def _run_cell(tx: int, ty: int) -> tuple[int, int, Path, bool]:
+        if cells_dir is not None:
+            pre_cal = cells_dir / f"cell_{tx}_{ty}_depth_cal.png"
+            if pre_cal.exists() and pre_cal.stat().st_size > 100:
+                return tx, ty, pre_cal, True
         c_out = cell_dir / f"cal_{tx}_{ty}.png"
         c_log = cell_dir / f"cal_{tx}_{ty}_log.json"
         if resume and c_out.exists() and c_out.stat().st_size > 100 and c_log.exists():
             try:
                 if json.loads(c_log.read_text(encoding="utf-8")).get("status") == "ok":
-                    return tx, ty, c_out
+                    return tx, ty, c_out, False
             except Exception:
                 pass
         clip_bbox = _cell_clip_bbox_metric(
@@ -858,20 +863,28 @@ def _run_blender_sector_calibrated_depth(
             )
         finally:
             c_scene.unlink(missing_ok=True)
-        return tx, ty, c_out
+        return tx, ty, c_out, False
 
     master = Image.new("I;16", (sector_cells * cell_res, sector_cells * cell_res), 0)
     total = len(cells)
     done = 0
+    reused = 0
     with ThreadPoolExecutor(max_workers=max(1, min(3, workers))) as pool:
         futs = [pool.submit(_run_cell, tx, ty) for tx, ty in cells]
         for fut in as_completed(futs):
-            tx, ty, c_out = fut.result()
+            tx, ty, c_out, was_reused = fut.result()
+            if was_reused:
+                reused += 1
             with Image.open(c_out) as cim:
-                master.paste(cim, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
+                if cim.size != (cell_res, cell_res):
+                    with cim.resize((cell_res, cell_res), Image.Resampling.NEAREST) as resized_c:
+                        master.paste(resized_c, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
+                else:
+                    master.paste(cim, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
             done += 1
             if done % 8 == 0 or done == total:
-                print(f"  [DEPTH] {done}/{total} cells calibrated", flush=True)
+                print(f"  [DEPTH] {done}/{total} cells calibrated (reused={reused})", flush=True)
+    print(f"  [DEPTH SUMMARY] {reused}/{total} cells reused single-pass calibrated depth; {total - reused} rendered/cached fallback", flush=True)
     if master.width != depth_res:
         master = master.resize((depth_res, depth_res), Image.Resampling.NEAREST)
     out_16_path.parent.mkdir(parents=True, exist_ok=True)
@@ -928,6 +941,7 @@ def build_sector_traffic_layers(
             _run_blender_sector_calibrated_depth(
                 sec_cfg, cells, grid_n, sector_cells, sx, sy, style,
                 world_span_m, depth_res, depth_16_path, workers, resume=resume,
+                cells_dir=city_tiles_root / "_cells" / style,
             )
         elif not depth_16_path.exists():
             raise FileNotFoundError(f"--skip-depth passed but {depth_16_path} does not exist.")

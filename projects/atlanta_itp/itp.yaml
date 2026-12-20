@@ -25,6 +25,7 @@ chunking:
   sector_cells: 8
   cell_px: 2048
   cell_halo_m: 220.0
+  min_cell_halo_m: 90.0
   samples: 24
   tile_format: "jpg"
   jpeg_quality: 88

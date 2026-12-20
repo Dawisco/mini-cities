@@ -11,7 +11,7 @@ STYLE_OPTIONS = {
     "tree_style": "lush_cluster",
     "add_street_life": True,
     "add_rooftop_life": True,
-    "ink_trees_and_props": True,
+    "ink_trees_and_props": False,
     "bevel_buildings": 0.0,
     "add_pictorial_trim": True,
     "diversify_roofs": True,
@@ -66,6 +66,9 @@ def _attach_cel_shade(
     grain_strength: float = 0.08,
     ao_strength: float = 0.0,
     ao_distance: float = 12.0,
+    rim_strength: float = 0.0,
+    rim_blend: float = 0.35,
+    rim_hex: str = "#1C1A26",
 ) -> None:
     """Apply golden-afternoon 5-stop painterly cel shading, subtle paper grain, and optional contact AO."""
     out = nt.nodes.new("ShaderNodeOutputMaterial")
@@ -153,13 +156,42 @@ def _attach_cel_shade(
         nt.links.new(ao_comb.outputs["Color"], ao_mul.inputs[7])
         final_col = ao_mul.outputs[2]
 
+    if rim_strength > 0.0:
+        lw = nt.nodes.new("ShaderNodeLayerWeight")
+        lw.inputs["Blend"].default_value = rim_blend
+
+        rim_mr = nt.nodes.new("ShaderNodeMapRange")
+        rim_mr.clamp = True
+        rim_mr.inputs["From Min"].default_value = 0.52
+        rim_mr.inputs["From Max"].default_value = 0.80
+        rim_mr.inputs["To Min"].default_value = 0.0
+        rim_mr.inputs["To Max"].default_value = rim_strength
+        nt.links.new(lw.outputs["Facing"], rim_mr.inputs["Value"])
+
+        rim_mix = nt.nodes.new("ShaderNodeMix")
+        rim_mix.data_type = "RGBA"
+        rim_mix.blend_type = "MIX"
+        nt.links.new(rim_mr.outputs["Result"], rim_mix.inputs["Factor"])
+        nt.links.new(final_col, rim_mix.inputs[6])
+        rim_mix.inputs[7].default_value = _hex_to_rgba(rim_hex)
+        final_col = rim_mix.outputs[2]
+
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Strength"].default_value = 1.0
     nt.links.new(final_col, emit.inputs["Color"])
     nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
 
 
-def _make_cel_mat(name: str, hex_color: str, grain_strength: float = 0.07) -> bpy.types.Material:
+def _make_cel_mat(
+    name: str,
+    hex_color: str,
+    grain_strength: float = 0.07,
+    ao_strength: float = 0.0,
+    ao_distance: float = 12.0,
+    rim_strength: float = 0.0,
+    rim_blend: float = 0.35,
+    rim_hex: str = "#1C1A26",
+) -> bpy.types.Material:
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -167,7 +199,16 @@ def _make_cel_mat(name: str, hex_color: str, grain_strength: float = 0.07) -> bp
 
     col_node = nt.nodes.new("ShaderNodeRGB")
     col_node.outputs[0].default_value = _hex_to_rgba(hex_color)
-    _attach_cel_shade(nt, col_node.outputs[0], grain_strength=grain_strength)
+    _attach_cel_shade(
+        nt,
+        col_node.outputs[0],
+        grain_strength=grain_strength,
+        ao_strength=ao_strength,
+        ao_distance=ao_distance,
+        rim_strength=rim_strength,
+        rim_blend=rim_blend,
+        rim_hex=rim_hex,
+    )
     return mat
 
 
@@ -452,7 +493,7 @@ def _make_cel_park_mat(name: str, hex_a: str, hex_b: str) -> bpy.types.Material:
     return mat
 
 
-def create_materials() -> dict[str, object]:
+def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
     """Create and return the pictorial Ligne-Claire material palette."""
     ribbon_indices = {1, 4, 7, 9}
     facades = [
@@ -462,13 +503,24 @@ def create_materials() -> dict[str, object]:
         for i, hx in enumerate(FACADE_HEXES)
     ]
     glass_facades = [_make_tower_curtain_mat(f"lc_glass_{i}", hx) for i, hx in enumerate(GLASS_HEXES)]
+    tree_kw = (
+        {
+            "ao_strength": 0.28,
+            "ao_distance": 5.5,
+            "rim_strength": 0.68,
+            "rim_blend": 0.35,
+            "rim_hex": "#1C1A26",
+        }
+        if tree_rim_ink
+        else {}
+    )
     tree_crowns = [
-        _make_cel_mat("lc_tree_0", "#2E6E3E", grain_strength=0.05),
-        _make_cel_mat("lc_tree_1", "#3E8846", grain_strength=0.05),
-        _make_cel_mat("lc_tree_2", "#5A9A48", grain_strength=0.05),
-        _make_cel_mat("lc_tree_3", "#467D42", grain_strength=0.05),
-        _make_cel_mat("lc_tree_4", "#80A64C", grain_strength=0.05),
-        _make_cel_mat("lc_tree_5", "#D99AA9", grain_strength=0.04),
+        _make_cel_mat("lc_tree_0", "#2E6E3E", grain_strength=0.05, **tree_kw),
+        _make_cel_mat("lc_tree_1", "#3E8846", grain_strength=0.05, **tree_kw),
+        _make_cel_mat("lc_tree_2", "#5A9A48", grain_strength=0.05, **tree_kw),
+        _make_cel_mat("lc_tree_3", "#467D42", grain_strength=0.05, **tree_kw),
+        _make_cel_mat("lc_tree_4", "#80A64C", grain_strength=0.05, **tree_kw),
+        _make_cel_mat("lc_tree_5", "#356B45", grain_strength=0.05, **tree_kw),
     ]
     vehicle_colors = [_make_cel_mat(f"lc_veh_{i}", hx, grain_strength=0.03) for i, hx in enumerate(VEHICLE_HEXES)]
     umbrella_colors = [

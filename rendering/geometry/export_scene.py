@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import time
@@ -2118,15 +2119,19 @@ def export_scene(
 
     if naip_bands is not None and dsm_arr is not None:
         tree_mode = "naip_ndvi_lidar_chm"
-        gx_t = np.arange(bminx + 1.5, bmaxx, 3.0)
-        gy_t = np.arange(bminy + 1.5, bmaxy, 3.0)
+        gx0 = math.floor(bminx / 3.0) * 3.0 + 1.5
+        gy0 = math.floor(bminy / 3.0) * 3.0 + 1.5
+        gx_t = np.arange(gx0, bmaxx, 3.0)
+        gy_t = np.arange(gy0, bmaxy, 3.0)
+        gx_t = gx_t[gx_t >= bminx]
+        gy_t = gy_t[gy_t >= bminy]
         txx, tyy = np.meshgrid(gx_t, gy_t)
         cxs, cys = txx.ravel(), tyy.ravel()
 
         r_v, g_v, _, nir_v = _sample_naip_rgbnir(cxs, cys)
         ndvi_v = (nir_v - r_v) / (nir_v + r_v + 1e-5)
         dsm_v, dsm_ok = _sample_dsm_abs(cxs, cys)
-        dem_v = sample_z_rel(cxs, cys) + z_min_m
+        dem_v = _sample_dem_bilinear(cxs, cys) + z_min_m
         chm_v = dsm_v - dem_v
 
         veg_mask = dsm_ok & (ndvi_v >= 0.18) & (g_v >= r_v * 0.92) & (chm_v >= 2.2) & (chm_v <= 30.0)
@@ -2141,8 +2146,8 @@ def export_scene(
 
         if len(cxs) > 0:
             in_park = contains_xy(park_union, cxs, cys) if park_union is not None else np.zeros(len(cxs), dtype=bool)
-            # Process park canopies first, taller canopies first, with slight jittered order
-            order = np.lexsort((-chm_v, ~in_park))
+            # Process park canopies first, taller canopies first, with world-coord tie-breaking
+            order = np.lexsort((cxs, cys, -chm_v, ~in_park))
             kept_pts: list[tuple[float, float, float, bool]] = []
             occ_cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
             cell_sz = 6.5
@@ -2193,15 +2198,22 @@ def export_scene(
                 occupied_cells.add(cell)
                 tree_candidates.append((tx, ty))
 
-        # Park trees (denser jittered 10m grid)
+        # Park trees (denser jittered global 10m grid)
         if park_union is not None:
             pminx, pminy, pmaxx, pmaxy = park_union.bounds
-            xs = np.arange(max(pminx, bminx), min(pmaxx, bmaxx), 10.0)
-            ys = np.arange(max(pminy, bminy), min(pmaxy, bmaxy), 10.0)
+            px_lo, px_hi = max(pminx, bminx), min(pmaxx, bmaxx)
+            py_lo, py_hi = max(pminy, bminy), min(pmaxy, bmaxy)
+            xs = np.arange(math.floor(px_lo / 10.0) * 10.0, px_hi, 10.0)
+            ys = np.arange(math.floor(py_lo / 10.0) * 10.0, py_hi, 10.0)
+            xs = xs[xs >= px_lo]
+            ys = ys[ys >= py_lo]
             for gx_pt in xs:
                 for gy_pt in ys:
-                    jx = float(gx_pt + rng.uniform(-3.2, 3.2))
-                    jy = float(gy_pt + rng.uniform(-3.2, 3.2))
+                    h_bytes = hashlib.md5(f"{gx_pt:.1f}_{gy_pt:.1f}".encode("utf-8")).digest()
+                    ux = int.from_bytes(h_bytes[0:4], "big") / 4294967295.0
+                    uy = int.from_bytes(h_bytes[4:8], "big") / 4294967295.0
+                    jx = float(gx_pt + (ux * 6.4 - 3.2))
+                    jy = float(gy_pt + (uy * 6.4 - 3.2))
                     pt = Point(jx, jy)
                     if park_union.contains(pt):
                         _try_add_tree(jx, jy, pt)
@@ -2233,8 +2245,10 @@ def export_scene(
         if tree_candidates:
             tzs = sample_z_rel([p[0] for p in tree_candidates], [p[1] for p in tree_candidates])
             for ((tx, ty), tz) in zip(tree_candidates, tzs):
-                scale = round(float(rng.uniform(0.78, 1.28)), 2)
-                t_hash = int(hashlib.md5(f"{round(tx, 1)}_{round(ty, 1)}".encode("utf-8")).hexdigest()[:8], 16)
+                t_bytes = hashlib.md5(f"{round(tx, 1)}_{round(ty, 1)}".encode("utf-8")).digest()
+                t_hash = int.from_bytes(t_bytes[0:4], "big")
+                u_sc = int.from_bytes(t_bytes[4:8], "big") / 4294967295.0
+                scale = round(float(0.78 + u_sc * 0.50), 2)
                 variant = int(t_hash % 60)
                 trees_out.append([round(tx - cx, 3), round(ty - cy, 3), round(float(tz), 3), scale, variant])
 

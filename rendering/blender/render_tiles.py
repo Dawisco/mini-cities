@@ -20,7 +20,14 @@ for _p in (RENDERER_DIR, REPO_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from render_city import _clear_scene, _load_style_module, _render_depth_pass, build_full_scene
+from render_city import (
+    DEPTH_MAX_M,
+    DEPTH_MIN_M,
+    _clear_scene,
+    _load_style_module,
+    _render_depth_pass,
+    build_full_scene,
+)
 from rendering.common.camera import (
     ISO_CLIP_END_M,
     ISO_CLIP_START_M,
@@ -42,11 +49,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--single-cell", default="", help="Optional tx,ty single cell coordinates")
     parser.add_argument("--cell-out", default="")
     parser.add_argument("--cell-depth-out", default="")
+    parser.add_argument("--cell-cal-depth-out", default="", help="Optional uint16 calibrated metric depth PNG (street life hidden)")
+    parser.add_argument("--cal-depth-res", type=int, default=256, help="Square resolution for --cell-cal-depth-out")
     parser.add_argument("--landmarks-in", default="")
     parser.add_argument("--world-span", type=float, default=2048.0)
     parser.add_argument("--grid-n", type=int, default=4)
     parser.add_argument("--tile-px", type=int, default=1024)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--no-ink-trees", action="store_true", help="Exclude trees/props from Freestyle and use GPU rim/AO shading")
     parser.add_argument("--log-file", required=True)
     return parser.parse_args(argv)
 
@@ -66,7 +76,12 @@ def main() -> None:
         scene = bpy.context.scene
 
         style_mod = _load_style_module(repo_root, args.style)
-        built = build_full_scene(scene_data, style_mod, scene)
+        built = build_full_scene(
+            scene_data,
+            style_mod,
+            scene,
+            ink_trees_override=(False if args.no_ink_trees else None),
+        )
         scene.eevee.taa_render_samples = args.samples
 
         # Set up locked 45-deg isometric orthographic camera centered at global scene origin
@@ -134,6 +149,7 @@ def main() -> None:
 
         tile_files: list[dict] = []
         depth_s = None
+        cal_depth_s = None
         cell_v_offset_m: float | None = None
         cell_cam_loc: list[float] | None = None
         t_tiles = time.perf_counter()
@@ -166,6 +182,32 @@ def main() -> None:
                     out_path=cd_path,
                 )
                 depth_s = round(time.perf_counter() - t_d, 2)
+
+            if args.cell_cal_depth_out:
+                cal_path = Path(args.cell_cal_depth_out).resolve()
+                cal_path.parent.mkdir(parents=True, exist_ok=True)
+                sl_coll = built.get("street_life_collection")
+                hidden_objs = list(sl_coll.objects) if sl_coll is not None else []
+                t_cd = time.perf_counter()
+                try:
+                    for obj in hidden_objs:
+                        obj.hide_render = True
+                    scene.eevee.taa_render_samples = 1
+                    _render_depth_pass(
+                        scene,
+                        cam_obj,
+                        full_scale=tile_span,
+                        res_w=int(args.cal_depth_res),
+                        res_h=int(args.cal_depth_res),
+                        out_path=cal_path,
+                        d_min=DEPTH_MIN_M,
+                        d_max=DEPTH_MAX_M,
+                    )
+                finally:
+                    for obj in hidden_objs:
+                        obj.hide_render = False
+                    scene.eevee.taa_render_samples = args.samples
+                cal_depth_s = round(time.perf_counter() - t_cd, 2)
         else:
             raw_dir = Path(args.raw_dir).resolve()
             raw_dir.mkdir(parents=True, exist_ok=True)
@@ -199,6 +241,7 @@ def main() -> None:
             "blender_version": bpy.app.version_string,
             "engine": scene.render.engine,
             "style": args.style,
+            "ink_trees": (not args.no_ink_trees),
             "full_px": full_px,
             "world_span_m": args.world_span,
             "grid_n": args.grid_n,
@@ -207,6 +250,10 @@ def main() -> None:
             "counts": built["counts"],
             "tile_files": tile_files,
             "depth_out": args.cell_depth_out or args.depth_out or None,
+            "cal_depth_out": args.cell_cal_depth_out or None,
+            "cal_depth_res": int(args.cal_depth_res) if args.cell_cal_depth_out else None,
+            "cal_depth_min_m": DEPTH_MIN_M if args.cell_cal_depth_out else None,
+            "cal_depth_max_m": DEPTH_MAX_M if args.cell_cal_depth_out else None,
             "camera_projection": affine_basis,
             "projected_landmarks": projected_landmarks,
             "projected_buildings": projected_buildings,
@@ -214,6 +261,7 @@ def main() -> None:
                 "total": round(time.perf_counter() - t0, 2),
                 "tiles": tiles_s,
                 "depth": depth_s,
+                "cal_depth": cal_depth_s,
             },
         }
         if cell_v_offset_m is not None:

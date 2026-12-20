@@ -399,5 +399,77 @@
     "lat": 33.8084,
     "z_offset_m": 2.0,
     "description": "Wooded neighborhood park along the Atlanta BeltLine Northside Trail connecting Collier Hills and Brookwood."
+  },
+  {
+    "id": "cdc-headquarters",
+    "name": "CDC Headquarters (Roybal Campus)",
+    "category": "landmark",
+    "lon": -84.3287,
+    "lat": 33.7993,
+    "z_offset_m": 44.0,
+    "description": "Global headquarters and Emergency Operations Center of the U.S. Centers for Disease Control and Prevention on Clifton Road."
+  },
+  {
+    "id": "choa-arthur-m-blank-hospital",
+    "name": "Arthur M. Blank Hospital",
+    "category": "landmark",
+    "lon": -84.3307,
+    "lat": 33.8310,
+    "z_offset_m": 26.0,
+    "description": "Flagship Children's Healthcare of Atlanta pediatric hospital campus at North Druid Hills Road and I-85."
+  },
+  {
+    "id": "morningside-nature-preserve",
+    "name": "Morningside Nature Preserve",
+    "category": "park",
+    "lon": -84.3569,
+    "lat": 33.8062,
+    "z_offset_m": 2.0,
+    "description": "30-acre wooded sanctuary along South Fork Peachtree Creek featuring forested trails and a pedestrian suspension bridge."
+  },
+  {
+    "id": "herbert-taylor-park",
+    "name": "Herbert Taylor Park & Daniel Johnson Preserve",
+    "category": "park",
+    "lon": -84.3413,
+    "lat": 33.7987,
+    "z_offset_m": 2.0,
+    "description": "Connected 40-acre urban forest, creek valley, and walking trails straddling Morningside and Emory."
+  },
+  {
+    "id": "ansley-golf-club",
+    "name": "Ansley Golf Club",
+    "category": "park",
+    "lon": -84.3768,
+    "lat": 33.8022,
+    "z_offset_m": 2.0,
+    "description": "Historic 1912 private golf course and parkland spanning the valley between Ansley Park and Piedmont Heights."
+  },
+  {
+    "id": "smiths-olde-bar",
+    "name": "Smith's Olde Bar",
+    "category": "landmark",
+    "lon": -84.3688,
+    "lat": 33.7977,
+    "z_offset_m": 12.0,
+    "description": "Long-running Piedmont Heights live music room and neighborhood institution near Monroe Drive and Piedmont Avenue."
+  },
+  {
+    "id": "marcus-autism-center",
+    "name": "Marcus Autism Center",
+    "category": "landmark",
+    "lon": -84.3354,
+    "lat": 33.8093,
+    "z_offset_m": 14.0,
+    "description": "Major pediatric autism research and clinical campus bordering Briarcliff Road and Marcus Autism Park."
+  },
+  {
+    "id": "wd-thomson-park",
+    "name": "W.D. Thomson Park",
+    "category": "park",
+    "lon": -84.3166,
+    "lat": 33.8099,
+    "z_offset_m": 2.0,
+    "description": "Wooded 30-acre DeKalb County park tucked between Toco Hills and the Emory corridor with tennis courts and forested trails."
   }
 ]

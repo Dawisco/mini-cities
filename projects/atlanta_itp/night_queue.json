@@ -34,6 +34,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_4"]
+    },
+    {
+      "id": "ring1_s33_ne_intown",
+      "description": "Render Ring 1 Sector s_3_3 (Northeast Intown — Morningside, Virginia-Highland, Cheshire Bridge, CDC/Emory), auto-stitch & build s_3_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_3"]
     }
   ]
 }

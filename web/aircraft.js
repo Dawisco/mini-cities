@@ -2,17 +2,33 @@
   "use strict";
 
   const POLL_INTERVAL_MS = 10000;
+  const FETCH_TIMEOUT_MS = 8000;
+  const MAX_BACKOFF_MS = 120000;
   const BLEND_MS = 1800;
   const STALE_DROP_MS = 45000;
   const DEFAULT_GROUND_MSL_M = 305.0; // Downtown Atlanta ~1,000 ft MSL
   const CANVAS_HALO_PX = 260;
 
-  async function fetchJson(url) {
-    const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} loading ${url}`);
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+    let timerId = 0;
+    let signal = null;
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
+    } else if (typeof AbortController !== "undefined") {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timerId = window.setTimeout(() => controller.abort(), timeoutMs);
     }
-    return res.json();
+    try {
+      const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
+      const res = await fetch(url, opts);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} loading ${url}`);
+      }
+      return await res.json();
+    } finally {
+      if (timerId) window.clearTimeout(timerId);
+    }
   }
 
   function roundedRectPath(ctx, x, y, w, h, r) {
@@ -106,6 +122,8 @@
     let isZooming = false;
     let rafId = 0;
     let pollTimer = 0;
+    let pollInFlight = false;
+    let consecutiveErrors = 0;
     let selectedId = null;
 
     const tracked = new Map();
@@ -114,7 +132,9 @@
       visibleCount: 0,
       metroCount: 0,
       radiusNm,
-      stale: false
+      stale: false,
+      fetchedAt: null,
+      staleAgeS: null
     };
 
     const pane = map.getPane("aircraftPane") || map.createPane("aircraftPane");
@@ -226,12 +246,38 @@
       }
     }
 
+    function clearPollTimer() {
+      if (pollTimer) {
+        window.clearTimeout(pollTimer);
+        pollTimer = 0;
+      }
+    }
+
+    function scheduleNextPoll() {
+      clearPollTimer();
+      if (destroyed || !isEnabled || document.hidden) return;
+      const delayMs =
+        consecutiveErrors > 0
+          ? Math.min(MAX_BACKOFF_MS, POLL_INTERVAL_MS * Math.pow(2, consecutiveErrors))
+          : POLL_INTERVAL_MS;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = 0;
+        pollAircraft();
+      }, delayMs);
+    }
+
     async function pollAircraft() {
-      if (destroyed || !isEnabled) return;
+      if (destroyed || !isEnabled || document.hidden || pollInFlight) return;
+      clearPollTimer();
+      pollInFlight = true;
       const url = `/api/aircraft?city=${encodeURIComponent(cityId)}&radius_nm=${encodeURIComponent(radiusNm)}`;
       try {
-        const payload = await fetchJson(url);
-        if (destroyed || !payload || !payload.ok) return;
+        const payload = await fetchJson(url, FETCH_TIMEOUT_MS);
+        if (destroyed) return;
+        if (!payload || !payload.ok) {
+          throw new Error("Upstream aircraft feed returned ok=false");
+        }
+        consecutiveErrors = 0;
         const nowMs = performance.now();
         const list = payload.aircraft || [];
         for (let i = 0; i < list.length; i++) {
@@ -245,15 +291,24 @@
             tracked.delete(key);
           }
         });
+        const fetchedAt = Number.isFinite(payload.fetched_at) ? payload.fetched_at : null;
+        const isStale = Boolean(payload.stale);
         lastStats.metroCount = list.length;
-        lastStats.stale = Boolean(payload.stale);
+        lastStats.stale = isStale;
+        lastStats.fetchedAt = fetchedAt;
+        lastStats.staleAgeS =
+          isStale && fetchedAt !== null ? Math.max(0, Math.round(Date.now() / 1000 - fetchedAt)) : null;
         lastStats.radiusNm = payload.radius_nm || radiusNm;
         drawFrame();
         if (typeof onUpdate === "function") {
           onUpdate(getStats());
         }
       } catch (_) {
+        consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
         // Keep last known positions during transient errors
+      } finally {
+        pollInFlight = false;
+        scheduleNextPoll();
       }
     }
 
@@ -707,7 +762,9 @@
     function onVisibilityChange() {
       if (document.hidden) {
         stopLoop();
+        clearPollTimer();
       } else if (isEnabled) {
+        consecutiveErrors = 0;
         pollAircraft();
         startLoop();
       }
@@ -716,6 +773,9 @@
     function getStats() {
       return {
         enabled: isEnabled,
+        inFlight: pollInFlight,
+        consecutiveErrors,
+        pollTimerActive: Boolean(pollTimer),
         ...lastStats
       };
     }
@@ -731,26 +791,23 @@
     window.__miniCitiesAircraftStats = getStats;
 
     layoutDirty = true;
-    if (isEnabled) {
+    if (isEnabled && !document.hidden) {
       pollAircraft();
       startLoop();
     }
-    pollTimer = window.setInterval(() => {
-      if (!document.hidden && isEnabled) {
-        pollAircraft();
-      }
-    }, POLL_INTERVAL_MS);
 
     return {
       setEnabled(flag) {
         isEnabled = Boolean(flag);
         if (!isEnabled) {
           stopLoop();
+          clearPollTimer();
           selectedId = null;
           hitTargets = [];
           clearCanvas();
         } else {
           layoutDirty = true;
+          consecutiveErrors = 0;
           pollAircraft();
           drawFrame();
           startLoop();
@@ -767,7 +824,7 @@
       destroy() {
         destroyed = true;
         stopLoop();
-        if (pollTimer) window.clearInterval(pollTimer);
+        clearPollTimer();
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

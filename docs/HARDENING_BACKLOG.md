@@ -20,7 +20,7 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 ## 2. Medium-Severity Items *(Staged Before 7B Renders & Before 8A Launch)*
 
 ### Before Heavy Multi-Sector Renders (`7B–7C`)
-- [ ] **Render pipeline (`build_city_chunks.py`, `render_tiles.py`, `export_scene.py`, `update_city_overlays.py`):**
+- [x] **Render pipeline (`build_city_chunks.py`, `render_tiles.py`, `export_scene.py`, `update_city_overlays.py`):** *(All sub-items completed across `7A.3–7B`)*
   - ~~`--resume` checks `status == "ok"` in cell log and verifies `_depth.png`.~~ *(done in `7A.3`)*
   - ~~Compute cell halo & z-range dynamically from max building height / terrain relief;~~ *(done in pre-`7B`)* ~~assert `affine_basis` matches across cells~~ *(done in `7A.3`)*.
   - ~~Emit each building label only from the cell owning its anchor pixel; build previews/minimap from low-zoom tiles; shard `places.json` per sector at `64×64` scale *(done in `7B` with viewport LRU loaders)*.~~
@@ -30,15 +30,15 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
   - `build_gpkg.py`: absolute park cap + atomic GPKG write + per-sector provenance (`7A.3`); warp DEM to `crs_metric` once during processing & vectorized building height enrichment (pre-`7B`).
 
 ### Before Public Cloudflare Launch (`8A`)
-- [ ] **Web polling resilience (`web/transit.js`, `web/aircraft.js`):**
-  - Add `AbortSignal.timeout(8000)`, an `inFlight` guard against overlapping polls, exponential backoff on errors, and clear `setInterval` while the tab is hidden.
-  - Display `"stale · Xs ago"` when `payload.stale` is true.
+- [x] **Web polling resilience (`web/transit.js`, `web/aircraft.js`):** *(Completed in `?v=4.2`)*
+  - ~~Add `AbortSignal.timeout(8000)`, an `inFlight` guard against overlapping polls, exponential backoff on errors, and clear timer while the tab is hidden.~~ *(done in `?v=4.2`)*
+  - ~~Display `"stale · Xs ago"` when `payload.stale` is true.~~ *(done in `?v=4.2`)*
 - [ ] **Browser stability & UI speed (`web/app.js`):**
   - Debounce `history.replaceState` on `moveend` (~300 ms, avoids Safari throttling errors).
   - Debounce search input (~120 ms) + use event delegation.
-  - Diff landmark markers on `zoomend` instead of recreating DOM nodes.
+  - ~~Diff landmark markers on `zoomend` instead of recreating DOM nodes.~~ *(done in `?v=4.2`, including neighborhood markers)*
   - Guard `localStorage` in private mode, malformed `#hash`, and empty cities/styles.
-  - Replace per-building `L.circleMarker`s with a culled canvas layer for `64×64` scale.
+  - ~~Replace per-building `L.circleMarker`s with a culled canvas layer for `64×64` scale.~~ *(done in `?v=4.2`)*
 - [ ] **Security & proxy hygiene (`web/serve_local.py`, `web/live_feeds.py`, `web/index.html`):**
   - Disable `/tiles/` directory listing (`list_directory` → `403`).
   - Whitelist scope (`bbox` only for public).

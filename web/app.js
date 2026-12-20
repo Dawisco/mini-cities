@@ -50,12 +50,11 @@
     sharedMotion: null,
     map: null,
     tileLayer: null,
-    landmarkMarkers: [],
-    neighborhoodMarkers: [],
+    landmarkMarkers: new Map(),
+    neighborhoodMarkers: new Map(),
     roadsLayer: null,
     roadsRenderer: null,
-    buildingsLayer: null,
-    buildingsRenderer: null,
+    buildingsController: null,
     selectedItem: null,
     placesFilter: "all",
     showLandmarks: true,
@@ -376,10 +375,8 @@
       state.roadsLayer = null;
       if (state.showMajorRoads) toggleMajorRoadsLayer();
     }
-    if (state.buildingsLayer) {
-      if (state.map && state.showAllBuildings) state.map.removeLayer(state.buildingsLayer);
-      state.buildingsLayer = null;
-      if (state.showAllBuildings) toggleAllBuildingsLayer();
+    if (state.buildingsController) {
+      state.buildingsController.refresh();
     }
   }
 
@@ -704,6 +701,9 @@
       }
       updateLandmarkPillSelection();
       updatePlacesListSelection();
+      if (state.buildingsController) {
+        state.buildingsController.refresh();
+      }
       syncUrlState();
       return;
     }
@@ -781,6 +781,9 @@
     dom.selectedCard.hidden = false;
     updateLandmarkPillSelection();
     updatePlacesListSelection();
+    if (state.buildingsController) {
+      state.buildingsController.refresh();
+    }
 
     if (opts.pan !== false && state.map && typeof pxVal === "number" && typeof pyVal === "number") {
       const targetZoom = Math.max(
@@ -802,31 +805,47 @@
   function updateLandmarkPillSelection() {
     const activeId = state.selectedItem ? state.selectedItem.id : null;
     state.landmarkMarkers.forEach(({ item, marker }) => {
+      const isSelected = item.id === activeId;
+      const isPark = item.category === "park";
+      if (typeof marker.setZIndexOffset === "function") {
+        marker.setZIndexOffset(isSelected ? 500 : isPark ? 50 : 120);
+      }
       const el = marker.getElement();
       if (!el) return;
       const pill = el.querySelector(".tw-pin-pill");
       if (pill) {
-        pill.classList.toggle("is-selected", item.id === activeId);
+        pill.classList.toggle("is-selected", isSelected);
       }
     });
   }
 
   function rebuildLandmarkMarkers() {
     if (!state.map) return;
-    state.landmarkMarkers.forEach(({ marker }) => state.map.removeLayer(marker));
-    state.landmarkMarkers = [];
 
     const zoom = state.map.getZoom();
-    const curated = state.places.filter((p) => {
-      if (p.category === "park" && !state.showParks) return false;
-      if (p.category !== "park" && !state.showLandmarks) return false;
-      if (zoom < getZoomFromMax(2) && !FLAGSHIP_IDS.has(p.id)) return false;
-      return true;
-    });
+    const desired = new Map();
+    for (const p of state.places) {
+      if (p.category === "park" && !state.showParks) continue;
+      if (p.category !== "park" && !state.showLandmarks) continue;
+      if (zoom < getZoomFromMax(2) && !FLAGSHIP_IDS.has(p.id)) continue;
+      desired.set(p.id, p);
+    }
 
-    curated.forEach((place) => {
+    for (const [id, entry] of state.landmarkMarkers.entries()) {
+      if (!desired.has(id)) {
+        state.map.removeLayer(entry.marker);
+        state.landmarkMarkers.delete(id);
+      }
+    }
+
+    const activeId = state.selectedItem ? state.selectedItem.id : null;
+    for (const [id, place] of desired.entries()) {
+      if (state.landmarkMarkers.has(id)) {
+        state.landmarkMarkers.get(id).item = place;
+        continue;
+      }
       const isPark = place.category === "park";
-      const isSelected = state.selectedItem && state.selectedItem.id === place.id;
+      const isSelected = activeId === place.id;
       const icon = L.divIcon({
         className: "tw-pin-marker",
         iconSize: null,
@@ -843,26 +862,41 @@
         selectItem({ ...place, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
       });
       marker.addTo(state.map);
-      state.landmarkMarkers.push({ item: place, marker });
-    });
+      state.landmarkMarkers.set(id, { item: place, marker });
+    }
+
+    updateLandmarkPillSelection();
   }
 
   function rebuildNeighborhoodMarkers() {
     if (!state.map) return;
-    state.neighborhoodMarkers.forEach((marker) => state.map.removeLayer(marker));
-    state.neighborhoodMarkers = [];
 
-    if (!state.showNeighborhoods || !state.neighborhoods.length) return;
+    const desired = new Map();
+    if (state.showNeighborhoods && state.neighborhoods.length) {
+      const zoom = state.map.getZoom();
+      const majorMaxZ = getZoomFromMax(1);
+      const districtMinZ = getZoomFromMax(2);
+      for (const nbhd of state.neighborhoods) {
+        const isMajor = nbhd.tier === "major";
+        if (isMajor && zoom > majorMaxZ) continue;
+        if (!isMajor && zoom < districtMinZ) continue;
+        desired.set(nbhd.id || nbhd.name, nbhd);
+      }
+    }
 
-    const zoom = state.map.getZoom();
-    const majorMaxZ = getZoomFromMax(1);
-    const districtMinZ = getZoomFromMax(2);
+    for (const [id, entry] of state.neighborhoodMarkers.entries()) {
+      if (!desired.has(id)) {
+        state.map.removeLayer(entry.marker);
+        state.neighborhoodMarkers.delete(id);
+      }
+    }
 
-    state.neighborhoods.forEach((nbhd) => {
+    for (const [id, nbhd] of desired.entries()) {
+      if (state.neighborhoodMarkers.has(id)) {
+        state.neighborhoodMarkers.get(id).item = nbhd;
+        continue;
+      }
       const isMajor = nbhd.tier === "major";
-      if (isMajor && zoom > majorMaxZ) return;
-      if (!isMajor && zoom < districtMinZ) return;
-
       const icon = L.divIcon({
         className: "tw-nbhd-marker",
         iconSize: null,
@@ -875,8 +909,8 @@
         zIndexOffset: -50
       });
       marker.addTo(state.map);
-      state.neighborhoodMarkers.push(marker);
-    });
+      state.neighborhoodMarkers.set(id, { item: nbhd, marker });
+    }
   }
 
   function toggleMajorRoadsLayer() {
@@ -964,37 +998,254 @@
     state.roadsLayer.addTo(state.map);
   }
 
-  function toggleAllBuildingsLayer() {
-    if (!state.map) return;
-    if (!state.showAllBuildings) {
-      if (state.buildingsLayer) {
-        state.map.removeLayer(state.buildingsLayer);
+  function createBuildingsCanvasLayer(map) {
+    const pane = map.getPane("buildingsPane") || map.createPane("buildingsPane");
+    pane.style.zIndex = "355";
+    pane.style.pointerEvents = "none";
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "tw-buildings-canvas";
+    pane.appendChild(canvas);
+    const ctx = canvas.getContext("2d");
+
+    const tooltip = L.tooltip({
+      direction: "top",
+      offset: [0, -6],
+      className: "tw-bldg-tooltip"
+    });
+
+    let isEnabled = false;
+    let isZooming = false;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let viewW = 0;
+    let viewH = 0;
+    let lastStyleW = 0;
+    let lastStyleH = 0;
+    let visibleHits = [];
+    let hoveredId = null;
+    let tooltipOpen = false;
+
+    function closeTooltip() {
+      if (tooltipOpen) {
+        map.closeTooltip(tooltip);
+        tooltipOpen = false;
       }
-      return;
+      if (hoveredId !== null) {
+        hoveredId = null;
+      }
     }
 
-    if (!state.buildingsLayer) {
-      state.buildingsRenderer = L.canvas({ padding: 0.4 });
-      state.buildingsLayer = L.layerGroup();
-      state.buildings.forEach((b) => {
-        const dot = L.circleMarker(pxToLatLng(b.px, b.py), {
-          renderer: state.buildingsRenderer,
-          radius: 4.5,
-          color: "#f4f6f8",
-          weight: 1,
-          fillColor: "#e59a47",
-          fillOpacity: 0.72
-        });
-        dot.bindTooltip(escapeHtml(b.name), { direction: "top", offset: [0, -4] });
-        dot.on("click", (evt) => {
-          L.DomEvent.stopPropagation(evt);
-          closeAllPopovers(null);
-          selectItem({ ...b, kind: "building", category: "building" }, { pan: true, minZoom: getFocusZoom(false) });
-        });
-        dot.addTo(state.buildingsLayer);
-      });
+    function syncLayout() {
+      const size = map.getSize();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = size.x;
+      viewH = size.y;
+      const targetW = Math.max(1, Math.round(viewW * dpr));
+      const targetH = Math.max(1, Math.round(viewH * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      if (viewW !== lastStyleW || viewH !== lastStyleH) {
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+        lastStyleW = viewW;
+        lastStyleH = viewH;
+      }
+      const topLeft = map.containerPointToLayerPoint([0, 0]);
+      L.DomUtil.setPosition(canvas, topLeft);
     }
-    state.buildingsLayer.addTo(state.map);
+
+    function clearCanvas() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function draw() {
+      if (!isEnabled || isZooming || !state.cityMeta) {
+        visibleHits = [];
+        clearCanvas();
+        return;
+      }
+      syncLayout();
+      clearCanvas();
+
+      const maxZ = state.cityMeta.max_zoom;
+      const z = map.getZoom();
+      const scaleZ = Math.pow(2, z - maxZ);
+      const originPt = map.latLngToContainerPoint(map.unproject([0, 0], maxZ));
+      const pad = 24 / scaleZ;
+      const minPx = -originPt.x / scaleZ - pad;
+      const maxPx = (viewW - originPt.x) / scaleZ + pad;
+      const minPy = -originPt.y / scaleZ - pad;
+      const maxPy = (viewH - originPt.y) / scaleZ + pad;
+
+      const selectedId =
+        state.selectedItem && state.selectedItem.kind === "building" ? state.selectedItem.id : null;
+      const nextHits = [];
+      let hoveredHit = null;
+      let selectedHit = null;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      ctx.beginPath();
+      const list = state.buildings;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (b.px < minPx || b.px > maxPx || b.py < minPy || b.py > maxPy) continue;
+        const sx = originPt.x + b.px * scaleZ;
+        const sy = originPt.y + b.py * scaleZ;
+        const hit = { b, sx, sy };
+        nextHits.push(hit);
+        if (b.id === hoveredId) hoveredHit = hit;
+        if (b.id === selectedId) selectedHit = hit;
+        ctx.moveTo(sx + 4.5, sy);
+        ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = "rgba(229, 154, 71, 0.72)";
+      ctx.fill();
+      ctx.strokeStyle = "#f4f6f8";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const drawHighlight = (hit) => {
+        ctx.beginPath();
+        ctx.arc(hit.sx, hit.sy, 6, 0, Math.PI * 2);
+        ctx.fillStyle = "#e59a47";
+        ctx.fill();
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      };
+      if (selectedHit) drawHighlight(selectedHit);
+      if (hoveredHit && (!selectedHit || hoveredHit.b.id !== selectedHit.b.id)) {
+        drawHighlight(hoveredHit);
+      }
+
+      ctx.restore();
+      visibleHits = nextHits;
+    }
+
+    function findClosestHit(containerPt) {
+      if (!isEnabled || !visibleHits.length) return null;
+      let best = null;
+      let bestDist = 10;
+      for (let i = 0; i < visibleHits.length; i++) {
+        const h = visibleHits[i];
+        const d = Math.hypot(containerPt.x - h.sx, containerPt.y - h.sy);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = h;
+        }
+      }
+      return best;
+    }
+
+    function onMouseMove(evt) {
+      if (!isEnabled || isZooming || !visibleHits.length) {
+        if (hoveredId !== null || tooltipOpen) {
+          closeTooltip();
+          draw();
+        }
+        return;
+      }
+      const best = findClosestHit(evt.containerPoint);
+      if (best) {
+        const changed = hoveredId !== best.b.id;
+        hoveredId = best.b.id;
+        tooltip.setContent(escapeHtml(best.b.name));
+        tooltip.setLatLng(pxToLatLng(best.b.px, best.b.py));
+        if (!tooltipOpen) {
+          tooltip.openOn(map);
+          tooltipOpen = true;
+        }
+        if (changed) draw();
+      } else if (hoveredId !== null || tooltipOpen) {
+        closeTooltip();
+        draw();
+      }
+    }
+
+    function onMouseOut() {
+      if (hoveredId !== null || tooltipOpen) {
+        closeTooltip();
+        draw();
+      }
+    }
+
+    function onMapClick(evt) {
+      if (!isEnabled || isZooming || !visibleHits.length) return;
+      const best = findClosestHit(evt.containerPoint);
+      if (best) {
+        closeAllPopovers(null);
+        selectItem({ ...best.b, kind: "building", category: "building" }, { pan: true, minZoom: getFocusZoom(false) });
+        draw();
+      }
+    }
+
+    function onZoomStart() {
+      isZooming = true;
+      closeTooltip();
+      visibleHits = [];
+      clearCanvas();
+    }
+
+    function onZoomEnd() {
+      isZooming = false;
+      draw();
+    }
+
+    function onMoveOrResize() {
+      if (!isZooming) {
+        draw();
+      }
+    }
+
+    map.on("zoomstart", onZoomStart);
+    map.on("zoomend", onZoomEnd);
+    map.on("move", onMoveOrResize);
+    map.on("viewreset", onMoveOrResize);
+    map.on("resize", onMoveOrResize);
+    map.on("mousemove", onMouseMove);
+    map.on("mouseout", onMouseOut);
+    map.on("click", onMapClick);
+
+    const api = {
+      setEnabled(flag) {
+        isEnabled = Boolean(flag);
+        if (!isEnabled) {
+          closeTooltip();
+          visibleHits = [];
+          clearCanvas();
+        } else {
+          draw();
+        }
+      },
+      refresh() {
+        draw();
+      },
+      getStats() {
+        const first = visibleHits.length ? visibleHits[0] : null;
+        return {
+          enabled: isEnabled,
+          totalBuildings: state.buildings.length,
+          visibleCount: visibleHits.length,
+          hoveredId,
+          sampleHit: first
+            ? { id: first.b.id, name: first.b.name, sx: Math.round(first.sx), sy: Math.round(first.sy) }
+            : null
+        };
+      }
+    };
+
+    window.__miniCitiesBuildingsStats = () => api.getStats();
+    return api;
+  }
+
+  function toggleAllBuildingsLayer() {
+    if (!state.map || !state.buildingsController) return;
+    state.buildingsController.setEnabled(state.showAllBuildings);
   }
 
   function renderPlacesList() {
@@ -1476,6 +1727,13 @@
       syncPlaceShardsForViewport();
     }
 
+    // Register buildings canvas click handler before transit/aircraft so live vehicles win overlaps
+    state.buildingsController = createBuildingsCanvasLayer(map);
+    if (dom.toggleBuildings) {
+      state.showAllBuildings = dom.toggleBuildings.checked;
+      state.buildingsController.setEnabled(state.showAllBuildings);
+    }
+
     if (window.MiniCitiesTraffic && dom.toggleTraffic) {
       state.showTraffic = dom.toggleTraffic.checked;
       state.trafficController = window.MiniCitiesTraffic.create({
@@ -1522,7 +1780,10 @@
           }
           const summary = parts.length ? parts.join(" · ") : "0 active in Downtown";
           const railNote = !stats.railConfigured && !stats.railDemo ? " · Rail needs API key" : "";
-          dom.transitCount.textContent = `${summary}${railNote}`;
+          const staleNote = stats.stale
+            ? (typeof stats.staleAgeS === "number" ? ` · stale · ${stats.staleAgeS}s ago` : " · stale")
+            : "";
+          dom.transitCount.textContent = `${summary}${railNote}${staleNote}`;
         },
         onSelect(item) {
           closeAllPopovers(null);
@@ -1552,7 +1813,10 @@
           if (!dom.aircraftCount) return;
           const overTxt = `${stats.visibleCount} over Downtown`;
           const metroTxt = `${stats.metroCount} within ${stats.radiusNm} nm`;
-          dom.aircraftCount.textContent = `${overTxt} · ${metroTxt}`;
+          const staleNote = stats.stale
+            ? (typeof stats.staleAgeS === "number" ? ` · stale · ${stats.staleAgeS}s ago` : " · stale")
+            : "";
+          dom.aircraftCount.textContent = `${overTxt} · ${metroTxt}${staleNote}`;
         },
         onSelect(item) {
           closeAllPopovers(null);

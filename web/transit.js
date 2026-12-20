@@ -2,6 +2,8 @@
   "use strict";
 
   const POLL_INTERVAL_MS = 15000;
+  const FETCH_TIMEOUT_MS = 8000;
+  const MAX_BACKOFF_MS = 120000;
   const BLEND_MS = 1800;
   const STALE_DROP_MS = 60000;
   const DEPTH_BIAS_GPS_M = 4.2;
@@ -16,12 +18,26 @@
     });
   }
 
-  async function fetchJson(url) {
-    const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} loading ${url}`);
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+    let timerId = 0;
+    let signal = null;
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
+    } else if (typeof AbortController !== "undefined") {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timerId = window.setTimeout(() => controller.abort(), timeoutMs);
     }
-    return res.json();
+    try {
+      const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
+      const res = await fetch(url, opts);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} loading ${url}`);
+      }
+      return await res.json();
+    } finally {
+      if (timerId) window.clearTimeout(timerId);
+    }
   }
 
   function decodeDepthRg(img, depthRes, dMin, dMax) {
@@ -101,6 +117,8 @@
     let isZooming = false;
     let rafId = 0;
     let pollTimer = 0;
+    let pollInFlight = false;
+    let consecutiveErrors = 0;
     let selectedId = null;
 
     let spriteSheet = null;
@@ -118,7 +136,9 @@
       railCount: 0,
       railConfigured: false,
       railDemo: false,
-      stale: false
+      stale: false,
+      fetchedAt: null,
+      staleAgeS: null
     };
 
     const tracked = new Map();
@@ -415,14 +435,40 @@
       }
     }
 
+    function clearPollTimer() {
+      if (pollTimer) {
+        window.clearTimeout(pollTimer);
+        pollTimer = 0;
+      }
+    }
+
+    function scheduleNextPoll() {
+      clearPollTimer();
+      if (destroyed || !isEnabled || document.hidden) return;
+      const delayMs =
+        consecutiveErrors > 0
+          ? Math.min(MAX_BACKOFF_MS, POLL_INTERVAL_MS * Math.pow(2, consecutiveErrors))
+          : POLL_INTERVAL_MS;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = 0;
+        pollTransit();
+      }, delayMs);
+    }
+
     async function pollTransit() {
-      if (destroyed || !isEnabled) return;
+      if (destroyed || !isEnabled || document.hidden || pollInFlight) return;
+      clearPollTimer();
+      pollInFlight = true;
       const params = new URLSearchParams(window.location.search);
       const demoParam = params.get("demo_rail") === "1" ? "&demo_rail=1" : "";
       const url = `/api/transit?city=${encodeURIComponent(cityId)}${demoParam}`;
       try {
-        const payload = await fetchJson(url);
-        if (destroyed || !payload || !payload.ok) return;
+        const payload = await fetchJson(url, FETCH_TIMEOUT_MS);
+        if (destroyed) return;
+        if (!payload || !payload.ok) {
+          throw new Error("Upstream transit feed returned ok=false");
+        }
+        consecutiveErrors = 0;
         const nowMs = performance.now();
 
         let busCount = 0;
@@ -450,20 +496,29 @@
           }
         });
 
+        const fetchedAt = Number.isFinite(payload.fetched_at) ? payload.fetched_at : null;
+        const isStale = Boolean(payload.stale);
         lastPayloadMeta = {
           busCount,
           streetcarCount,
           railCount: trains.length,
           railConfigured: Boolean(payload.rail_configured),
           railDemo: Boolean(payload.rail_demo),
-          stale: Boolean(payload.stale)
+          stale: isStale,
+          fetchedAt,
+          staleAgeS:
+            isStale && fetchedAt !== null ? Math.max(0, Math.round(Date.now() / 1000 - fetchedAt)) : null
         };
 
         if (typeof onUpdate === "function") {
           onUpdate(getStats());
         }
       } catch (_) {
+        consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
         // Keep previously cached positions on transient network hiccup
+      } finally {
+        pollInFlight = false;
+        scheduleNextPoll();
       }
     }
 
@@ -1036,7 +1091,9 @@
     function onVisibilityChange() {
       if (document.hidden) {
         stopLoop();
+        clearPollTimer();
       } else if (isEnabled) {
+        consecutiveErrors = 0;
         pollTransit();
         startLoop();
       }
@@ -1047,6 +1104,9 @@
         enabled: isEnabled,
         assetsReady,
         shapesLoaded: Boolean(martaShapes),
+        inFlight: pollInFlight,
+        consecutiveErrors,
+        pollTimerActive: Boolean(pollTimer),
         ...lastPayloadMeta
       };
     }
@@ -1119,16 +1179,11 @@
         }
         assetsReady = true;
         layoutDirty = true;
-        if (isEnabled) {
+        if (isEnabled && !document.hidden) {
           await pollTransit();
           drawFrame();
           startLoop();
         }
-        pollTimer = window.setInterval(() => {
-          if (!document.hidden && isEnabled) {
-            pollTransit();
-          }
-        }, POLL_INTERVAL_MS);
       })
       .catch(() => {
         if (destroyed) return;
@@ -1145,9 +1200,11 @@
         isEnabled = Boolean(flag);
         if (!isEnabled) {
           stopLoop();
+          clearPollTimer();
           clearCanvas();
         } else {
           layoutDirty = true;
+          consecutiveErrors = 0;
           pollTransit();
           drawFrame();
           startLoop();
@@ -1164,7 +1221,7 @@
       destroy() {
         destroyed = true;
         stopLoop();
-        if (pollTimer) window.clearInterval(pollTimer);
+        clearPollTimer();
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

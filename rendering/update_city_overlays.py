@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
+from engine.sectors import parse_sector_id, resolve_sector_config
 
 IMPORTANT_CLASSES = {
     "civic",
@@ -119,7 +120,12 @@ def _slugify(text: str) -> str:
     return f"road-{slug}" if slug else "road-unnamed"
 
 
-def _load_dem_sampler(dem_path: Path, crs_metric: str):
+def _load_dem_sampler(
+    dem_path: Path,
+    crs_metric: str,
+    z_min_override: float | None = None,
+    z_mean_override: float | None = None,
+):
     """Load DEM matching export_scene.py smoothing and return sample_z_rel(xs, ys)."""
     with rasterio.open(dem_path) as dem_src:
         dem_arr = dem_src.read(1).astype(np.float64)
@@ -129,8 +135,8 @@ def _load_dem_sampler(dem_path: Path, crs_metric: str):
             if dem_nodata is None
             else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
         )
-        z_min_m = float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0
-        z_mean_rel = float(dem_arr[valid_mask].mean() - z_min_m) if valid_mask.any() else 10.0
+        z_min_m = float(z_min_override) if z_min_override is not None else (float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0)
+        z_mean_rel = float(z_mean_override) if z_mean_override is not None else (float(dem_arr[valid_mask].mean() - z_min_m) if valid_mask.any() else 10.0)
         dem_clean = np.where(valid_mask, dem_arr - z_min_m, z_mean_rel)
         for _ in range(2):
             p = np.pad(dem_clean, 1, mode="edge")
@@ -220,8 +226,16 @@ def _densify_line(line: LineString, step_m: float = 15.0) -> tuple[np.ndarray, n
     return arr[:, 0], arr[:, 1]
 
 
-def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
-    """Sanitize places.json buildings and add projected major_roads from GPKG + DEM."""
+def update_city_overlays(
+    cfg: dict,
+    city_tiles_root: Path,
+    rendered_cells: list[tuple[int, int]] | None = None,
+) -> dict:
+    """Sanitize places.json buildings and add projected major_roads from GPKG + DEM.
+
+    When chunking.sector_cache_dir is configured, loads each rendered sector's isolated
+    GPKG/DEM and writes per-sector overlay shards under places/<sid>.json.
+    """
     meta_path = city_tiles_root / "city_meta.json"
     places_path = city_tiles_root / "places.json"
     city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -231,17 +245,51 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     proj = city_meta["camera_projection"]
     max_lm_err = _verify_landmark_projection(landmarks, proj)
 
-    gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
-    dem_path = resolve_path(cfg["outputs"]["dem"])
+    chunk_cfg = cfg.get("chunking") or {}
+    use_sector_cache = bool(chunk_cfg.get("sector_cache_dir"))
     crs_metric = city_meta["crs_metric"]
     cx, cy = city_meta["origin_utm"]
     canvas_px = float(city_meta["canvas_px"])
+    z_min_ovr = float(chunk_cfg["z_min_m"]) if chunk_cfg.get("z_min_m") is not None else None
+    z_mean_ovr = float(chunk_cfg["z_mean_rel_m"]) if chunk_cfg.get("z_mean_rel_m") is not None else None
 
-    sample_z_rel = _load_dem_sampler(dem_path, crs_metric)
-    avail_layers = {r[0] for r in pyogrio.list_layers(gpkg_path)}
-    bldgs_gdf = gpd.read_file(gpkg_path, layer="buildings").to_crs(crs_metric) if "buildings" in avail_layers else gpd.GeoDataFrame()
-    parts_gdf = gpd.read_file(gpkg_path, layer="building_parts").to_crs(crs_metric) if "building_parts" in avail_layers else gpd.GeoDataFrame()
-    places_gdf = gpd.read_file(gpkg_path, layer="places").to_crs(crs_metric) if "places" in avail_layers else gpd.GeoDataFrame()
+    if use_sector_cache:
+        import pandas as pd
+
+        rendered_sids = list(city_meta.get("rendered_sectors") or [])
+        if not rendered_sids:
+            raise RuntimeError("city_meta.json missing rendered_sectors for sectored overlay update")
+        samplers: dict[str, object] = {}
+        b_list, p_list, pl_list, r_list = [], [], [], []
+        for sid in rendered_sids:
+            sx, sy = parse_sector_id(sid, cfg)
+            scfg = resolve_sector_config(cfg, sx, sy)
+            sgpkg = resolve_path(scfg["outputs"]["gpkg"])
+            sdem = resolve_path(scfg["outputs"]["dem"])
+            samplers[sid] = _load_dem_sampler(sdem, crs_metric, z_min_ovr, z_mean_ovr)
+            savail = {r[0] for r in pyogrio.list_layers(sgpkg)}
+            if "buildings" in savail:
+                b_list.append(gpd.read_file(sgpkg, layer="buildings").to_crs(crs_metric))
+            if "building_parts" in savail:
+                p_list.append(gpd.read_file(sgpkg, layer="building_parts").to_crs(crs_metric))
+            if "places" in savail:
+                pl_list.append(gpd.read_file(sgpkg, layer="places").to_crs(crs_metric))
+            if "roads" in savail:
+                r_list.append(gpd.read_file(sgpkg, layer="roads").to_crs(crs_metric))
+        sample_z_rel = samplers[rendered_sids[0]]
+        bldgs_gdf = pd.concat(b_list, ignore_index=True).drop_duplicates(subset=["id"]) if b_list else gpd.GeoDataFrame()
+        parts_gdf = pd.concat(p_list, ignore_index=True).drop_duplicates(subset=["id"]) if p_list else gpd.GeoDataFrame()
+        places_gdf = pd.concat(pl_list, ignore_index=True).drop_duplicates(subset=["id"]) if pl_list else gpd.GeoDataFrame()
+        roads_gdf = pd.concat(r_list, ignore_index=True).drop_duplicates(subset=["id"]) if r_list else gpd.GeoDataFrame()
+    else:
+        gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
+        dem_path = resolve_path(cfg["outputs"]["dem"])
+        sample_z_rel = _load_dem_sampler(dem_path, crs_metric, z_min_ovr, z_mean_ovr)
+        avail_layers = {r[0] for r in pyogrio.list_layers(gpkg_path)}
+        bldgs_gdf = gpd.read_file(gpkg_path, layer="buildings").to_crs(crs_metric) if "buildings" in avail_layers else gpd.GeoDataFrame()
+        parts_gdf = gpd.read_file(gpkg_path, layer="building_parts").to_crs(crs_metric) if "building_parts" in avail_layers else gpd.GeoDataFrame()
+        places_gdf = gpd.read_file(gpkg_path, layer="places").to_crs(crs_metric) if "places" in avail_layers else gpd.GeoDataFrame()
+        roads_gdf = gpd.read_file(gpkg_path, layer="roads").to_crs(crs_metric) if "roads" in avail_layers else gpd.GeoDataFrame()
 
     # 1. Sanitize buildings list, re-anchor multi-part skyscrapers, and filter occluded low-rise labels
     tallest_part_by_bid: dict[str, dict] = {}
@@ -402,11 +450,16 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
     clean_buildings = filtered_buildings
 
     # 2. Project major roads from GPKG into canvas pixel coordinates
-    roads_gdf = gpd.read_file(gpkg_path, layer="roads").to_crs(crs_metric)
-
-    canvas_margin_box = box(-64.0, -64.0, canvas_px + 64.0, canvas_px + 64.0)
-    visible_box = box(0.0, 0.0, canvas_px, canvas_px)
-    safe_label_box = box(180.0, 180.0, canvas_px - 180.0, canvas_px - 180.0)
+    rb = city_meta.get("rendered_bounds_px")
+    if rb and len(rb) == 4:
+        rb_x0, rb_y0, rb_x1, rb_y1 = (float(v) for v in rb)
+        canvas_margin_box = box(rb_x0 - 64.0, rb_y0 - 64.0, rb_x1 + 64.0, rb_y1 + 64.0)
+        visible_box = box(rb_x0, rb_y0, rb_x1, rb_y1)
+        safe_label_box = box(rb_x0 + 180.0, rb_y0 + 180.0, rb_x1 - 180.0, rb_y1 - 180.0)
+    else:
+        canvas_margin_box = box(-64.0, -64.0, canvas_px + 64.0, canvas_px + 64.0)
+        visible_box = box(0.0, 0.0, canvas_px, canvas_px)
+        safe_label_box = box(180.0, 180.0, canvas_px - 180.0, canvas_px - 180.0)
 
     grouped: dict[str, dict] = {}
     if len(roads_gdf) > 0:
@@ -502,6 +555,9 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
             nbhd_raw = json.loads(nbhd_path.read_text(encoding="utf-8"))
             wgs_to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
             margin_px = 48.0
+            nb_x0, nb_y0, nb_x1, nb_y1 = (float(v) for v in rb) if (rb and len(rb) == 4) else (0.0, 0.0, canvas_px, canvas_px)
+            rendered_cell_set = set(rendered_cells) if rendered_cells else None
+            cell_px_meta = int(city_meta.get("cell_px", 0))
             for item in nbhd_raw:
                 name = _clean_str(item.get("name"))
                 if not name or "lat" not in item or "lon" not in item:
@@ -516,26 +572,102 @@ def update_city_overlays(cfg: dict, city_tiles_root: Path) -> dict:
                 )
                 px_v = float(px_arr[0])
                 py_v = float(py_arr[0])
-                if margin_px <= px_v <= (canvas_px - margin_px) and margin_px <= py_v <= (canvas_px - margin_px):
-                    tier = str(item.get("tier") or "district").strip().lower()
-                    if tier not in ("major", "district"):
-                        tier = "district"
-                    neighborhoods_out.append(
-                        {
-                            "id": str(item.get("id") or f"nbhd-{len(neighborhoods_out)}"),
-                            "name": name,
-                            "tier": tier,
-                            "px": round(px_v, 1),
-                            "py": round(py_v, 1),
-                        }
-                    )
+                if not ((nb_x0 + margin_px) <= px_v <= (nb_x1 - margin_px) and (nb_y0 + margin_px) <= py_v <= (nb_y1 - margin_px)):
+                    continue
+                if rendered_cell_set is not None and cell_px_meta > 0:
+                    if (int(math.floor(px_v / cell_px_meta)), int(math.floor(py_v / cell_px_meta))) not in rendered_cell_set:
+                        continue
+                tier = str(item.get("tier") or "district").strip().lower()
+                if tier not in ("major", "district"):
+                    tier = "district"
+                neighborhoods_out.append(
+                    {
+                        "id": str(item.get("id") or f"nbhd-{len(neighborhoods_out)}"),
+                        "name": name,
+                        "tier": tier,
+                        "px": round(px_v, 1),
+                        "py": round(py_v, 1),
+                    }
+                )
 
-    updated_payload = {
-        "landmarks": landmarks,
-        "neighborhoods": neighborhoods_out,
-        "buildings": clean_buildings,
-        "major_roads": major_roads_out,
-    }
+    if use_sector_cache:
+        sector_cells_meta = int(city_meta.get("sector_cells", chunk_cfg.get("sector_cells", 8)))
+        cell_px_meta = int(city_meta.get("cell_px", chunk_cfg.get("cell_px", 2048)))
+        sec_span_px = sector_cells_meta * cell_px_meta
+        places_dir = city_tiles_root / "places"
+        places_dir.mkdir(parents=True, exist_ok=True)
+        shard_buckets: dict[str, dict] = {}
+        for sid in city_meta.get("rendered_sectors") or []:
+            sx, sy = parse_sector_id(sid, cfg)
+            shard_buckets[sid] = {
+                "sx": sx,
+                "sy": sy,
+                "bounds_px": [sx * sec_span_px, sy * sec_span_px, min(int(canvas_px), (sx + 1) * sec_span_px), min(int(canvas_px), (sy + 1) * sec_span_px)],
+                "buildings": [],
+                "major_roads": [],
+            }
+        for b in clean_buildings:
+            bsx = int(math.floor(float(b["px"]) / sec_span_px))
+            bsy = int(math.floor(float(b["py"]) / sec_span_px))
+            sid_b = f"s_{bsx}_{bsy}"
+            if sid_b in shard_buckets:
+                shard_buckets[sid_b]["buildings"].append(b)
+        for r in major_roads_out:
+            lp = r.get("label_point") or [0.0, 0.0]
+            rsx = int(math.floor(float(lp[0]) / sec_span_px))
+            rsy = int(math.floor(float(lp[1]) / sec_span_px))
+            sid_r = f"s_{rsx}_{rsy}"
+            if sid_r in shard_buckets:
+                shard_buckets[sid_r]["major_roads"].append(r)
+            elif shard_buckets:
+                # Assign to nearest rendered sector if label falls slightly across seam
+                rbox = box(lp[0] - 256, lp[1] - 256, lp[0] + 256, lp[1] + 256)
+                for sid_k, bucket in shard_buckets.items():
+                    if rbox.intersects(box(*bucket["bounds_px"])):
+                        bucket["major_roads"].append(r)
+                        break
+
+        sector_shards_index: dict[str, dict] = {}
+        for sid, bucket in sorted(shard_buckets.items()):
+            shard_file = f"places/{sid}.json"
+            atomic_write_json(
+                places_dir / f"{sid}.json",
+                {
+                    "sector_id": sid,
+                    "bounds_px": bucket["bounds_px"],
+                    "buildings": bucket["buildings"],
+                    "major_roads": bucket["major_roads"],
+                },
+                compact=True,
+            )
+            sector_shards_index[sid] = {
+                "id": sid,
+                "sx": bucket["sx"],
+                "sy": bucket["sy"],
+                "bounds_px": bucket["bounds_px"],
+                "file": shard_file,
+                "buildings_count": len(bucket["buildings"]),
+                "major_roads_count": len(bucket["major_roads"]),
+            }
+
+        updated_payload = {
+            "sharded": True,
+            "landmarks": landmarks,
+            "neighborhoods": neighborhoods_out,
+            "buildings_total": len(clean_buildings),
+            "major_roads_total": len(major_roads_out),
+            "sector_shards": sector_shards_index,
+            "buildings": [],
+            "major_roads": [],
+        }
+    else:
+        updated_payload = {
+            "sharded": False,
+            "landmarks": landmarks,
+            "neighborhoods": neighborhoods_out,
+            "buildings": clean_buildings,
+            "major_roads": major_roads_out,
+        }
     atomic_write_json(places_path, updated_payload, indent=2)
 
     audit_payload = {

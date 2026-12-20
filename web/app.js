@@ -41,6 +41,13 @@
     neighborhoods: [],
     buildings: [],
     majorRoads: [],
+    placesSharded: false,
+    sectorShardsIndex: null,
+    buildingsTotal: 0,
+    majorRoadsTotal: 0,
+    loadedPlaceShards: new Map(),
+    pendingPlaceShards: new Set(),
+    sharedMotion: null,
     map: null,
     tileLayer: null,
     landmarkMarkers: [],
@@ -171,12 +178,138 @@
     const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || assetVer);
     const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`);
     const spriteSheet = loadImage(`sprites/vehicles_sheet.png?v=${assetVer}`);
-    const trafficData = fetchJson(`${baseUrl}/traffic.json?v=${tileVer}`).catch(() => null);
+
+    const loadedSectors = new Map();
+    const pendingSectors = new Set();
+    const listeners = new Set();
+    const MAX_LOADED_SECTORS = 6;
+    let manifestObj = null;
+    let legacyDepthObj = null;
+    let lastBounds = null;
+
+    function notifyChange() {
+      listeners.forEach((cb) => {
+        try { cb(); } catch (_) {}
+      });
+    }
+
+    function evictIfNeeded(visibleIds) {
+      if (loadedSectors.size <= MAX_LOADED_SECTORS) return;
+      const candidates = [...loadedSectors.values()]
+        .filter((entry) => !visibleIds.has(entry.id))
+        .sort((a, b) => a.lastUsed - b.lastUsed);
+      while (loadedSectors.size > MAX_LOADED_SECTORS && candidates.length > 0) {
+        const drop = candidates.shift();
+        loadedSectors.delete(drop.id);
+      }
+    }
+
+    async function loadSectorEntry(secMeta) {
+      const sid = secMeta.id;
+      if (loadedSectors.has(sid) || pendingSectors.has(sid)) return;
+      pendingSectors.add(sid);
+      try {
+        const [tData, depthImg] = await Promise.all([
+          fetchJson(`${baseUrl}/${secMeta.traffic_file}?v=${tileVer}`),
+          loadImage(`${baseUrl}/${secMeta.depth_map}?v=${tileVer}`)
+        ]);
+        const dRes = Number(tData.depth_res || secMeta.depth_res);
+        const dMin = Number(tData.depth_min_m ?? secMeta.depth_min_m);
+        const dMax = Number(tData.depth_max_m ?? secMeta.depth_max_m);
+        loadedSectors.set(sid, {
+          id: sid,
+          bounds_px: secMeta.bounds_px,
+          trafficData: tData,
+          depthMeta: {
+            canvas_px: tData.canvas_px,
+            world_span_m: tData.world_span_m,
+            depth_res: dRes,
+            depth_min_m: dMin,
+            depth_max_m: dMax,
+            depth_bias_m: tData.depth_bias_m,
+            depth_mode: tData.depth_mode || "cell_local",
+            depth_grid_n: tData.depth_grid_n || 1,
+            bounds_px: secMeta.bounds_px
+          },
+          depthArray: decodeDepthRg(depthImg, dRes, dMin, dMax),
+          lastUsed: performance.now()
+        });
+        notifyChange();
+      } catch (_) {
+        // Leave unloaded; will retry on next viewport change
+      } finally {
+        pendingSectors.delete(sid);
+      }
+    }
+
+    function updateViewport(bx0, by0, bx1, by1) {
+      lastBounds = [bx0, by0, bx1, by1];
+      if (!manifestObj || !manifestObj.sectors) return;
+      const visibleIds = new Set();
+      const now = performance.now();
+      Object.values(manifestObj.sectors).forEach((sec) => {
+        const b = sec.bounds_px;
+        if (!b || b.length !== 4) return;
+        const intersects = !(b[2] < bx0 || b[0] > bx1 || b[3] < by0 || b[1] > by1);
+        if (intersects) {
+          visibleIds.add(sec.id);
+          const existing = loadedSectors.get(sec.id);
+          if (existing) {
+            existing.lastUsed = now;
+          } else {
+            loadSectorEntry(sec);
+          }
+        }
+      });
+      evictIfNeeded(visibleIds);
+    }
+
+    function sampleDepth(px, py) {
+      if (manifestObj && loadedSectors.size > 0) {
+        for (const entry of loadedSectors.values()) {
+          const b = entry.bounds_px;
+          if (px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3]) {
+            const dRes = entry.depthMeta.depth_res;
+            const ix = Math.min(dRes - 1, Math.max(0, Math.round(((px - b[0]) / Math.max(1, b[2] - b[0])) * dRes)));
+            const iy = Math.min(dRes - 1, Math.max(0, Math.round(((py - b[1]) / Math.max(1, b[3] - b[1])) * dRes)));
+            return entry.depthArray[iy * dRes + ix];
+          }
+        }
+        return null;
+      }
+      if (legacyDepthObj && legacyDepthObj.array && legacyDepthObj.meta) {
+        const dRes = legacyDepthObj.meta.depth_res;
+        const scale = dRes / legacyDepthObj.meta.canvas_px;
+        const ix = Math.min(dRes - 1, Math.max(0, Math.round(px * scale)));
+        const iy = Math.min(dRes - 1, Math.max(0, Math.round(py * scale)));
+        return legacyDepthObj.array[iy * dRes + ix];
+      }
+      return null;
+    }
+
+    const manifest = fetchJson(`${baseUrl}/traffic_manifest.json?v=${tileVer}`)
+      .then((m) => {
+        if (m && m.mode === "sectored" && m.sectors) {
+          manifestObj = m;
+          if (lastBounds) {
+            updateViewport(lastBounds[0], lastBounds[1], lastBounds[2], lastBounds[3]);
+          }
+          return m;
+        }
+        return null;
+      })
+      .catch(() => null);
+
+    const trafficData = manifest.then((m) => {
+      if (m) return null;
+      return fetchJson(`${baseUrl}/traffic.json?v=${tileVer}`).catch(() => null);
+    });
+
     const depth = trafficData.then(async (tData) => {
       if (!tData || !tData.depth_map) return null;
       try {
         const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tileVer}`);
-        return {
+        legacyDepthObj = {
           meta: {
             canvas_px: tData.canvas_px,
             world_span_m: tData.world_span_m,
@@ -189,11 +322,130 @@
           },
           array: decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
         };
+        return legacyDepthObj;
       } catch (_) {
         return null;
       }
     });
-    return { spriteMeta, spriteSheet, trafficData, depth };
+
+    return {
+      spriteMeta,
+      spriteSheet,
+      manifest,
+      trafficData,
+      depth,
+      sampleDepth,
+      updateViewport,
+      onSectorsChanged(cb) {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      getLoadedSectors() {
+        return [...loadedSectors.values()];
+      },
+      getManifestSync() {
+        return manifestObj;
+      }
+    };
+  }
+
+  function getViewportPixelBounds() {
+    if (!state.map || !state.cityMeta) return null;
+    const maxZ = state.cityMeta.max_zoom;
+    const bounds = state.map.getBounds();
+    const nw = state.map.project(bounds.getNorthWest(), maxZ);
+    const se = state.map.project(bounds.getSouthEast(), maxZ);
+    return [nw.x, nw.y, se.x, se.y];
+  }
+
+  function rebuildMergedShardOverlays() {
+    const bMap = new Map();
+    const rMap = new Map();
+    for (const shard of state.loadedPlaceShards.values()) {
+      for (const b of shard.buildings || []) {
+        if (!bMap.has(b.id)) bMap.set(b.id, b);
+      }
+      for (const r of shard.major_roads || []) {
+        if (!rMap.has(r.id)) rMap.set(r.id, r);
+      }
+    }
+    state.buildings = [...bMap.values()];
+    state.majorRoads = [...rMap.values()];
+    if (state.roadsLayer) {
+      if (state.map && state.showMajorRoads) state.map.removeLayer(state.roadsLayer);
+      state.roadsLayer = null;
+      if (state.showMajorRoads) toggleMajorRoadsLayer();
+    }
+    if (state.buildingsLayer) {
+      if (state.map && state.showAllBuildings) state.map.removeLayer(state.buildingsLayer);
+      state.buildingsLayer = null;
+      if (state.showAllBuildings) toggleAllBuildingsLayer();
+    }
+  }
+
+  async function syncPlaceShardsForViewport() {
+    if (!state.placesSharded || !state.sectorShardsIndex || !state.activeCity) return;
+    const vp = getViewportPixelBounds();
+    if (!vp) return;
+    const [bx0, by0, bx1, by1] = vp;
+    const base = state.activeCity.baseUrl;
+    const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
+    const visibleIds = new Set();
+    const now = performance.now();
+    const loads = [];
+
+    Object.values(state.sectorShardsIndex).forEach((meta) => {
+      const b = meta.bounds_px;
+      if (!b || b.length !== 4) return;
+      if (b[2] < bx0 || b[0] > bx1 || b[3] < by0 || b[1] > by1) return;
+      visibleIds.add(meta.id);
+      const existing = state.loadedPlaceShards.get(meta.id);
+      if (existing) {
+        existing.lastUsed = now;
+        return;
+      }
+      if (state.pendingPlaceShards.has(meta.id)) return;
+      state.pendingPlaceShards.add(meta.id);
+      loads.push(
+        fetchJson(`${base}/${meta.file}?v=${tileVer}`)
+          .then((data) => {
+            state.loadedPlaceShards.set(meta.id, {
+              id: meta.id,
+              lastUsed: performance.now(),
+              buildings: (data.buildings || [])
+                .filter((x) => isValidName(x.name))
+                .map((x) => ({
+                  ...x,
+                  name: String(x.name).trim(),
+                  class: isValidName(x.class) ? String(x.class).trim().toLowerCase() : "building"
+                })),
+              major_roads: (data.major_roads || []).filter((r) => isValidName(r.name))
+            });
+            return true;
+          })
+          .catch(() => false)
+          .finally(() => state.pendingPlaceShards.delete(meta.id))
+      );
+    });
+
+    let changed = false;
+    if (loads.length > 0) {
+      const results = await Promise.all(loads);
+      changed = results.some(Boolean);
+    }
+    if (state.loadedPlaceShards.size > 8) {
+      const dropList = [...state.loadedPlaceShards.entries()]
+        .filter(([id]) => !visibleIds.has(id))
+        .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+      while (state.loadedPlaceShards.size > 8 && dropList.length > 0) {
+        const [dropId] = dropList.shift();
+        state.loadedPlaceShards.delete(dropId);
+        changed = true;
+      }
+    }
+    if (changed) {
+      rebuildMergedShardOverlays();
+    }
   }
 
   function showToast(message) {
@@ -215,6 +467,10 @@
   }
 
   function getCanvasCenterPx() {
+    if (state.cityMeta && Array.isArray(state.cityMeta.rendered_bounds_px) && state.cityMeta.rendered_bounds_px.length === 4) {
+      const [x0, y0, x1, y1] = state.cityMeta.rendered_bounds_px;
+      return [(x0 + x1) * 0.5, (y0 + y1) * 0.5];
+    }
     const half = state.cityMeta ? state.cityMeta.canvas_px * 0.5 : 0;
     return [half, half];
   }
@@ -861,18 +1117,28 @@
     });
   }
 
+  function getMinimapBounds() {
+    if (state.cityMeta && Array.isArray(state.cityMeta.minimap_bounds_px) && state.cityMeta.minimap_bounds_px.length === 4) {
+      return state.cityMeta.minimap_bounds_px;
+    }
+    const c = state.cityMeta ? state.cityMeta.canvas_px : 1;
+    return [0, 0, c, c];
+  }
+
   function updateMinimapViewport() {
     if (!state.map || !state.cityMeta) return;
     const maxZ = state.cityMeta.max_zoom;
-    const canvasPx = state.cityMeta.canvas_px;
+    const [mx0, my0, mx1, my1] = getMinimapBounds();
+    const mw = Math.max(1, mx1 - mx0);
+    const mh = Math.max(1, my1 - my0);
     const bounds = state.map.getBounds();
     const nw = state.map.project(bounds.getNorthWest(), maxZ);
     const se = state.map.project(bounds.getSouthEast(), maxZ);
 
-    const leftPct = Math.max(0, Math.min(100, (nw.x / canvasPx) * 100));
-    const topPct = Math.max(0, Math.min(100, (nw.y / canvasPx) * 100));
-    const rightPct = Math.max(0, Math.min(100, (se.x / canvasPx) * 100));
-    const bottomPct = Math.max(0, Math.min(100, (se.y / canvasPx) * 100));
+    const leftPct = Math.max(0, Math.min(100, ((nw.x - mx0) / mw) * 100));
+    const topPct = Math.max(0, Math.min(100, ((nw.y - my0) / mh) * 100));
+    const rightPct = Math.max(0, Math.min(100, ((se.x - mx0) / mw) * 100));
+    const bottomPct = Math.max(0, Math.min(100, ((se.y - my0) / mh) * 100));
 
     dom.minimapViewport.style.left = `${leftPct}%`;
     dom.minimapViewport.style.top = `${topPct}%`;
@@ -884,8 +1150,9 @@
     const rect = dom.minimapCard.getBoundingClientRect();
     const relX = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const relY = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
-    const px = relX * state.cityMeta.canvas_px;
-    const py = relY * state.cityMeta.canvas_px;
+    const [mx0, my0, mx1, my1] = getMinimapBounds();
+    const px = mx0 + relX * (mx1 - mx0);
+    const py = my0 + relY * (my1 - my0);
     state.map.panTo(pxToLatLng(px, py), { animate: false });
   }
 
@@ -1109,14 +1376,25 @@
     state.stylesData = stylesData;
     state.places = placesData.landmarks || [];
     state.neighborhoods = (placesData.neighborhoods || []).filter((n) => isValidName(n.name));
-    state.buildings = (placesData.buildings || [])
-      .filter((b) => isValidName(b.name))
-      .map((b) => ({
-        ...b,
-        name: String(b.name).trim(),
-        class: isValidName(b.class) ? String(b.class).trim().toLowerCase() : "building"
-      }));
-    state.majorRoads = (placesData.major_roads || []).filter((r) => isValidName(r.name));
+    state.placesSharded = Boolean(placesData.sharded && placesData.sector_shards);
+    state.sectorShardsIndex = state.placesSharded ? placesData.sector_shards : null;
+    if (state.placesSharded) {
+      state.buildings = [];
+      state.majorRoads = [];
+      state.buildingsTotal = Number(placesData.buildings_total || 0);
+      state.majorRoadsTotal = Number(placesData.major_roads_total || 0);
+    } else {
+      state.buildings = (placesData.buildings || [])
+        .filter((b) => isValidName(b.name))
+        .map((b) => ({
+          ...b,
+          name: String(b.name).trim(),
+          class: isValidName(b.class) ? String(b.class).trim().toLowerCase() : "building"
+        }));
+      state.majorRoads = (placesData.major_roads || []).filter((r) => isValidName(r.name));
+      state.buildingsTotal = state.buildings.length;
+      state.majorRoadsTotal = state.majorRoads.length;
+    }
 
     const validStyles = new Set((stylesData.styles || []).map((s) => s.id));
     state.activeStyleId =
@@ -1130,11 +1408,11 @@
 
     const counts = cityMeta.counts || {};
     dom.statusText.textContent = `${state.activeCity.areaLabel || "Downtown"} · ${(counts.buildings || 0).toLocaleString()} buildings · ${(counts.trees || 0).toLocaleString()} trees`;
-    dom.majorRoadsCount.textContent = `${state.majorRoads.length.toLocaleString()} highways & downtown arteries`;
+    dom.majorRoadsCount.textContent = `${state.majorRoadsTotal.toLocaleString()} highways & downtown arteries`;
     if (dom.neighborhoodsCount) {
       dom.neighborhoodsCount.textContent = `${state.neighborhoods.length.toLocaleString()} zoom-adaptive districts`;
     }
-    dom.namedBuildingsCount.textContent = `${state.buildings.length.toLocaleString()} officially named buildings`;
+    dom.namedBuildingsCount.textContent = `${state.buildingsTotal.toLocaleString()} officially named buildings`;
     dom.attributionBar.textContent = cityMeta.attribution || "Overture Maps · USGS 3DEP";
     dom.aboutTileStats.textContent = `${cityMeta.canvas_px} × ${cityMeta.canvas_px} px (z${cityMeta.min_zoom}–z${cityMeta.max_zoom})`;
     if (cityMeta.camera_orientation) {
@@ -1157,18 +1435,26 @@
     });
     state.map = map;
 
+    const rb = Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4
+      ? cityMeta.rendered_bounds_px
+      : [0, 0, canvasPx, canvasPx];
     const mapBounds = L.latLngBounds(
-      map.unproject([0, canvasPx], maxZ),
-      map.unproject([canvasPx, 0], maxZ)
+      map.unproject([rb[0], rb[3]], maxZ),
+      map.unproject([rb[2], rb[1]], maxZ)
     );
-    map.setMaxBounds(mapBounds.pad(0.12));
+    map.setMaxBounds(mapBounds.pad(0.18));
 
     const startCenter = initialUrl.at
       ? [initialUrl.at.px, initialUrl.at.py]
-      : state.activeCity.defaultCenterPx || [canvasPx / 2, canvasPx / 2];
+      : state.activeCity.defaultCenterPx || getCanvasCenterPx();
+    const rbSpan = Math.max(rb[2] - rb[0], rb[3] - rb[1]);
+    const autoStartZoom = Math.max(
+      cityMeta.min_zoom,
+      Math.min(maxZ, maxZ - Math.max(1, Math.round(Math.log2(Math.max(1, rbSpan / 2048))) - 1))
+    );
     const startZoom = initialUrl.at
       ? Math.max(cityMeta.min_zoom, Math.min(maxZ, initialUrl.at.z))
-      : getDefaultZoom();
+      : (typeof state.activeCity.defaultZoom === "number" ? state.activeCity.defaultZoom : autoStartZoom);
 
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
 
@@ -1181,6 +1467,14 @@
       (window.TinyWorldTraffic && dom.toggleTraffic) ||
       (window.TinyWorldTransit && dom.toggleTransit && state.geoProjector);
     const sharedAssets = needMotionAssets ? createSharedMotionAssets(base, cityMeta) : null;
+    state.sharedMotion = sharedAssets;
+    if (sharedAssets) {
+      const vp0 = getViewportPixelBounds();
+      if (vp0) sharedAssets.updateViewport(vp0[0], vp0[1], vp0[2], vp0[3]);
+    }
+    if (state.placesSharded) {
+      syncPlaceShardsForViewport();
+    }
 
     if (window.TinyWorldTraffic && dom.toggleTraffic) {
       state.showTraffic = dom.toggleTraffic.checked;
@@ -1330,10 +1624,16 @@
       rebuildLandmarkMarkers();
       rebuildNeighborhoodMarkers();
       updateMinimapViewport();
+      const vp = getViewportPixelBounds();
+      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
+      if (state.placesSharded) syncPlaceShardsForViewport();
       syncUrlState();
     });
     map.on("moveend", () => {
       updateMinimapViewport();
+      const vp = getViewportPixelBounds();
+      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
+      if (state.placesSharded) syncPlaceShardsForViewport();
       syncUrlState();
     });
 

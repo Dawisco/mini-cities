@@ -168,6 +168,10 @@
     }
 
     function sampleDepth(px, py) {
+      if (sharedAssets && typeof sharedAssets.sampleDepth === "function") {
+        const d = sharedAssets.sampleDepth(px, py);
+        if (d !== null && d !== undefined) return d;
+      }
       if (!depthArray || !depthMeta) return Infinity;
       const dRes = depthMeta.depth_res;
       const scale = dRes / depthMeta.canvas_px;
@@ -1069,11 +1073,12 @@
           sharedAssets.spriteMeta,
           sharedAssets.spriteSheet,
           sharedAssets.depth,
+          sharedAssets.manifest ? sharedAssets.manifest.catch(() => null) : Promise.resolve(null),
           fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
-        ]).then(([sMeta, sheetImg, depthObj, shapesData]) => [
+        ]).then(([sMeta, sheetImg, depthObj, manifestObj, shapesData]) => [
           sMeta,
           sheetImg,
-          depthObj,
+          depthObj || (manifestObj ? { meta: manifestObj, array: null } : null),
           shapesData
         ])
       : Promise.all([
@@ -1108,9 +1113,9 @@
         spriteMeta = sMeta;
         spriteSheet = sheetImg;
         martaShapes = shapesData;
-        if (depthObj && depthObj.array) {
+        if (depthObj && depthObj.meta) {
           depthMeta = depthObj.meta;
-          depthArray = depthObj.array;
+          depthArray = depthObj.array || null;
         }
         assetsReady = true;
         layoutDirty = true;

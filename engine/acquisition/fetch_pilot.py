@@ -18,6 +18,7 @@ from engine.io_utils import (
     atomic_write_json,
     bbox_fingerprint,
     cache_matches,
+    download_arcgis_image_tiled,
     stream_download,
     write_cache_manifest,
 )
@@ -203,12 +204,21 @@ def fetch_usgs_dem(
                 dims_box.append(f"{src.width}x{src.height}")
 
         try:
-            _, sha256_hex = stream_download(
+            _, sha256_hex = download_arcgis_image_tiled(
                 USGS_3DEP_EXPORT_URL,
                 out_path,
-                params=params,
-                timeout=(15.0, 60.0),
-                reject_html_json=True,
+                x_min=x_min,
+                y_min=y_min,
+                x_max=x_max,
+                y_max=y_max,
+                width_px=width_px,
+                height_px=height_px,
+                epsg=epsg,
+                pixel_type="F32",
+                interpolation="RSP_BilinearInterpolation",
+                max_tile_px=1536,
+                workers=2,
+                timeout=(15.0, 120.0),
                 validator=_validate_dem,
                 attempts=3,
             )

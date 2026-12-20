@@ -305,13 +305,29 @@ def _stitch_cells(
     max_zoom = int(pyr["max_zoom"])
     tile_ext = str(pyr["ext"])
 
+    min_tx = min(tx for tx, _ in cell_paths)
+    max_tx = max(tx for tx, _ in cell_paths)
+    min_ty = min(ty for _, ty in cell_paths)
+    max_ty = max(ty for _, ty in cell_paths)
+    rendered_bounds_px = [
+        min_tx * cell_px,
+        min_ty * cell_px,
+        (max_tx + 1) * cell_px,
+        (max_ty + 1) * cell_px,
+    ]
+    sector_cells = int(cfg.get("chunking", {}).get("sector_cells", grid_n))
+    rendered_sector_keys = sorted({cell_to_sector(tx, ty, sector_cells=sector_cells) for tx, ty in cell_paths})
+    rendered_sectors = [sector_id_str(sx, sy) for sx, sy in rendered_sector_keys]
+    use_sector_cache = bool(cfg.get("chunking", {}).get("sector_cache_dir"))
+
     previews_dir = resolve_path("output/previews")
     previews_dir.mkdir(parents=True, exist_ok=True)
     preview_full = previews_dir / f"{city_id}_{style}_full.png"
     preview_detail = previews_dir / f"{city_id}_{style}_detail.png"
     minimap_path = city_tiles_root / "minimap.png"
     write_minimap = (style == "ligne_claire") or (not minimap_path.exists())
-    _build_previews_from_tiles(
+    focus_bounds = tuple(rendered_bounds_px) if rendered_cells < grid_n * grid_n else None
+    minimap_bounds_px = _build_previews_from_tiles(
         style_dir=style_tiles_dir,
         max_zoom=max_zoom,
         full_px=full_px,
@@ -323,6 +339,7 @@ def _stitch_cells(
         bg_fill=bg_fill,
         rendered_cells=list(cell_paths.keys()),
         cell_px=cell_px,
+        focus_bounds_px=focus_bounds,
     )
 
     # Project curated landmarks onto stitched full_px canvas
@@ -337,9 +354,19 @@ def _stitch_cells(
             "z_min_m": round(z_min_m, 2),
             "z_mean_rel_m": round(z_mean_rel, 2),
         }
-        _prepare_landmarks_rel(curated_in, scene_stub, resolve_path(cfg["outputs"]["dem"]), curated_rel_path)
+        if use_sector_cache and rendered_sector_keys:
+            lm_dem_path = resolve_path(resolve_sector_config(cfg, *rendered_sector_keys[0])["outputs"]["dem"])
+        else:
+            lm_dem_path = resolve_path(cfg["outputs"]["dem"])
+        _prepare_landmarks_rel(curated_in, scene_stub, lm_dem_path, curated_rel_path)
+        rendered_cell_set = set(cell_paths.keys())
         for lm in json.loads(curated_rel_path.read_text(encoding="utf-8")):
             px, py = _project_from_basis(affine_basis, float(lm["x_rel"]), float(lm["y_rel"]), float(lm["z_rel"]))
+            if rendered_cells < grid_n * grid_n:
+                cell_x = int(math.floor(px / cell_px))
+                cell_y = int(math.floor(py / cell_px))
+                if (cell_x, cell_y) not in rendered_cell_set:
+                    continue
             projected_landmarks.append({**lm, "px": px, "py": py})
 
     styles_path = city_tiles_root / "styles.json"
@@ -376,6 +403,13 @@ def _stitch_cells(
         "tile_px": 256,
         "max_zoom": max_zoom,
         "min_zoom": 0,
+        "grid_n": grid_n,
+        "sector_cells": sector_cells,
+        "cell_px": cell_px,
+        "rendered_sectors": rendered_sectors,
+        "rendered_bounds_px": rendered_bounds_px,
+        "minimap_bounds_px": list(minimap_bounds_px),
+        "tiles_version": f"4.0.{int(time.time())}",
         "world_span_m": world_span_m,
         "crs_metric": cfg["crs_metric"],
         "origin_utm": [round(global_cx, 3), round(global_cy, 3)],
@@ -392,7 +426,7 @@ def _stitch_cells(
         "buildings": list(buildings_owned.values()),
     }
     atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
-    overlay_summary = update_city_overlays(cfg, city_tiles_root)
+    overlay_summary = update_city_overlays(cfg, city_tiles_root, rendered_cells=list(cell_paths.keys()))
 
     tiles_mb = sum(p.stat().st_size for p in style_tiles_dir.rglob(f"*.{tile_ext}")) / (1024 * 1024)
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")

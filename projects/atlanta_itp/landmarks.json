@@ -191,5 +191,69 @@
     "lat": 33.7490,
     "z_offset_m": 45.0,
     "description": "1930 Art Deco municipal tower on Trinity Avenue across from the Georgia State Capitol."
+  },
+  {
+    "id": "bank-of-america-plaza",
+    "name": "Bank of America Plaza",
+    "category": "landmark",
+    "lon": -84.3863,
+    "lat": 33.7709,
+    "z_offset_m": 220.0,
+    "height_ft": 1023,
+    "description": "Tallest building in Atlanta and the Southeast (1,023 ft), crowned by an illuminated pyramid spire between Downtown and Midtown."
+  },
+  {
+    "id": "fox-theatre",
+    "name": "Fox Theatre",
+    "category": "landmark",
+    "lon": -84.3858,
+    "lat": 33.7725,
+    "z_offset_m": 28.0,
+    "description": "Historic 1929 Moorish-style movie palace and performing arts landmark on Peachtree Street."
+  },
+  {
+    "id": "georgia-tech",
+    "name": "Georgia Tech (Tech Tower)",
+    "category": "landmark",
+    "lon": -84.3948,
+    "lat": 33.7724,
+    "z_offset_m": 32.0,
+    "description": "Historic 1888 Romanesque Revival centerpiece of the Georgia Institute of Technology campus."
+  },
+  {
+    "id": "piedmont-park",
+    "name": "Piedmont Park",
+    "category": "park",
+    "lon": -84.3738,
+    "lat": 33.7851,
+    "z_offset_m": 2.0,
+    "description": "Expansive Midtown urban park bordering the Atlanta Botanical Garden and the BeltLine Eastside Trail."
+  },
+  {
+    "id": "ponce-city-market",
+    "name": "Ponce City Market",
+    "category": "landmark",
+    "lon": -84.3656,
+    "lat": 33.7728,
+    "z_offset_m": 36.0,
+    "description": "Restored 1926 Sears, Roebuck & Co. brick landmark converted into a bustling food hall, offices, and BeltLine anchor."
+  },
+  {
+    "id": "colony-square",
+    "name": "Colony Square",
+    "category": "landmark",
+    "lon": -84.3834,
+    "lat": 33.7867,
+    "z_offset_m": 90.0,
+    "description": "Mixed-use Midtown plaza and office complex anchoring Peachtree Street near 14th Street."
+  },
+  {
+    "id": "high-museum-of-art",
+    "name": "High Museum of Art",
+    "category": "landmark",
+    "lon": -84.3855,
+    "lat": 33.7901,
+    "z_offset_m": 26.0,
+    "description": "Premier art museum in Midtown featuring Richard Meier and Renzo Piano's bright white modernist galleries."
   }
 ]

@@ -28,6 +28,7 @@ from engine.io_utils import (
     atomic_write_json,
     bbox_fingerprint,
     cache_matches,
+    download_arcgis_image_tiled,
     http_get_json,
     read_cache_manifest,
     stream_download,
@@ -133,12 +134,21 @@ def fetch_usgs_naip(
         used_url = USGS_NAIP_URLS[0]
         for idx_url, naip_url in enumerate(USGS_NAIP_URLS):
             try:
-                stream_download(
+                download_arcgis_image_tiled(
                     naip_url,
                     out_path,
-                    params=params,
+                    x_min=x_min,
+                    y_min=y_min,
+                    x_max=x_max,
+                    y_max=y_max,
+                    width_px=width_px,
+                    height_px=height_px,
+                    epsg=epsg,
+                    pixel_type="U8",
+                    interpolation="RSP_BilinearInterpolation",
+                    max_tile_px=1536,
+                    workers=2,
                     timeout=(15.0, 120.0),
-                    reject_html_json=True,
                     validator=_validate_naip,
                 )
                 dims, bands = info_box[-1]
@@ -521,9 +531,9 @@ def fetch_usgs_lidar_dsm(
     if out_dsm_path.exists() and not force_download:
         print(f"  [cached] LiDAR DSM: {width}x{height} px -> {out_dsm_path.name}")
     else:
-        if width * height > 25_000_000:
+        if width * height > 40_000_000:
             raise ValueError(
-                f"Requested DSM grid {width}x{height} ({width * height:,} px) exceeds 25M px cap; "
+                f"Requested DSM grid {width}x{height} ({width * height:,} px) exceeds 40M px cap; "
                 "rasterize DSM per sector instead."
             )
         t0 = time.perf_counter()

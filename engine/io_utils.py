@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
@@ -246,3 +248,148 @@ def stream_download(
             time.sleep(backoff_base_s * (2**attempt))
 
     raise RuntimeError(f"Download failed for {url}: {last_err}") from last_err
+
+
+def download_arcgis_image_tiled(
+    url: str,
+    dest: Path,
+    *,
+    x_min: float,
+    y_min: float,
+    x_max: float,
+    y_max: float,
+    width_px: int,
+    height_px: int,
+    epsg: int | str,
+    pixel_type: str = "F32",
+    interpolation: str = "RSP_BilinearInterpolation",
+    max_tile_px: int = 1536,
+    workers: int = 2,
+    timeout: tuple[float, float] = (15.0, 120.0),
+    validator: Callable[[Path], Any] | None = None,
+    attempts: int = 3,
+) -> tuple[Path, str]:
+    """Download an ArcGIS ImageServer GeoTIFF, tiling into <=max_tile_px sub-requests when large."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_bounds
+
+    base_params = {
+        "bboxSR": str(epsg),
+        "imageSR": str(epsg),
+        "format": "tiff",
+        "pixelType": pixel_type,
+        "interpolation": interpolation,
+        "f": "image",
+    }
+    if width_px <= max_tile_px and height_px <= max_tile_px:
+        params = {
+            **base_params,
+            "bbox": f"{x_min:.3f},{y_min:.3f},{x_max:.3f},{y_max:.3f}",
+            "size": f"{width_px},{height_px}",
+        }
+        return stream_download(
+            url,
+            dest,
+            params=params,
+            timeout=timeout,
+            reject_html_json=True,
+            validator=validator,
+            attempts=attempts,
+        )
+
+    nx = max(1, math.ceil(width_px / max_tile_px))
+    ny = max(1, math.ceil(height_px / max_tile_px))
+    col_edges = [round(i * width_px / nx) for i in range(nx + 1)]
+    row_edges = [round(j * height_px / ny) for j in range(ny + 1)]
+    span_x = x_max - x_min
+    span_y = y_max - y_min
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sub_jobs: list[tuple[int, int, int, int, Path, dict[str, str]]] = []
+    for jy in range(ny):
+        r0, r1 = row_edges[jy], row_edges[jy + 1]
+        sub_ymax = y_max - (r0 / height_px) * span_y
+        sub_ymin = y_max - (r1 / height_px) * span_y
+        for ix in range(nx):
+            c0, c1 = col_edges[ix], col_edges[ix + 1]
+            sub_xmin = x_min + (c0 / width_px) * span_x
+            sub_xmax = x_min + (c1 / width_px) * span_x
+            sub_tmp = dest.with_name(f".{dest.name}.tile_{ix}_{jy}.{os.getpid()}.tmp.tif")
+            sub_params = {
+                **base_params,
+                "bbox": f"{sub_xmin:.3f},{sub_ymin:.3f},{sub_xmax:.3f},{sub_ymax:.3f}",
+                "size": f"{c1 - c0},{r1 - r0}",
+            }
+            sub_jobs.append((c0, c1, r0, r1, sub_tmp, sub_params))
+
+    def _fetch_sub(job: tuple[int, int, int, int, Path, dict[str, str]]):
+        c0, c1, r0, r1, sub_tmp, sub_params = job
+
+        def _check_sub(p: Path) -> None:
+            with rasterio.open(p) as s:
+                if s.width != (c1 - c0) or s.height != (r1 - r0):
+                    raise RuntimeError(
+                        f"Sub-tile size mismatch: got {s.width}x{s.height}, expected {c1 - c0}x{r1 - r0}"
+                    )
+
+        stream_download(
+            url,
+            sub_tmp,
+            params=sub_params,
+            timeout=timeout,
+            reject_html_json=True,
+            validator=_check_sub,
+            attempts=attempts,
+        )
+        return job
+
+    tmp_merged = dest.with_name(f".{dest.name}.merged.{os.getpid()}.tmp.tif")
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(sub_jobs)))) as pool:
+            futs = [pool.submit(_fetch_sub, job) for job in sub_jobs]
+            for fut in as_completed(futs):
+                fut.result()
+
+        first_tmp = sub_jobs[0][4]
+        with rasterio.open(first_tmp) as first_src:
+            band_count = first_src.count
+            dtype = first_src.dtypes[0]
+            nodata = first_src.nodata
+            crs_out = first_src.crs or f"EPSG:{epsg}"
+
+        mosaic = np.zeros((band_count, height_px, width_px), dtype=dtype)
+        for c0, c1, r0, r1, sub_tmp, _ in sub_jobs:
+            with rasterio.open(sub_tmp) as s:
+                mosaic[:, r0:r1, c0:c1] = s.read()
+
+        profile = {
+            "driver": "GTiff",
+            "width": width_px,
+            "height": height_px,
+            "count": band_count,
+            "dtype": dtype,
+            "crs": crs_out,
+            "transform": from_bounds(x_min, y_min, x_max, y_max, width_px, height_px),
+            "compress": "deflate",
+        }
+        if nodata is not None:
+            profile["nodata"] = nodata
+
+        with rasterio.open(tmp_merged, "w", **profile) as dst:
+            dst.write(mosaic)
+
+        if validator is not None:
+            validator(tmp_merged)
+
+        hasher = hashlib.sha256()
+        with tmp_merged.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                hasher.update(chunk)
+        os.replace(tmp_merged, dest)
+        return dest, hasher.hexdigest()
+    finally:
+        tmp_merged.unlink(missing_ok=True)
+        for _, _, _, _, sub_tmp, _ in sub_jobs:
+            sub_tmp.unlink(missing_ok=True)
+

@@ -6,10 +6,10 @@
       "id": "atlanta",
       "name": "Atlanta",
       "title": "Tiny World: Atlanta",
-      "areaLabel": "Downtown Atlanta",
+      "areaLabel": "Downtown & Midtown Atlanta",
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
-      "centerLatLon": [33.7565, -84.393]
+      "centerLatLon": [33.7705, -84.3885]
     },
     {
       "id": "pensacola",

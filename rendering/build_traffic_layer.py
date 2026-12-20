@@ -20,6 +20,12 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
+from engine.sectors import (
+    parse_sector_id,
+    resolve_sector_config,
+    sector_cell_coords,
+    sector_id_str,
+)
 from rendering.build_city_chunks import (
     _cell_clip_bbox_metric,
     _compute_global_frame,
@@ -234,6 +240,7 @@ def _build_directed_lane(
     depth_mode: str = "global",
     grid_n: int = 1,
     world_span_m: float = 0.0,
+    bounds_px: tuple[float, float, float, float] | None = None,
 ) -> dict | None:
     """Offset a 3D centerline to a right-hand lane and project to canvas + metric camera depth."""
     n = len(coords)
@@ -272,12 +279,13 @@ def _build_directed_lane(
     world_pts: list[list[float]] = []
     cum_m = 0.0
     in_bounds = 0
+    bx0, by0, bx1, by1 = bounds_px if bounds_px is not None else (0.0, 0.0, float(canvas_px), float(canvas_px))
     for idx, (wx, wy, wz, ang) in enumerate(offset_pts):
         if idx > 0:
             px_w, py_w = offset_pts[idx - 1][0], offset_pts[idx - 1][1]
             cum_m += math.hypot(wx - px_w, wy - py_w)
         px, py = _project_from_basis(basis, wx, wy, wz)
-        if -24.0 <= px <= canvas_px + 24.0 and -24.0 <= py <= canvas_px + 24.0:
+        if bx0 - 24.0 <= px <= bx1 + 24.0 and by0 - 24.0 <= py <= by1 + 24.0:
             in_bounds += 1
         cam_d_m = compute_camera_depth_m(
             wx,
@@ -323,11 +331,24 @@ def _classify_endpoint(
     d_bias: float,
     core_w: float,
     core_h: float,
+    bounds_px: tuple[float, float, float, float] | None = None,
 ) -> tuple[bool, bool]:
     """Return (is_hidden, is_perimeter) for a lane endpoint."""
     wx, wy = float(world_pt[0]), float(world_pt[1])
-    is_perimeter = abs(wx) >= (core_w * 0.5 - 25.0) or abs(wy) >= (core_h * 0.5 - 25.0)
     px, py, cam_d_m = float(pt[0]), float(pt[1]), float(pt[2])
+    if bounds_px is not None:
+        bx0, by0, bx1, by1 = bounds_px
+        is_perimeter = px <= bx0 + 24.0 or px >= bx1 - 24.0 or py <= by0 + 24.0 or py >= by1 - 24.0
+        if px < bx0 + 12.0 or px > bx1 - 12.0 or py < by0 + 12.0 or py > by1 - 12.0:
+            is_occluded = True
+        else:
+            d_res = depth_m.shape[0]
+            ix = min(d_res - 1, max(0, int(round((px - bx0) * (d_res / max(1.0, bx1 - bx0))))))
+            iy = min(d_res - 1, max(0, int(round((py - by0) * (d_res / max(1.0, by1 - by0))))))
+            is_occluded = cam_d_m > float(depth_m[iy, ix]) + d_bias + 1.2
+        return (is_occluded or is_perimeter), is_perimeter
+
+    is_perimeter = abs(wx) >= (core_w * 0.5 - 25.0) or abs(wy) >= (core_h * 0.5 - 25.0)
     if px < 12.0 or px > canvas_px - 12.0 or py < 12.0 or py > canvas_px - 12.0:
         is_occluded = True
     else:
@@ -345,6 +366,7 @@ def _build_and_prune_lane_graph(
     canvas_px: int,
     d_bias: float,
     core_size_m: list[float],
+    bounds_px: tuple[float, float, float, float] | None = None,
 ) -> tuple[list[dict], dict]:
     """Connect 3D lane intersections and iteratively prune open-view dead-ends and orphans."""
     n = len(lanes)
@@ -448,11 +470,11 @@ def _build_and_prune_lane_graph(
         next_raw[i].sort(key=lambda item: item[2], reverse=True)
 
     start_cls = [
-        _classify_endpoint(ln["pts"][0], ln["world_pts"][0], depth_m, canvas_px, d_bias, core_w, core_h)
+        _classify_endpoint(ln["pts"][0], ln["world_pts"][0], depth_m, canvas_px, d_bias, core_w, core_h, bounds_px=bounds_px)
         for ln in lanes
     ]
     end_cls = [
-        _classify_endpoint(ln["pts"][-1], ln["world_pts"][-1], depth_m, canvas_px, d_bias, core_w, core_h)
+        _classify_endpoint(ln["pts"][-1], ln["world_pts"][-1], depth_m, canvas_px, d_bias, core_w, core_h, bounds_px=bounds_px)
         for ln in lanes
     ]
     start_hidden = [c[0] for c in start_cls]
@@ -676,6 +698,356 @@ def _run_blender_calibrated_depth(
     master.save(out_16_path, format="PNG")
 
 
+def _extract_lanes_from_scene(
+    scene_data: dict,
+    basis: dict,
+    z_mean_rel: float,
+    canvas_px: int,
+    depth_mode: str,
+    depth_grid_n: int,
+    world_span_m: float,
+    bounds_px: tuple[float, float, float, float] | None = None,
+) -> list[dict]:
+    roads = [r for r in scene_data.get("roads", []) if r.get("group") == "road_major"]
+    local_segs = list(scene_data.get("local_roads") or [])
+    oneway_classes = {"motorway", "motorway_link", "trunk_link"}
+    mway_main_segs = [
+        {**r, "tier": "motorway"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() == "motorway"
+    ]
+    mway_link_segs = [
+        {**r, "tier": "motorway_link"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() in {"motorway_link", "trunk_link"}
+    ]
+    surface_segs = [
+        {**r, "tier": "arterial"}
+        for r in roads
+        if str(r.get("road_class") or "").lower() not in oneway_classes
+    ] + [{**r, "tier": "local"} for r in local_segs]
+    tram_segs = [{**r, "tier": "tram"} for r in (scene_data.get("tram_lines") or [])]
+
+    lanes: list[dict] = []
+    lane_idx = 0
+
+    for item in _merge_road_segments(mway_main_segs, directed_only=True, min_len_m=30.0):
+        lvl = item["level"]
+        coords = item["coords"]
+        for off in (-1.8, 1.8):
+            lane = _build_directed_lane(
+                f"lane_{lane_idx:04d}", "motorway", lvl, coords,
+                offset_right_m=off, speed_mps=19.0, basis=basis,
+                z_mean_rel=z_mean_rel, canvas_px=canvas_px,
+                depth_mode=depth_mode, grid_n=depth_grid_n,
+                world_span_m=world_span_m, bounds_px=bounds_px,
+            )
+            if lane:
+                lanes.append(lane)
+                lane_idx += 1
+
+    for item in _merge_road_segments(mway_link_segs, directed_only=True, min_len_m=30.0):
+        lane = _build_directed_lane(
+            f"lane_{lane_idx:04d}", "motorway", item["level"], item["coords"],
+            offset_right_m=0.0, speed_mps=14.0, basis=basis,
+            z_mean_rel=z_mean_rel, canvas_px=canvas_px,
+            depth_mode=depth_mode, grid_n=depth_grid_n,
+            world_span_m=world_span_m, bounds_px=bounds_px,
+        )
+        if lane:
+            lanes.append(lane)
+            lane_idx += 1
+
+    for surf_i, item in enumerate(_merge_road_segments(surface_segs, directed_only=False, min_len_m=28.0)):
+        lvl = item["level"]
+        coords = item["coords"]
+        kind = "arterial" if item["tier"] == "arterial" else "local"
+        off_m = 2.0 if kind == "arterial" else 1.45
+        spd = 9.5 if kind == "arterial" else 8.0
+        pair_key = f"surf_{surf_i}"
+        for direction_coords in (coords, list(reversed(coords))):
+            lane = _build_directed_lane(
+                f"lane_{lane_idx:04d}", kind, lvl, direction_coords,
+                offset_right_m=off_m, speed_mps=spd, basis=basis,
+                z_mean_rel=z_mean_rel, canvas_px=canvas_px, pair_key=pair_key,
+                depth_mode=depth_mode, grid_n=depth_grid_n,
+                world_span_m=world_span_m, bounds_px=bounds_px,
+            )
+            if lane:
+                lanes.append(lane)
+                lane_idx += 1
+
+    for item in _merge_road_segments(tram_segs, directed_only=False, min_len_m=30.0):
+        lane = _build_directed_lane(
+            f"lane_{lane_idx:04d}", "tram", item["level"], item["coords"],
+            offset_right_m=0.0, speed_mps=7.5, basis=basis,
+            z_mean_rel=z_mean_rel, canvas_px=canvas_px,
+            depth_mode=depth_mode, grid_n=depth_grid_n,
+            world_span_m=world_span_m, bounds_px=bounds_px,
+        )
+        if lane:
+            lanes.append(lane)
+            lane_idx += 1
+    return lanes
+
+
+def _run_blender_sector_calibrated_depth(
+    sec_cfg: dict,
+    cells: list[tuple[int, int]],
+    grid_n: int,
+    sector_cells: int,
+    sx: int,
+    sy: int,
+    style: str,
+    world_span_m: float,
+    depth_res: int,
+    out_16_path: Path,
+    workers: int,
+    resume: bool = True,
+) -> None:
+    blender_script = resolve_path("rendering/blender/render_depth_calibrated.py")
+    depth_dir = out_16_path.parent
+    cell_dir = depth_dir / "_cells_cal"
+    cell_dir.mkdir(parents=True, exist_ok=True)
+    halo_m = float(sec_cfg.get("chunking", {}).get("cell_halo_m", 220.0))
+    cell_res = max(64, depth_res // sector_cells)
+    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(sec_cfg)
+    x0_cell = sx * sector_cells
+    y0_cell = sy * sector_cells
+
+    def _run_cell(tx: int, ty: int) -> tuple[int, int, Path]:
+        c_out = cell_dir / f"cal_{tx}_{ty}.png"
+        c_log = cell_dir / f"cal_{tx}_{ty}_log.json"
+        if resume and c_out.exists() and c_out.stat().st_size > 100 and c_log.exists():
+            try:
+                if json.loads(c_log.read_text(encoding="utf-8")).get("status") == "ok":
+                    return tx, ty, c_out
+            except Exception:
+                pass
+        clip_bbox = _cell_clip_bbox_metric(
+            tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+        )
+        c_scene = cell_dir / f"tmp_scene_{tx}_{ty}.json"
+        try:
+            export_scene(
+                sec_cfg,
+                clip_bbox_metric=clip_bbox,
+                origin_override=(global_cx, global_cy),
+                z_min_override=z_min_m,
+                z_mean_override=z_mean_rel,
+                out_path_override=c_scene,
+            )
+            script_args = [
+                "--scene", str(c_scene),
+                "--style", style,
+                "--out", str(c_out),
+                "--world-span", str(world_span_m),
+                "--grid-n", str(grid_n),
+                "--single-cell", f"{tx},{ty}",
+                "--res", str(cell_res),
+                "--d-min", str(DEPTH_MIN_M),
+                "--d-max", str(DEPTH_MAX_M),
+            ]
+            run_blender_script(
+                blender_script,
+                script_args,
+                c_log,
+                timeout_s=600,
+                poll_interval_s=0.5,
+                error_label=f"Sector depth cell ({tx},{ty})",
+            )
+        finally:
+            c_scene.unlink(missing_ok=True)
+        return tx, ty, c_out
+
+    master = Image.new("I;16", (sector_cells * cell_res, sector_cells * cell_res), 0)
+    total = len(cells)
+    done = 0
+    with ThreadPoolExecutor(max_workers=max(1, min(3, workers))) as pool:
+        futs = [pool.submit(_run_cell, tx, ty) for tx, ty in cells]
+        for fut in as_completed(futs):
+            tx, ty, c_out = fut.result()
+            with Image.open(c_out) as cim:
+                master.paste(cim, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
+            done += 1
+            if done % 8 == 0 or done == total:
+                print(f"  [DEPTH] {done}/{total} cells calibrated", flush=True)
+    if master.width != depth_res:
+        master = master.resize((depth_res, depth_res), Image.Resampling.NEAREST)
+    out_16_path.parent.mkdir(parents=True, exist_ok=True)
+    master.save(out_16_path, format="PNG")
+
+
+def build_sector_traffic_layers(
+    config_path: str | Path,
+    city_id: str,
+    sector_specs: list[str],
+    style: str = "ligne_claire",
+    depth_res: int = 1024,
+    skip_depth: bool = False,
+    workers: int = 3,
+    resume: bool = True,
+) -> Path:
+    cfg = load_config(config_path)
+    chunk_cfg = cfg.get("chunking") or {}
+    grid_n = int(chunk_cfg.get("grid_n", 64))
+    sector_cells = int(chunk_cfg.get("sector_cells", 8))
+    cell_px = int(chunk_cfg.get("cell_px", 2048))
+    world_span_m = float(chunk_cfg.get("world_span_m", 32768.0))
+
+    city_tiles_root = resolve_path(f"output/tiles/{city_id}")
+    meta_path = city_tiles_root / "city_meta.json"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"Missing {meta_path}; stitch base tiles before building traffic layer.")
+    city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    canvas_px = int(city_meta["canvas_px"])
+    basis = city_meta["camera_projection"]
+    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+
+    depth_sec_dir = city_tiles_root / "_depth" / "sectors"
+    traffic_sec_dir = city_tiles_root / "traffic"
+    depth_sec_dir.mkdir(parents=True, exist_ok=True)
+    traffic_sec_dir.mkdir(parents=True, exist_ok=True)
+
+    for spec in sector_specs:
+        t0 = time.perf_counter()
+        sx, sy = parse_sector_id(spec, cfg)
+        sid = sector_id_str(sx, sy)
+        sec_cfg = resolve_sector_config(cfg, sx, sy)
+        cells = sector_cell_coords(sx, sy, sector_cells=sector_cells, grid_n=grid_n)
+        bx0 = sx * sector_cells * cell_px
+        by0 = sy * sector_cells * cell_px
+        bx1 = min(canvas_px, (sx + 1) * sector_cells * cell_px)
+        by1 = min(canvas_px, (sy + 1) * sector_cells * cell_px)
+        bounds_px = (float(bx0), float(by0), float(bx1), float(by1))
+
+        depth_16_path = depth_sec_dir / f"{sid}_depth_16.png"
+        depth_rg_path = depth_sec_dir / f"{sid}_depth_rg.png"
+        if not skip_depth:
+            print(f"Building calibrated {depth_res}x{depth_res} depth map for sector {sid} ({len(cells)} cells)...", flush=True)
+            _run_blender_sector_calibrated_depth(
+                sec_cfg, cells, grid_n, sector_cells, sx, sy, style,
+                world_span_m, depth_res, depth_16_path, workers, resume=resume,
+            )
+        elif not depth_16_path.exists():
+            raise FileNotFoundError(f"--skip-depth passed but {depth_16_path} does not exist.")
+        _pack_depth_16_to_rg(depth_16_path, depth_rg_path)
+
+        # Compute metric clip bbox covering all cells in this sector
+        halo_m = float(chunk_cfg.get("cell_halo_m", 220.0))
+        minx = miny = float("inf")
+        maxx = maxy = float("-inf")
+        for tx, ty in cells:
+            cx0, cy0, cx1, cy1 = _cell_clip_bbox_metric(
+                tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+            )
+            minx, miny = min(minx, cx0), min(miny, cy0)
+            maxx, maxy = max(maxx, cx1), max(maxy, cy1)
+
+        tmp_scene = depth_sec_dir / f"tmp_traffic_{sid}.json"
+        try:
+            print(f"Exporting slim road/tram lanes for sector {sid}...", flush=True)
+            exported_path = export_scene(
+                sec_cfg,
+                clip_bbox_metric=(minx, miny, maxx, maxy),
+                origin_override=(global_cx, global_cy),
+                z_min_override=z_min_m,
+                z_mean_override=z_mean_rel,
+                out_path_override=tmp_scene,
+                layers={"roads", "local_roads", "tram_lines", "water"},
+            )
+            scene_data = json.loads(exported_path.read_text(encoding="utf-8"))
+        finally:
+            tmp_scene.unlink(missing_ok=True)
+
+        lanes = _extract_lanes_from_scene(
+            scene_data, basis, z_mean_rel, canvas_px,
+            depth_mode="cell_local", depth_grid_n=grid_n,
+            world_span_m=world_span_m, bounds_px=bounds_px,
+        )
+        depth_m = _unpack_rg_depth(depth_rg_path, DEPTH_MIN_M, DEPTH_MAX_M)
+        core_size_m = list(scene_data.get("core_size_m") or [world_span_m, world_span_m])
+        lanes, graph_stats = _build_and_prune_lane_graph(
+            lanes, depth_m, canvas_px, DEPTH_BIAS_M, core_size_m, bounds_px=bounds_px
+        )
+        assert graph_stats["open_dead_ends"] == 0, f"Sector {sid} open dead ends remain: {graph_stats}"
+        assert graph_stats["open_orphans"] == 0, f"Sector {sid} open orphans remain: {graph_stats}"
+
+        shard_payload = {
+            "sector_id": sid,
+            "sx": sx,
+            "sy": sy,
+            "city_id": city_id,
+            "canvas_px": canvas_px,
+            "world_span_m": world_span_m,
+            "bounds_px": [bx0, by0, bx1, by1],
+            "depth_map": f"_depth/sectors/{sid}_depth_rg.png",
+            "depth_res": depth_res,
+            "depth_min_m": DEPTH_MIN_M,
+            "depth_max_m": DEPTH_MAX_M,
+            "depth_bias_m": DEPTH_BIAS_M,
+            "depth_mode": "cell_local",
+            "depth_grid_n": grid_n,
+            "lanes": lanes,
+        }
+        shard_path = traffic_sec_dir / f"{sid}.json"
+        atomic_write_json(shard_payload_path := shard_path, shard_payload, compact=True)
+        by_kind: dict[str, int] = {}
+        for ln in lanes:
+            by_kind[ln["kind"]] = by_kind.get(ln["kind"], 0) + 1
+        print(
+            f"[SECTOR TRAFFIC OK] {shard_payload_path} ({len(lanes)} lanes: {by_kind}, graph={graph_stats}) in {time.perf_counter() - t0:.1f}s",
+            flush=True,
+        )
+
+    # Rebuild manifest across all existing sector shards
+    sectors_index: dict[str, dict] = {}
+    for p in sorted(traffic_sec_dir.glob("s_*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            sid_k = d["sector_id"]
+            sectors_index[sid_k] = {
+                "id": sid_k,
+                "sx": int(d["sx"]),
+                "sy": int(d["sy"]),
+                "bounds_px": d["bounds_px"],
+                "traffic_file": f"traffic/{p.name}",
+                "depth_map": d["depth_map"],
+                "depth_res": int(d["depth_res"]),
+                "depth_min_m": float(d["depth_min_m"]),
+                "depth_max_m": float(d["depth_max_m"]),
+                "depth_bias_m": float(d["depth_bias_m"]),
+                "depth_mode": d.get("depth_mode", "cell_local"),
+                "depth_grid_n": int(d.get("depth_grid_n", grid_n)),
+                "lane_count": len(d.get("lanes", [])),
+            }
+        except Exception:
+            continue
+
+    manifest_path = city_tiles_root / "traffic_manifest.json"
+    atomic_write_json(
+        manifest_path,
+        {
+            "city_id": city_id,
+            "mode": "sectored",
+            "canvas_px": canvas_px,
+            "world_span_m": world_span_m,
+            "grid_n": grid_n,
+            "sector_cells": sector_cells,
+            "cell_px": cell_px,
+            "depth_min_m": DEPTH_MIN_M,
+            "depth_max_m": DEPTH_MAX_M,
+            "depth_bias_m": DEPTH_BIAS_M,
+            "depth_mode": "cell_local",
+            "depth_grid_n": grid_n,
+            "sectors": sectors_index,
+        },
+        indent=2,
+    )
+    print(f"[MANIFEST OK] {manifest_path} ({len(sectors_index)} sector(s))", flush=True)
+    return manifest_path
+
+
 def build_traffic_layer(
     config_path: str | Path,
     city_id: str,
@@ -880,8 +1252,22 @@ def main() -> None:
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--depth-res", type=int, default=1024)
     parser.add_argument("--skip-depth", action="store_true")
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument("--sector", nargs="*", default=[], help="Optional sector IDs (e.g. s_3_4) for chunked R11+W6 mode")
+    parser.add_argument("--workers", type=int, default=3)
     args = parser.parse_args()
+    if args.sector:
+        build_sector_traffic_layers(
+            config_path=args.config,
+            city_id=args.city_id,
+            sector_specs=args.sector,
+            style=args.style,
+            depth_res=args.depth_res,
+            skip_depth=args.skip_depth,
+            workers=args.workers,
+            resume=not args.no_resume,
+        )
+        return
     build_traffic_layer(
         config_path=args.config,
         city_id=args.city_id,

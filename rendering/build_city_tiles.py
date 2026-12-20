@@ -292,41 +292,67 @@ def _build_previews_from_tiles(
     bg_fill: tuple[int, int, int] = (203, 191, 169),
     rendered_cells: list[tuple[int, int]] | None = None,
     cell_px: int | None = None,
-) -> None:
-    """Build minimap (512px), full preview (1536px), and 1:1 detail crop from pyramid tiles."""
-    # Minimap (512x512) from z=1 (2x2 tiles = 512x512)
-    if minimap_path is not None:
-        z_mini = min(1, max_zoom)
-        n_mini = 2**z_mini
-        mini = _assemble_tile_region(style_dir, z_mini, 0, 0, n_mini, n_mini, tile_px, ext, bg_fill)
+    focus_bounds_px: tuple[int, int, int, int] | None = None,
+) -> tuple[int, int, int, int]:
+    """Build minimap (512px), full preview (1536px), and 1:1 detail crop from pyramid tiles.
+
+    Returns the pixel bounds [x0, y0, x1, y1] covered by minimap.png.
+    """
+    if focus_bounds_px is not None:
+        fx0, fy0, fx1, fy1 = (int(v) for v in focus_bounds_px)
+        fw = max(tile_px, fx1 - fx0)
+        fh = max(tile_px, fy1 - fy0)
+        side = max(fw, fh)
+        cx_f = (fx0 + fx1) // 2
+        cy_f = (fy0 + fy1) // 2
+        mx0 = max(0, min(full_px - side, cx_f - side // 2))
+        my0 = max(0, min(full_px - side, cy_f - side // 2))
+        mx1 = min(full_px, mx0 + side)
+        my1 = min(full_px, my0 + side)
+        minimap_bounds = (mx0, my0, mx1, my1)
+    else:
+        minimap_bounds = (0, 0, full_px, full_px)
+
+    def _assemble_bounds(bx0: int, by0: int, bx1: int, by1: int, target_px: int) -> Image.Image:
+        span = max(1, max(bx1 - bx0, by1 - by0))
+        desired_z_px = full_px * (target_px / span)
+        z_pick = max(0, min(max_zoom, int(math.ceil(math.log2(max(1.0, desired_z_px / tile_px))))))
+        scale = (tile_px * (2**z_pick)) / float(full_px)
+        sx0 = max(0, int(math.floor(bx0 * scale)))
+        sy0 = max(0, int(math.floor(by0 * scale)))
+        sx1 = min(tile_px * (2**z_pick), int(math.ceil(bx1 * scale)))
+        sy1 = min(tile_px * (2**z_pick), int(math.ceil(by1 * scale)))
+        tx0, ty0 = sx0 // tile_px, sy0 // tile_px
+        tx1 = max(tx0 + 1, (sx1 - 1) // tile_px + 1)
+        ty1 = max(ty0 + 1, (sy1 - 1) // tile_px + 1)
+        region = _assemble_tile_region(style_dir, z_pick, tx0, ty0, tx1, ty1, tile_px, ext, bg_fill)
         try:
-            if mini.size != (512, 512):
-                out_mini = mini.resize((512, 512), Image.Resampling.LANCZOS)
-                try:
-                    out_mini.save(minimap_path, format="PNG", optimize=True)
-                finally:
-                    out_mini.close()
-            else:
-                mini.save(minimap_path, format="PNG", optimize=True)
+            crop = region.crop((sx0 - tx0 * tile_px, sy0 - ty0 * tile_px, sx1 - tx0 * tile_px, sy1 - ty0 * tile_px))
+            try:
+                return crop.resize((target_px, target_px), Image.Resampling.LANCZOS)
+            finally:
+                crop.close()
+        finally:
+            region.close()
+
+    # Minimap (512x512) focused on rendered bounds
+    if minimap_path is not None:
+        mini = _assemble_bounds(*minimap_bounds, target_px=512)
+        try:
+            mini.save(minimap_path, format="PNG", optimize=True)
         finally:
             mini.close()
 
-    # Full preview (1536x1536) from z=3 (2048x2048, clamped to max_zoom)
-    z_full = min(3, max_zoom)
-    n_full = 2**z_full
-    full_img = _assemble_tile_region(style_dir, z_full, 0, 0, n_full, n_full, tile_px, ext, bg_fill)
+    # Full preview (1536x1536) focused on rendered bounds
+    full_img = _assemble_bounds(*minimap_bounds, target_px=1536)
     try:
-        resized = full_img.resize((1536, 1536), Image.Resampling.LANCZOS)
-        try:
-            resized.save(preview_full, format="PNG")
-        finally:
-            resized.close()
+        full_img.save(preview_full, format="PNG")
     finally:
         full_img.close()
 
     # 1:1 native detail crop (1200x900) stitched only from intersecting z=max_zoom tiles
-    cx_p = full_px // 2
-    cy_p = full_px // 2
+    cx_p = (minimap_bounds[0] + minimap_bounds[2]) // 2
+    cy_p = (minimap_bounds[1] + minimap_bounds[3]) // 2
     if rendered_cells and cell_px:
         center_cell = (cx_p // cell_px, cy_p // cell_px)
         if center_cell not in rendered_cells:
@@ -341,8 +367,8 @@ def _build_previews_from_tiles(
 
     crop_w = min(1200, full_px)
     crop_h = min(900, full_px)
-    left = max(0, min(full_px - crop_w, cx_p - 550))
-    top = max(0, min(full_px - crop_h, cy_p - 650))
+    left = max(0, min(full_px - crop_w, cx_p - crop_w // 2))
+    top = max(0, min(full_px - crop_h, cy_p - crop_h // 2))
     right = left + crop_w
     bottom = top + crop_h
 
@@ -360,6 +386,8 @@ def _build_previews_from_tiles(
             detail.close()
     finally:
         win.close()
+
+    return minimap_bounds
 
 
 def main() -> None:

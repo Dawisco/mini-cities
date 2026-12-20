@@ -159,7 +159,7 @@
         return content.trim();
       }
     }
-    return "3.6";
+    return "4.0";
   }
 
   window.TinyWorldGeo = {

@@ -45,6 +45,7 @@ detail_guides:
   naip_res_m: 2.25
   min_expected_ndsm_m: 5.0
   max_expected_ndsm_m: 500.0
+  min_dsm_coverage_pct: 80.0
 
 overture:
   release: "2026-11-18.0"

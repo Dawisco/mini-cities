@@ -572,9 +572,12 @@ def export_scene(
     z_min_override: float | None = None,
     z_mean_override: float | None = None,
     out_path_override: Path | None = None,
+    layers: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> Path:
     """Build centered metric scene JSON for headless Blender rendering (full or chunked cell)."""
     t_exp_start = time.perf_counter()
+    layer_set = set(layers) if layers is not None else None
+    traffic_only = layer_set is not None and layer_set.issubset({"roads", "local_roads", "tram_lines", "water"})
     project_id = cfg["project_id"]
     gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
     dem_path = resolve_path(cfg["outputs"]["dem"])
@@ -734,7 +737,7 @@ def export_scene(
     naip_inv = None
     naip_w = naip_h = 0
     to_naip = None
-    if naip_path is not None and naip_path.exists():
+    if not traffic_only and naip_path is not None and naip_path.exists():
         with rasterio.open(naip_path) as n_src:
             if n_src.count >= 4:
                 if guide_query_bbox is not None:
@@ -757,7 +760,7 @@ def export_scene(
     dsm_inv = None
     dsm_w = dsm_h = 0
     to_dsm = None
-    if dsm_path is not None and dsm_path.exists():
+    if not traffic_only and dsm_path is not None and dsm_path.exists():
         with rasterio.open(dsm_path) as ds_src:
             dsm_nodata = ds_src.nodata if ds_src.nodata is not None else -9999.0
             if guide_query_bbox is not None:
@@ -839,8 +842,23 @@ def export_scene(
         return "charcoal"
 
     # 2. Buildings & 3D building parts
-    buildings_gdf = _read("buildings")
-    parts_gdf = _read("building_parts")
+    if traffic_only:
+        buildings_out: list[dict] = []
+        parts_out: list[dict] = []
+        special_landmarks: list[dict] = []
+        named_buildings_out: list[dict] = []
+        building_polys_for_trees: list = []
+        lidar_height_upgraded = 0
+        lidar_penthouse_count = 0
+        roof_prop_total = 0
+        roof_style_counts: dict[str, int] = {}
+        roof_prop_kinds: dict[str, int] = {}
+        hero_tag_counts: dict[str, int] = {}
+        buildings_gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric)
+        parts_gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric)
+    else:
+        buildings_gdf = _read("buildings")
+        parts_gdf = _read("building_parts")
 
     # Pre-index child building_parts by parent building_id so hero towers get exact top anchors
     part_parent_indices: set = set()
@@ -1396,31 +1414,42 @@ def export_scene(
                     items.append(rec)
         return items, raw_polys
 
-    water_gdf = _read("water", clip_geoms=True)
-    water_out, water_polys_raw = _export_flat_polys(water_gdf)
-    water_union = unary_union(water_polys_raw).buffer(1.5) if water_polys_raw else None
-    large_water_polys = [wp for wp in water_polys_raw if wp.area >= 400.0]
-    water_union_large = unary_union(large_water_polys) if large_water_polys else None
+    water_out: list[dict] = []
+    water_polys_raw: list = []
+    water_union = None
+    water_union_large = None
+    if layer_set is None or "water" in layer_set:
+        water_gdf = _read("water", clip_geoms=True)
+        water_out, water_polys_raw = _export_flat_polys(water_gdf)
+        water_union = unary_union(water_polys_raw).buffer(1.5) if water_polys_raw else None
+        large_water_polys = [wp for wp in water_polys_raw if wp.area >= 400.0]
+        water_union_large = unary_union(large_water_polys) if large_water_polys else None
 
-    parks_land_gdf = _read("parks_land", clip_geoms=True)
-    if len(parks_land_gdf) > 0:
-        pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
-        pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
-        is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
-        plazas_gdf = parks_land_gdf[is_plaza_mask]
-        green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+    if traffic_only:
+        plazas_out: list[dict] = []
+        plaza_polys_raw: list = []
+        parks_out: list[dict] = []
+        park_polys_raw: list = []
     else:
-        plazas_gdf = parks_land_gdf
-        green_parks_gdf = parks_land_gdf
+        parks_land_gdf = _read("parks_land", clip_geoms=True)
+        if len(parks_land_gdf) > 0:
+            pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
+            pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
+            is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
+            plazas_gdf = parks_land_gdf[is_plaza_mask]
+            green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+        else:
+            plazas_gdf = parks_land_gdf
+            green_parks_gdf = parks_land_gdf
 
-    plazas_out, plaza_polys_raw = _export_flat_polys(plazas_gdf)
-    sub_parts = []
-    if plaza_polys_raw:
-        sub_parts.append(unary_union(plaza_polys_raw).buffer(0.25))
-    if water_polys_raw:
-        sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
-    park_subtract = unary_union(sub_parts) if sub_parts else None
-    parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract)
+        plazas_out, plaza_polys_raw = _export_flat_polys(plazas_gdf)
+        sub_parts = []
+        if plaza_polys_raw:
+            sub_parts.append(unary_union(plaza_polys_raw).buffer(0.25))
+        if water_polys_raw:
+            sub_parts.append(unary_union(water_polys_raw).buffer(0.20))
+        park_subtract = unary_union(sub_parts) if sub_parts else None
+        parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract)
 
     # 4. Line ribbons: roads, pedestrian, rail (with elevated bridge decks over wide water crossings)
     def _export_lines(gdf: gpd.GeoDataFrame, group_col: str | None = None) -> list[dict]:
@@ -1447,8 +1476,8 @@ def export_scene(
         return items
 
     roads_gdf = _read("roads", clip_geoms=False)
-    ped_gdf = _read("pedestrian", clip_geoms=False)
-    rail_gdf = _read("rail", clip_geoms=False)
+    ped_gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric) if traffic_only else _read("pedestrian", clip_geoms=False)
+    rail_gdf = _read("rail", clip_geoms=False) if (layer_set is None or "tram_lines" in layer_set or "rail" in layer_set) else gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=crs_metric)
 
     tunnels_skipped = {"roads": 0, "rail": 0, "pedestrian": 0}
     deck_step_m = 4.6
@@ -1660,9 +1689,56 @@ def export_scene(
         return items
 
     net_seg_m = 5.0
-    roads_out = _export_split_lines(surface_major_lines + elev_major_lines, trans_xy_by_lvl)
-    local_roads_out = _export_split_lines(surface_local_lines + elev_local_lines, trans_xy_by_lvl)
-    tram_lines_out = _export_split_lines([(ln, "", "tram", lvl) for ln, lvl in tram_split_lines], rail_trans_xy)
+    roads_out = _export_split_lines(surface_major_lines + elev_major_lines, trans_xy_by_lvl) if (layer_set is None or "roads" in layer_set) else []
+    local_roads_out = _export_split_lines(surface_local_lines + elev_local_lines, trans_xy_by_lvl) if (layer_set is None or "local_roads" in layer_set) else []
+    tram_lines_out = _export_split_lines([(ln, "", "tram", lvl) for ln, lvl in tram_split_lines], rail_trans_xy) if (layer_set is None or "tram_lines" in layer_set) else []
+
+    if traffic_only:
+        render_limits = cfg.get("render_limits", {})
+        scene_data = {
+            "project_id": project_id,
+            "city": cfg.get("city", ""),
+            "description": cfg.get("description", ""),
+            "biome": cfg.get("biome", "temperate"),
+            "max_total_cars": int(render_limits.get("max_total_cars", 1000)),
+            "crs_metric": crs_metric,
+            "origin_utm": [round(cx, 3), round(cy, 3)],
+            "core_size_m": [round(core_w, 2), round(core_h, 2)],
+            "buffered_size_m": [round(bmaxx - bminx, 2), round(bmaxy - bminy, 2)],
+            "z_min_m": round(z_min_m, 2),
+            "z_mean_rel_m": round(z_mean_rel, 2),
+            "terrain_grid": terrain_grid,
+            "buildings": [],
+            "building_parts": [],
+            "special_landmarks": [],
+            "named_buildings": [],
+            "roads": roads_out,
+            "local_roads": local_roads_out,
+            "tram_lines": tram_lines_out,
+            "roads_tris": [],
+            "roads_major_tris": [],
+            "elevated_roads_by_level": {},
+            "sidewalks_tris": [],
+            "rail_tris": [],
+            "elevated_rail_tris": [],
+            "bridge_piers": [],
+            "parks": [],
+            "plazas": [],
+            "plaza_props": [],
+            "parking_lots_tris": [],
+            "parked_cars": [],
+            "water": water_out,
+            "trees": [],
+        }
+        out_path = out_path_override or resolve_path(f"rendering/geometry/{project_id}_scene.json")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(scene_data, separators=(",", ":")), encoding="utf-8")
+        print(
+            f"Exported traffic-only scene JSON -> {out_path.name} ({round(out_path.stat().st_size / (1024 * 1024), 2)} MB) "
+            f"in {time.perf_counter() - t_exp_start:.1f}s: "
+            f"{len(roads_out)} major roads, {len(local_roads_out)} local roads, {len(tram_lines_out)} tram lines"
+        )
+        return out_path
 
     roads_round_bufs = [
         ln.buffer(hw, quad_segs=5, cap_style="round", join_style="round")

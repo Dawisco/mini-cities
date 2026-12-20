@@ -263,7 +263,15 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+    let sectoredMode = false;
+    let sectorFleets = new Map();
+    let unsubscribeSectors = null;
+
     function sampleDepth(px, py) {
+      if (sectoredMode && sharedAssets && typeof sharedAssets.sampleDepth === "function") {
+        const d = sharedAssets.sampleDepth(px, py);
+        return d === null || d === undefined ? Infinity : d;
+      }
       const dRes = trafficData.depth_res;
       const scale = dRes / trafficData.canvas_px;
       const ix = Math.min(dRes - 1, Math.max(0, Math.round(px * scale)));
@@ -272,6 +280,22 @@
     }
 
     function getStats() {
+      if (sectoredMode) {
+        let vc = 0;
+        let lc = 0;
+        sectorFleets.forEach((f) => {
+          vc += f.vehicles.length;
+          lc += f.lanes.length;
+        });
+        return {
+          vehicleCount: vc,
+          laneCount: lc,
+          sectorCount: sectorFleets.size,
+          visibleLastFrame,
+          frameCount,
+          enabled: isEnabled
+        };
+      }
       return {
         vehicleCount: vehicles.length,
         laneCount: trafficData ? trafficData.lanes.length : 0,
@@ -484,16 +508,13 @@
     }
 
     function shouldAnimate() {
-      return Boolean(
-        !destroyed &&
-          isEnabled &&
-          !isZooming &&
-          !document.hidden &&
-          trafficData &&
-          depthArray &&
-          spriteSheet &&
-          spriteMeta
-      );
+      if (destroyed || !isEnabled || isZooming || document.hidden || !spriteSheet || !spriteMeta) {
+        return false;
+      }
+      if (sectoredMode) {
+        return sectorFleets.size > 0;
+      }
+      return Boolean(trafficData && depthArray);
     }
 
     function stopLoop() {
@@ -572,17 +593,102 @@
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
+    function syncSectoredFleets() {
+      if (!sectoredMode || !sharedAssets || !spriteMeta) return;
+      const active = sharedAssets.getLoadedSectors();
+      const activeIds = new Set();
+      let changed = false;
+      for (const entry of active) {
+        activeIds.add(entry.id);
+        if (sectorFleets.has(entry.id)) continue;
+        const tData = entry.trafficData;
+        const lanesArr = tData.lanes || [];
+        const eLanes = { motorway: [], surface: [], all: [] };
+        for (let li = 0; li < lanesArr.length; li++) {
+          const ln = lanesArr[li];
+          if (!ln.start_hidden || ln.kind === "tram") continue;
+          eLanes.all.push(li);
+          if (ln.kind === "motorway") eLanes.motorway.push(li);
+          else eLanes.surface.push(li);
+        }
+        const fVehicles = buildFleet(lanesArr, spriteMeta.types || [], maxVehicles);
+        const fBuckets = new Array(lanesArr.length);
+        for (let i = 0; i < lanesArr.length; i++) fBuckets[i] = [];
+        sectorFleets.set(entry.id, {
+          id: entry.id,
+          trafficData: tData,
+          lanes: lanesArr,
+          entryLanes: eLanes,
+          vehicles: fVehicles,
+          laneBuckets: fBuckets
+        });
+        changed = true;
+      }
+      for (const sid of [...sectorFleets.keys()]) {
+        if (!activeIds.has(sid)) {
+          sectorFleets.delete(sid);
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      // Pick the first active fleet into the single-loop pool when 1 sector is active,
+      // or merge offsets across loaded sectors so the zero-alloc renderer handles all of them cleanly.
+      const mergedLanes = [];
+      const mergedVehicles = [];
+      const mergedEntries = { motorway: [], surface: [], all: [] };
+      let firstMeta = null;
+      sectorFleets.forEach((f) => {
+        if (!firstMeta) firstMeta = f.trafficData;
+        const base = mergedLanes.length;
+        for (let i = 0; i < f.lanes.length; i++) {
+          const ln = f.lanes[i];
+          mergedLanes.push({
+            ...ln,
+            next: (ln.next || []).map((e) => [e[0] + base, e[1], e[2]])
+          });
+        }
+        for (let i = 0; i < f.entryLanes.all.length; i++) mergedEntries.all.push(f.entryLanes.all[i] + base);
+        for (let i = 0; i < f.entryLanes.motorway.length; i++) mergedEntries.motorway.push(f.entryLanes.motorway[i] + base);
+        for (let i = 0; i < f.entryLanes.surface.length; i++) mergedEntries.surface.push(f.entryLanes.surface[i] + base);
+        for (let i = 0; i < f.vehicles.length; i++) {
+          const v = f.vehicles[i];
+          mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+        }
+      });
+      trafficData = firstMeta ? { ...firstMeta, lanes: mergedLanes } : null;
+      depthArray = firstMeta ? true : null;
+      entryLanes = mergedEntries;
+      vehicles = mergedVehicles;
+      laneBuckets = new Array(mergedLanes.length);
+      for (let i = 0; i < mergedLanes.length; i++) laneBuckets[i] = [];
+      drawPool = new Array(vehicles.length);
+      for (let i = 0; i < vehicles.length; i++) {
+        drawPool[i] = { sx: 0, sy: 0, camD: 0, row: 0, col: 0, alpha: 0 };
+      }
+      layoutDirty = true;
+      if (isEnabled && vehicles.length > 0) {
+        drawFrame(0);
+        startLoop();
+      }
+      if (typeof onReady === "function") {
+        onReady(getStats());
+      }
+    }
+
     const loadAssetsPromise = sharedAssets
       ? Promise.all([
-          sharedAssets.trafficData,
+          sharedAssets.manifest ? sharedAssets.manifest.catch(() => null) : Promise.resolve(null),
           sharedAssets.spriteMeta,
-          sharedAssets.spriteSheet,
-          sharedAssets.depth
-        ]).then(([tData, sMeta, sheetImg, depthObj]) => {
+          sharedAssets.spriteSheet
+        ]).then(async ([manifestObj, sMeta, sheetImg]) => {
+          if (manifestObj && manifestObj.mode === "sectored") {
+            return { mode: "sectored", sMeta, sheetImg };
+          }
+          const [tData, depthObj] = await Promise.all([sharedAssets.trafficData, sharedAssets.depth]);
           if (!tData || !depthObj || !depthObj.array) {
             throw new Error("Traffic assets unavailable");
           }
-          return [tData, sMeta, sheetImg, depthObj.array];
+          return { mode: "legacy", tData, sMeta, sheetImg, decodedDepth: depthObj.array };
         })
       : Promise.all([
           fetchJson(`${baseUrl}/traffic.json?v=${tv}`),
@@ -590,22 +696,31 @@
           loadImage(`sprites/vehicles_sheet.png?v=${v}`)
         ]).then(async ([tData, sMeta, sheetImg]) => {
           const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
-          return [
+          return {
+            mode: "legacy",
             tData,
             sMeta,
             sheetImg,
-            decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
-          ];
+            decodedDepth: decodeDepthRg(depthImg, tData.depth_res, tData.depth_min_m, tData.depth_max_m)
+          };
         });
 
     loadAssetsPromise
-      .then(([tData, sMeta, sheetImg, decodedDepth]) => {
+      .then((res) => {
         if (destroyed) return;
+        spriteMeta = res.sMeta;
+        spriteSheet = res.sheetImg;
 
+        if (res.mode === "sectored") {
+          sectoredMode = true;
+          unsubscribeSectors = sharedAssets.onSectorsChanged(syncSectoredFleets);
+          syncSectoredFleets();
+          return;
+        }
+
+        const tData = res.tData;
         trafficData = tData;
-        spriteMeta = sMeta;
-        spriteSheet = sheetImg;
-        depthArray = decodedDepth;
+        depthArray = res.decodedDepth;
         const lanesArr = tData.lanes || [];
         entryLanes = { motorway: [], surface: [], all: [] };
         for (let li = 0; li < lanesArr.length; li++) {
@@ -618,7 +733,7 @@
             entryLanes.surface.push(li);
           }
         }
-        vehicles = buildFleet(lanesArr, sMeta.types || [], maxVehicles);
+        vehicles = buildFleet(lanesArr, spriteMeta.types || [], maxVehicles);
         laneBuckets = new Array(lanesArr.length);
         for (let i = 0; i < lanesArr.length; i++) {
           laneBuckets[i] = [];
@@ -667,6 +782,7 @@
       destroy() {
         destroyed = true;
         stopLoop();
+        if (unsubscribeSectors) unsubscribeSectors();
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

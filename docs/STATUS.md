@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Rebranded to **Mini Cities** (`?v=4.1`) + added `README.md`; next: re-render `s_3_4` + `s_4_4` (`--workers 3`), stitch & verify, then Ring 1 `s_2_4` / `s_3_3`.
-- **Last Clean Commit:** `0b850d7` (ground-cover & park-road fixes; `s_3_4 + s_4_4` `128/4096` live prior to re-render)
+- **Active Item:** Milestone `7C`: `s_3_4 + s_4_4` (`128/4096`) re-rendered, stitched, traffic rebuilt & browser QA passed with `0b850d7` fixes; next: nightly batch render script + Ring 1 (`s_2_4` / `s_3_3`).
+- **Last Clean Commit:** `3f7fd1e` (`Mini Cities` rebrand + GitHub `origin/main` connected; `?v=4.1`)
 
 ---
 
@@ -34,9 +34,10 @@
 | --- | --- | --- | --- |
 | `data/sectors/atlanta_itp/s_4_4/` | `sector.gpkg` (`116.38 MB`, `44,029` bldgs, `79.7%` h), `sector_dem.tif` (`2872²`, `100%`), `sector_naip.tif` (`3829²` 4-band, `100%`), `sector_dsm.tif` (`5457×5744` `p95`, `99.88%` raw / `100%` fill, `216.3M` pts from `B2+B3`) | `7C` prep | `2026-12-20 8:22 AM` (`8` East Intown landmarks verified in `s_4_4`) |
 | `data/sectors/atlanta_itp/s_3_4/` | `sector.gpkg` (`140.69 MB`, `39,969` bldgs), `sector_dem.tif` (`2870²`), `sector_naip.tif` (`3827²` 4-band), `sector_dsm.tif` (`5458×5741` `p95`, `100%` cov, `176.6M` pts) | `7B` prep (`?v=4.0`) | `2026-12-19 10:53 PM` (all 7 Midtown landmarks verified in `s_3_4`) |
-| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`131072×131072` `64×64` master, `128/4096` cells `s_3_4+s_4_4`, `10,927` JPGs, `z=0..9`, `190.75 MB`) | `7C` (`?v=4.0`) | `2026-12-20 10:12 AM` (`36` landmarks, `1,526` sharded bldgs, `88` roads, `17` neighborhoods) |
-| `output/tiles/atlanta/_depth/sectors/` & `traffic/` | Calibrated RG16 depth (`1024²` ×2) + `s_3_4` (`961` lanes) & `s_4_4` (`1,045` lanes, `0` dead-ends/orphans, `64/64` single-pass depth reused) + `traffic_manifest.json` (`2` sectors) | `7C` (`?v=4.0`) | `2026-12-20 10:13 AM` (`s_4_4` built in `11s`, `2,006` live lanes) |
-| `output/tiles/atlanta/places/` | Sharded overlays: `s_3_4.json` (`1,083` bldgs, `62` roads) + `s_4_4.json` (`443` bldgs, `26` roads) + `places.json` index (`36` landmarks, `17` nbhds) | `7C` (`?v=4.0`) | `2026-12-20 10:17 AM` (`max_err=0.0049 px`, multi-sector DEM fix applied) |
+| `output/tiles/atlanta/_cells/ligne_claire/` | Re-rendered `128/128` cells (`s_3_4+s_4_4`, `384` PNGs + `128` `ok` logs, `0` leftover temps, `2048²` color + preview depth + `I;16` `_depth_cal.png`) | `0b850d7` / `3f7fd1e` | `2026-12-20` (`8078.5s` / `2h 14m 58s`, `render` min `16.04s` / med `96.81s` / mean `133.61s` / max `589.56s`) |
+| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`131072×131072` `64×64` master, `128/4096` cells `s_3_4+s_4_4`, `10,927` JPGs, `z=0..9`, `188.94 MB`) | `3f7fd1e` (`?v=4.1`) | `2026-12-20 3:29 PM` (`224.9s` stitch, `tiles_version: 4.0.1797798572`, browser QA passed) |
+| `output/tiles/atlanta/_depth/sectors/` & `traffic/` | Calibrated RG16 depth (`1024²` ×2) + `s_3_4` (`1,063` lanes, `11.2s`) & `s_4_4` (`974` lanes, `9.3s`), `0` dead-ends/orphans, `128/128` single-pass depth reused (`64/64` each) + `traffic_manifest.json` | `3f7fd1e` (`?v=4.1`) | `2026-12-20 3:30 PM` (`2,037` live lanes, `2,800` vehicles in UI) |
+| `output/tiles/atlanta/places/` | Sharded overlays: `s_3_4.json` (`1,082` bldgs, `62` roads) + `s_4_4.json` (`443` bldgs, `26` roads) + `places.json` index (`36` landmarks, `17` nbhds) | `3f7fd1e` (`?v=4.1`) | `2026-12-20 3:29 PM` (`max_err=0.0049 px`, `1,525` sharded bldgs) |
 | `output/tiles/atlanta_4x4_backup/` | Safety backup of original `4096×4096` PNG tiles (`ligne_claire` + `normal`) | `7A.1` (`64d0e30`) | `2026-12-19 8:31 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 | `data/original/marta_gtfs/google_transit.zip` & `.env` | Static GTFS cache + active `MARTA_API_KEY` (gitignored) | `ec4f378` | `2026-12-14` (`rail_status: active`, `~28` live trains) |
@@ -44,8 +45,8 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7C]` Re-render `s_3_4` + `s_4_4` first** (`--workers 3`, without `--resume` or clearing `_cells/ligne_claire/` first) so all `128` cells pick up grass-default NAIP terrain, road/sidewalk-cut parks, global `12 m` seam-snapped terrain, and no pink trees in `s_3_4`; then `--stitch-only`, rebuild `s_3_4`/`s_4_4` traffic shards (single-pass `_depth_cal.png` reused), and run seam QA.
-2. **`[7C]` Then continue Ring 1 rollout:** **`s_2_4` West Midtown** or **`s_3_3` NE Intown** (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
+1. **Nightly Batch Render Setup:** Build the zero-token overnight queue script (with `--resume`, optional morning cutoff, and temporary keep-awake lock) + Windows Task Scheduler instructions before launching more renders.
+2. **`[7C]` Continue Ring 1 Rollout:** Prep & queue **`s_2_4` West Midtown** or **`s_3_3` NE Intown** (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
 3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`; **Protomaps (`PMTiles`)** bookmarked for `8A` R2 deploy in `docs/ROADMAP.md`.
 
 ---
@@ -53,7 +54,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | Rebrand `Mini Cities` | Rebranded brand strings, JS globals, `localStorage`/meta keys, User-Agents, Blender world/module names, titles, and docs from `Tiny World` to `Mini Cities` (`?v=4.1`), updated local `city_meta.json`, and added `README.md` (local folder `Tiny World/` kept to preserve `.venv`) |
+| *(this)* | 2026-12-20 | `7C` Re-render Live | Re-rendered `128/128` `s_3_4+s_4_4` cells (`8078.5s`, `0b850d7` grass/road-cut-parks/`12m`-snapped seams + green-only trees), stitched `10,927` JPGs (`188.94 MB`, `224.9s`, `max_err=0.0049 px`), rebuilt traffic (`s_3_4`: `1,063` lanes, `s_4_4`: `974` lanes, `2,037` total, `128/128` single-pass depth reused, `0` dead-ends/orphans), live browser QA passed (`Mini Cities: Atlanta`, `0` console/HTTP errors, Ansley Park + Downtown + Capitol seam verified) |
+| `3f7fd1e` | 2026-12-20 | GitHub Connected | Connected `origin` (`Dawisco/mini-cities`), kept remote `README.md`, pushed `main` (`ce11239` `Mini Cities` rebrand, `?v=4.1`) |
 | `0b850d7` | 2026-12-20 | `7C` Ground & Park Fix | Reversed default terrain to grass green with NAIP smoothed-NDVI concrete layering (`TerrainCover` vertex attr), subtracted `roads`+`sidewalks` from `parks_land` with symmetric terrain refinement (`12 m` / `0.25 m` tol), snapped terrain grid to global `12 m` lattice (verified on Ansley Park `25,33`/`26,33` seam) |
 | `f439ffd` | 2026-12-20 | `7C` `s_4_4` Complete | Rendered `64/64` `s_4_4` cells (`--workers 3`, `6.40 GB` peak VRAM, `0` samples `>6.5 GB`), stitched `128/4096` (`10,927` JPGs, `190.75 MB`), built `s_4_4` traffic shard (`1,045` lanes, `0` dead-ends/orphans, `64/64` cal depth reused in `11s`), fixed multi-sector DEM sampling (`pullman-yards` `7.2m` & `zoo-atlanta` `1.2m`) & sharded `buildings_total`, browser QA passed (`36` landmarks, `17` nbhds, Capitol seam + `2,006` live lanes) |
 | `6f0b2bc` | 2026-12-20 | `7C` `s_4_4` Prep | Added multi-EPT LiDAR mosaicking (`GA_Statewide_B2/B3 + GA_Central_5 2018` = `100%` I-285), prepped `s_4_4` (`44,029` bldgs, `2872²` DEM, `3829²` NAIP, `5457×5744` `p95` DSM `99.88%` raw / `100%` fill, `216.3M` pts), added `8` verified East Intown landmarks (`36` total) |

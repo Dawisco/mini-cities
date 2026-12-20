@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import pyogrio
 import rasterio
+from rasterio.warp import Resampling, calculate_default_transform, reproject
 from shapely import make_valid
 from shapely.geometry import box
 
@@ -268,36 +269,33 @@ def _enrich_building_heights(
         "stadium", "transportation", "industrial", "warehouse",
     }
 
-    eff_heights: list[float] = []
-    h_sources: list[str] = []
-    for idx in out.index:
-        rh = raw_h.loc[idx]
-        fl = floors.loc[idx]
-        ph = parts_max.get(idx)
-        c_val = cls_s.loc[idx]
-        s_val = sub_s.loc[idx]
+    part_h = (
+        pd.to_numeric(pd.Series(out.index.map(parts_max), index=out.index), errors="coerce")
+        if parts_max
+        else pd.Series(np.nan, index=out.index, dtype=np.float64)
+    )
+    has_raw = (raw_h.notna() & (raw_h > 0)).to_numpy()
+    has_part = (part_h.notna() & (part_h > 0)).to_numpy()
+    has_fl = (floors.notna() & (floors > 0)).to_numpy()
 
-        if pd.notna(rh) and rh > 0:
-            eff_heights.append(round(float(rh), 2))
-            h_sources.append("source_height")
-        elif ph is not None and pd.notna(ph) and ph > 0:
-            eff_heights.append(round(float(ph), 2))
-            h_sources.append("derived_from_parts")
-        elif pd.notna(fl) and fl > 0:
-            eff_heights.append(round(float(fl) * 3.5, 1))
-            h_sources.append("derived_from_floors")
-        else:
-            if c_val in res_classes or s_val in res_classes:
-                default_h = 5.5
-            elif c_val in com_classes or s_val in com_classes:
-                default_h = 8.0
-            else:
-                default_h = 7.0
-            eff_heights.append(default_h)
-            h_sources.append("estimated_default")
+    is_res = (cls_s.isin(res_classes) | sub_s.isin(res_classes)).to_numpy()
+    is_com = (cls_s.isin(com_classes) | sub_s.isin(com_classes)).to_numpy()
+    default_h = np.where(is_res, 5.5, np.where(is_com, 8.0, 7.0))
 
-    out["effective_height_m"] = eff_heights
-    out["height_source"] = h_sources
+    raw_vals = np.round(raw_h.fillna(0.0).to_numpy(dtype=np.float64), 2)
+    part_vals = np.round(part_h.fillna(0.0).to_numpy(dtype=np.float64), 2)
+    floor_vals = np.round(floors.fillna(0.0).to_numpy(dtype=np.float64) * 3.5, 1)
+
+    out["effective_height_m"] = np.select(
+        [has_raw, has_part, has_fl],
+        [raw_vals, part_vals, floor_vals],
+        default=default_h,
+    )
+    out["height_source"] = np.select(
+        [has_raw, has_part, has_fl],
+        ["source_height", "derived_from_parts", "derived_from_floors"],
+        default="estimated_default",
+    )
     return out
 
 
@@ -437,13 +435,40 @@ def run_processing(cfg: dict) -> dict:
         tmp_gpkg.unlink(missing_ok=True)
         raise
 
-    # Copy & analyze DEM atomically
+    # Warp DEM to crs_metric once during processing (or copy if already in crs_metric), atomically
     raw_dem = resolve_path(f"data/original/elevation/{project_id}_usgs_3dep.tif")
     out_dem = resolve_path(cfg["outputs"]["dem"])
     out_dem.parent.mkdir(parents=True, exist_ok=True)
     tmp_dem = out_dem.with_name(f".{out_dem.name}.{os.getpid()}.tmp.tif")
+    target_crs = cfg["crs_metric"]
     try:
-        shutil.copy2(raw_dem, tmp_dem)
+        with rasterio.open(raw_dem) as src:
+            same_crs = src.crs is not None and str(src.crs).upper() == str(target_crs).upper()
+            if not same_crs:
+                dst_transform, dst_w, dst_h = calculate_default_transform(
+                    src.crs, target_crs, src.width, src.height, *src.bounds
+                )
+                profile = src.profile.copy()
+                profile.update(
+                    crs=target_crs,
+                    transform=dst_transform,
+                    width=dst_w,
+                    height=dst_h,
+                    compress="deflate",
+                )
+                with rasterio.open(tmp_dem, "w", **profile) as dst:
+                    for band_idx in range(1, src.count + 1):
+                        reproject(
+                            source=rasterio.band(src, band_idx),
+                            destination=rasterio.band(dst, band_idx),
+                            src_transform=src.transform,
+                            src_crs=src.crs,
+                            dst_transform=dst_transform,
+                            dst_crs=target_crs,
+                            resampling=Resampling.bilinear,
+                        )
+        if same_crs:
+            shutil.copy2(raw_dem, tmp_dem)
         os.replace(tmp_dem, out_dem)
     except Exception:
         tmp_dem.unlink(missing_ok=True)

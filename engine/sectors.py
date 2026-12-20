@@ -85,6 +85,8 @@ def cell_clip_bbox_metric(
     global_cy: float,
     z_mean_rel: float,
     halo_m: float = 220.0,
+    z_min_rel: float = -30.0,
+    z_max_rel: float | None = None,
 ) -> tuple[float, float, float, float]:
     """Compute rotated 45-deg ortho cell footprint in world metric CRS, padded by halo_m."""
     tile_span = world_span_m / grid_n
@@ -94,12 +96,14 @@ def cell_clip_bbox_metric(
     v_center = dy_norm * world_span_m
     half = tile_span * 0.5
     inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    z_hi = float(z_max_rel) if z_max_rel is not None else (z_mean_rel + 280.0)
+    z_lo = float(z_min_rel)
 
     xs: list[float] = []
     ys: list[float] = []
     for u in (u_center - half, u_center + half):
         for v in (v_center - half, v_center + half):
-            for z in (-30.0, z_mean_rel + 280.0):
+            for z in (z_lo, z_hi):
                 z_shift = (z_mean_rel - z) * inv_sqrt2
                 xs.append(global_cx + u * inv_sqrt2 + v + z_shift)
                 ys.append(global_cy - u * inv_sqrt2 + v + z_shift)

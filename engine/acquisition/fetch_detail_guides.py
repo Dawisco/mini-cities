@@ -161,17 +161,6 @@ def fetch_usgs_naip(
         )
         print(f"  [downloaded] USDA NAIP Imagery ({dims} px, {bands} bands) in {time.perf_counter() - t0:.1f}s")
 
-    write_cache_manifest(
-        out_dsm_path,
-        {
-            **expected_cache,
-            "bbox_buffered": list(buffered_bbox),
-            "dimensions_px": f"{width}x{height}",
-            "tile_count": len(nodes),
-            "coverage_pct": round(coverage_pct, 2),
-            "max_ndsm_m": round(max_ndsm, 2),
-        },
-    )
     rec = {
         "dataset_id": dataset_id,
         "project_id": project_id,
@@ -322,6 +311,7 @@ def _validate_dsm_against_dem(
     *,
     min_expected_ndsm_m: float = 10.0,
     max_expected_ndsm_m: float = 500.0,
+    min_coverage_pct: float = 95.0,
     max_samples: int = 200_000,
 ) -> tuple[float, float, float, float]:
     """Validate DSM coverage and sampled nDSM (DSM - DEM) in bounded RAM."""
@@ -357,14 +347,79 @@ def _validate_dsm_against_dem(
         max_ndsm = float(np.percentile(ndsm, 99.99))
         med_dsm = float(np.median(sampled_dsm))
 
-    if coverage_pct < 95.0:
-        raise RuntimeError(f"DSM coverage too low: {coverage_pct:.2f}% < 95%")
+    if coverage_pct < min_coverage_pct:
+        raise RuntimeError(f"DSM coverage too low: {coverage_pct:.2f}% < {min_coverage_pct:.1f}%")
     if not (min_expected_ndsm_m <= max_ndsm <= max_expected_ndsm_m):
         raise RuntimeError(
             f"Unexpected max(DSM - DEM) = {max_ndsm:.1f}m "
             f"(expected {min_expected_ndsm_m}..{max_expected_ndsm_m}m)"
         )
     return coverage_pct, med_dsm, max_ndsm, dem_median
+
+
+def _accumulate_top3_p95(
+    top1: np.ndarray,
+    top2: np.ndarray,
+    top3: np.ndarray,
+    counts: np.ndarray,
+    flat_idx: np.ndarray,
+    zs: np.ndarray,
+    nodata: float = -9999.0,
+) -> None:
+    """Update per-pixel top-3 elevation arrays and counts in pure vectorized NumPy."""
+    if len(flat_idx) == 0:
+        return
+    order = np.lexsort((zs, flat_idx))
+    fi_s = flat_idx[order]
+    z_s = zs[order]
+
+    split_pts = np.flatnonzero(np.diff(fi_s))
+    group_ends = np.append(split_pts, len(fi_s) - 1)
+    starts = np.empty_like(group_ends)
+    starts[0] = 0
+    if len(split_pts) > 0:
+        starts[1:] = split_pts + 1
+
+    g_cnt = group_ends - starts + 1
+    g_cells = fi_s[group_ends]
+    v1 = z_s[group_ends]
+    v2 = np.where(g_cnt >= 2, z_s[np.maximum(starts, group_ends - 1)], nodata).astype(np.float32)
+    v3 = np.where(g_cnt >= 3, z_s[np.maximum(starts, group_ends - 2)], nodata).astype(np.float32)
+
+    merged = np.column_stack((top1[g_cells], top2[g_cells], top3[g_cells], v1, v2, v3))
+    merged.sort(axis=1)
+    top1[g_cells] = merged[:, 5]
+    top2[g_cells] = merged[:, 4]
+    top3[g_cells] = merged[:, 3]
+    counts[g_cells] = np.minimum(65535, counts[g_cells].astype(np.int32) + g_cnt).astype(np.uint16)
+
+
+def _finalize_p95_dsm(
+    top1: np.ndarray,
+    top2: np.ndarray,
+    top3: np.ndarray,
+    counts: np.ndarray,
+    height: int,
+    width: int,
+    nodata: float = -9999.0,
+) -> np.ndarray:
+    """Compute spike-resistant p95 elevation per pixel from streamed top-3 values & counts."""
+    n = counts.astype(np.float32)
+    # Fractional distance from the highest value (0 = top1, 1 = top2, 2 = top3)
+    rank_from_top = np.clip(0.05 * np.maximum(n - 1.0, 0.0), 0.0, 2.0)
+
+    has_2 = (top2 > nodata + 1.0)
+    has_3 = (top3 > nodata + 1.0)
+    safe_top2 = np.where(has_2, top2, top1)
+    safe_top3 = np.where(has_3, top3, safe_top2)
+
+    w01 = np.clip(rank_from_top, 0.0, 1.0)
+    v01 = top1 * (1.0 - w01) + safe_top2 * w01
+    w12 = np.clip(rank_from_top - 1.0, 0.0, 1.0)
+    v12 = safe_top2 * (1.0 - w12) + safe_top3 * w12
+
+    dsm_flat = np.where(counts == 0, nodata, np.where(rank_from_top <= 1.0, v01, v12)).astype(np.float32)
+    return dsm_flat.reshape((height, width))
 
 
 def fetch_usgs_lidar_dsm(
@@ -378,6 +433,7 @@ def fetch_usgs_lidar_dsm(
     lidar_label: str = "USGS 3DEP Lidar Point Cloud via AWS EPT",
     min_expected_ndsm_m: float = 10.0,
     max_expected_ndsm_m: float = 500.0,
+    min_coverage_pct: float = 95.0,
     res_m: float = 1.5,
     force_download: bool = False,
 ) -> tuple[Path, dict]:
@@ -472,15 +528,20 @@ def fetch_usgs_lidar_dsm(
             )
         t0 = time.perf_counter()
         nodata = -9999.0
-        dsm = np.full((height, width), nodata, dtype=np.float32)
+        n_cells = height * width
+        top1 = np.full(n_cells, nodata, dtype=np.float32)
+        top2 = np.full(n_cells, nodata, dtype=np.float32)
+        top3 = np.full(n_cells, nodata, dtype=np.float32)
+        counts = np.zeros(n_cells, dtype=np.uint16)
         xf_to_metric = Transformer.from_crs(ept_crs, crs_metric, always_xy=True)
 
         z_min_clip = dem_median - 60.0
         z_max_clip = dem_max + 360.0
         total_pts_used = 0
+        # Determine vertical unit once per EPT dataset (not per LAZ file)
+        z_scale: float | None = None
 
         for laz_p in laz_paths:
-            z_scale: float | None = None
             with laspy.open(laz_p) as las_fh:
                 for chunk in las_fh.chunk_iterator(500_000):
                     zs = np.asarray(chunk.z, dtype=np.float64)
@@ -492,7 +553,20 @@ def fetch_usgs_lidar_dsm(
                         zs = zs * z_scale
 
                     cls_arr = np.asarray(chunk.classification)
-                    keep = (cls_arr != 7) & (cls_arr != 18) & (zs >= z_min_clip) & (zs <= z_max_clip)
+                    # Drop noise (7, 18), LAS 1.2 overlap class (12), and withheld/overlap bitflags
+                    keep = (
+                        (cls_arr != 7)
+                        & (cls_arr != 18)
+                        & (cls_arr != 12)
+                        & (zs >= z_min_clip)
+                        & (zs <= z_max_clip)
+                    )
+                    withheld = getattr(chunk, "withheld", None)
+                    if withheld is not None:
+                        keep &= ~np.asarray(withheld, dtype=bool)
+                    overlap = getattr(chunk, "overlap", None)
+                    if overlap is not None:
+                        keep &= ~np.asarray(overlap, dtype=bool)
                     if not np.any(keep):
                         continue
 
@@ -508,8 +582,12 @@ def fetch_usgs_lidar_dsm(
                     if not np.any(in_grid):
                         continue
 
-                    np.maximum.at(dsm, (rows[in_grid], cols[in_grid]), zs_k[in_grid])
-                    total_pts_used += int(np.count_nonzero(in_grid))
+                    flat_in = rows[in_grid] * width + cols[in_grid]
+                    _accumulate_top3_p95(top1, top2, top3, counts, flat_in, zs_k[in_grid], nodata=nodata)
+                    total_pts_used += int(len(flat_in))
+
+        dsm = _finalize_p95_dsm(top1, top2, top3, counts, height, width, nodata=nodata)
+        del top1, top2, top3, counts
 
         # Fill small nodata gaps (2 passes of 3x3 valid neighbor mean)
         for _ in range(2):
@@ -531,6 +609,29 @@ def fetch_usgs_lidar_dsm(
             )
             fill_mask = missing & (cnt_nb >= 1.0)
             dsm = np.where(fill_mask, (sum_nb / np.maximum(cnt_nb, 1.0)).astype(np.float32), dsm)
+
+        # Verify raw LiDAR coverage before filling remaining voids from DEM
+        pre_dem_coverage_pct = float((dsm > (nodata + 1.0)).mean() * 100.0)
+        if pre_dem_coverage_pct < min_coverage_pct:
+            raise RuntimeError(
+                f"LiDAR DSM coverage too low before DEM void-fill: "
+                f"{pre_dem_coverage_pct:.2f}% < {min_coverage_pct:.1f}%"
+            )
+
+        # Fill any remaining voids (e.g. open water / LiDAR shadow) from DEM
+        rem_missing = dsm <= (nodata + 1.0)
+        dem_filled_px = int(np.count_nonzero(rem_missing))
+        if dem_filled_px > 0:
+            rs_m, cs_m = np.nonzero(rem_missing)
+            xs_m_void, ys_m_void = rasterio.transform.xy(transform, rs_m, cs_m)
+            to_dem_void = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
+            dxs_v, dys_v = to_dem_void.transform(np.asarray(xs_m_void), np.asarray(ys_m_void))
+            dcols_v, drows_v = dem_inv * (np.asarray(dxs_v), np.asarray(dys_v))
+            ci_v = np.clip(np.round(dcols_v).astype(int), 0, dem_w - 1)
+            ri_v = np.clip(np.round(drows_v).astype(int), 0, dem_h - 1)
+            dem_vals_v = dem_arr[ri_v, ci_v]
+            ok_v = np.isfinite(dem_vals_v) if dem_nodata is None else (np.isfinite(dem_vals_v) & (dem_vals_v != dem_nodata))
+            dsm[rs_m[ok_v], cs_m[ok_v]] = dem_vals_v[ok_v].astype(np.float32)
 
         out_dsm_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_out = out_dsm_path.with_name(f".{out_dsm_path.name}.{os.getpid()}.tmp")
@@ -554,7 +655,8 @@ def fetch_usgs_lidar_dsm(
             tmp_out.unlink(missing_ok=True)
             raise
         print(
-            f"  [rasterized] 1.5m LiDAR DSM ({width}x{height} px, {total_pts_used:,} pts) "
+            f"  [rasterized] 1.5m p95 LiDAR DSM ({width}x{height} px, {total_pts_used:,} pts, "
+            f"raw_cov={pre_dem_coverage_pct:.2f}%, dem_void_fill={dem_filled_px:,} px) "
             f"in {time.perf_counter() - t0:.1f}s -> {out_dsm_path.name}"
         )
 
@@ -565,6 +667,7 @@ def fetch_usgs_lidar_dsm(
         crs_metric,
         min_expected_ndsm_m=min_expected_ndsm_m,
         max_expected_ndsm_m=max_expected_ndsm_m,
+        min_coverage_pct=min_coverage_pct,
     )
     print(
         f"  [verified] DSM coverage={coverage_pct:.2f}% | median_dsm={med_dsm:.1f}m "
@@ -654,6 +757,7 @@ def main() -> None:
             lidar_label=str(dg.get("lidar_label") or "USGS 3DEP Lidar Point Cloud via AWS EPT"),
             min_expected_ndsm_m=float(dg.get("min_expected_ndsm_m", 10.0)),
             max_expected_ndsm_m=float(dg.get("max_expected_ndsm_m", 500.0)),
+            min_coverage_pct=float(dg.get("min_dsm_coverage_pct", 95.0)),
             res_m=1.5,
             force_download=args.force,
         )

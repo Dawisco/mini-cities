@@ -22,12 +22,12 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 ### Before Heavy Multi-Sector Renders (`7B–7C`)
 - [ ] **Render pipeline (`build_city_chunks.py`, `render_tiles.py`, `export_scene.py`, `update_city_overlays.py`):**
   - ~~`--resume` checks `status == "ok"` in cell log and verifies `_depth.png`.~~ *(done in `7A.3`)*
-  - Compute cell halo & z-range dynamically from max building height / terrain relief; ~~assert `affine_basis` matches across cells~~ *(done in `7A.3`)*.
-  - ~~Emit each building label only from the cell owning its anchor pixel; build previews/minimap from low-zoom tiles;~~ *(done in `7A.4`)* shard `places.json` per sector at `64×64` scale.
-  - Speedups: replace `iterrows` with `itertuples`/vectorized ops, clip water/plaza polygons before `shapely.union_all`, drop `indent=2` on temp scene JSONs.
-- [ ] **Data engine (`fetch_detail_guides.py`, `build_gpkg.py`, `build_inspector.py`, `fetch_pilot.py`):**
-  - LiDAR DSM: drop withheld/overlap points + use `p95` instead of raw max (fewer spikes), fill remaining DSM voids from DEM, make 95% coverage threshold configurable, determine vertical unit once per EPT dataset.
-  - `build_gpkg.py`: ~~replace relative park filter (`area <= 2× bbox`) with an absolute m² threshold + clip; write GPKG atomically (`.tmp` + replace); use per-sector provenance files~~ *(done in `7A.3`)*; warp DEM to `EPSG:32616` once during processing; vectorize height calculation.
+  - ~~Compute cell halo & z-range dynamically from max building height / terrain relief;~~ *(done in pre-`7B`)* ~~assert `affine_basis` matches across cells~~ *(done in `7A.3`)*.
+  - ~~Emit each building label only from the cell owning its anchor pixel; build previews/minimap from low-zoom tiles;~~ *(done in `7A.4`)* shard `places.json` per sector at `64×64` scale *(deferred to `7B` with viewport loaders)*.
+  - ~~Speedups: replace `iterrows` with `itertuples`/vectorized ops, clip water/plaza polygons before `shapely.union_all`, drop `indent=2` on temp scene JSONs.~~ *(done in pre-`7B`)*
+- [x] **Data engine (`fetch_detail_guides.py`, `build_gpkg.py`, `build_inspector.py`, `fetch_pilot.py`):** *(Completed in pre-`7B`)*
+  - LiDAR DSM: drop withheld/overlap points + streaming `p95` instead of raw max (fewer spikes), fill remaining DSM voids from DEM, configurable coverage threshold (`min_dsm_coverage_pct`), determine vertical unit once per EPT dataset (+ removed stray duplicate `write_cache_manifest` bug in `fetch_usgs_naip`).
+  - `build_gpkg.py`: absolute park cap + atomic GPKG write + per-sector provenance (`7A.3`); warp DEM to `crs_metric` once during processing & vectorized building height enrichment (pre-`7B`).
 
 ### Before Public Cloudflare Launch (`8A`)
 - [ ] **Web polling resilience (`web/transit.js`, `web/aircraft.js`):**

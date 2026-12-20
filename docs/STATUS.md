@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
 - **Active Item:** `7B` — Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) Prep/Render + Chunked Depth/Traffic (`R11 + W6`) (Next)
-- **Last Clean Commit:** `7A.4` (pending commit) — Streaming Bottom-Up 2×2 JPEG Tile Pyramid (`<20 MB` RAM) + Atomic Swap (`R3 + R4`, `?v=3.9`)
+- **Last Clean Commit:** `pre-7B` (pending commit) — LiDAR `p95`/void-fill/withheld-overlap filter, DEM warp & vectorized heights, `export_scene` `iterrows` removal & dynamic cell halo/z-range (`?v=3.9`)
 
 ---
 
@@ -50,7 +50,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `7A.4` | 2026-12-19 | `7A.4` Streaming Pyramid | Upgraded `build_city_tiles.py` & `build_city_chunks.py` to streaming bottom-up 2×2 progressive JPEG pyramid (`<20 MB` RAM, skips empty tiles), atomic dir swap (`R3+R4`), tile-based previews/minimap, `1024px` streaming depth & building-anchor ownership filter (verified on `4×4` `8192px` Downtown, `1,365` JPGs, `19.91 MB`) |
+| `pre-7B` | 2026-12-19 | Pre-`7B` Hardening | LiDAR DSM `p95` streaming accumulator, withheld/overlap filter, DEM void-fill, configurable coverage & single vertical-unit detection (+ fixed stray manifest call in `fetch_usgs_naip`); one-time DEM warp + vectorized heights in `build_gpkg.py`; removed all `iterrows` in `export_scene.py` & added dynamic cell halo/z-range |
+| `575a397` | 2026-12-19 | `7A.4` Streaming Pyramid | Upgraded `build_city_tiles.py` & `build_city_chunks.py` to streaming bottom-up 2×2 progressive JPEG pyramid (`<20 MB` RAM, skips empty tiles), atomic dir swap (`R3+R4`), tile-based previews/minimap, `1024px` streaming depth & building-anchor ownership filter (verified on `4×4` `8192px` Downtown, `1,365` JPGs, `19.91 MB`) |
 | `51c9cab` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |
 | `ddc0c0f` | 2026-12-19 | Render Workers | Increased default chunk render workers to `--workers 3` (clamped `1–4`) |
 | `51d5fa2` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |

@@ -142,6 +142,52 @@ def _cell_has_features(
     return False
 
 
+def _compute_dynamic_z_and_halo(
+    gpkg_path: Path,
+    dem_path: Path,
+    z_min_m: float,
+    z_mean_rel: float,
+    base_halo_m: float,
+) -> tuple[float, float, float]:
+    """Derive cell halo and z-range dynamically from max building height & terrain relief."""
+    max_bldg_h = 0.0
+    if gpkg_path.exists():
+        try:
+            avail = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+            if "buildings" in avail:
+                info = pyogrio.read_info(gpkg_path, layer="buildings")
+                fields = set(info.get("fields", []))
+                cols = [c for c in ("effective_height_m", "height") if c in fields]
+                if cols:
+                    df = pyogrio.read_dataframe(gpkg_path, layer="buildings", columns=cols, read_geometry=False)
+                    for c in cols:
+                        vals = np.asarray(df[c], dtype=np.float64)
+                        vals = vals[np.isfinite(vals)]
+                        if vals.size:
+                            max_bldg_h = max(max_bldg_h, float(vals.max()))
+        except Exception:
+            pass
+
+    terrain_min_rel = -5.0
+    terrain_max_rel = z_mean_rel
+    if dem_path.exists():
+        try:
+            with rasterio.open(dem_path) as dem_src:
+                arr = dem_src.read(1).astype(np.float64)
+                nd = dem_src.nodata
+                valid = np.isfinite(arr) if nd is None else (np.isfinite(arr) & (arr != nd))
+                if valid.any():
+                    terrain_min_rel = float(arr[valid].min() - z_min_m)
+                    terrain_max_rel = float(arr[valid].max() - z_min_m)
+        except Exception:
+            pass
+
+    z_lo = min(-30.0, terrain_min_rel - 25.0)
+    z_hi = max(z_mean_rel + 280.0, terrain_max_rel + max_bldg_h + 40.0)
+    dyn_halo = max(base_halo_m, min(420.0, 0.75 * max_bldg_h + 60.0))
+    return dyn_halo, z_lo, z_hi
+
+
 def _project_from_basis(basis: dict, x_rel: float, y_rel: float, z_rel: float) -> tuple[float, float]:
     ox, oy = basis["origin_px"]
     dx_x, dx_y = basis["dx_per_m"]
@@ -459,7 +505,22 @@ def main() -> None:
 
         blender_script = resolve_path("rendering/blender/render_tiles.py")
         print_lock = threading.Lock()
+        dyn_halo_lock = threading.Lock()
+        dyn_halo_cache: dict[tuple[Path, Path], tuple[float, float, float]] = {}
         total_cells = len(target_cells)
+
+        def _get_dynamic_z_and_halo(cell_cfg: dict) -> tuple[float, float, float]:
+            gpkg_p = resolve_path(cell_cfg["outputs"]["gpkg"])
+            dem_p = resolve_path(cell_cfg["outputs"]["dem"])
+            key = (gpkg_p, dem_p)
+            with dyn_halo_lock:
+                cached = dyn_halo_cache.get(key)
+            if cached is not None:
+                return cached
+            computed = _compute_dynamic_z_and_halo(gpkg_p, dem_p, z_min_m, z_mean_rel, halo_m)
+            with dyn_halo_lock:
+                dyn_halo_cache.setdefault(key, computed)
+                return dyn_halo_cache[key]
 
         def _log(msg: str) -> None:
             with print_lock:
@@ -475,8 +536,18 @@ def main() -> None:
 
             cell_cfg = _cfg_for_cell(tx, ty)
             t_cell = time.perf_counter()
+            cell_halo_m, cell_z_lo, cell_z_hi = _get_dynamic_z_and_halo(cell_cfg)
             clip_bbox = _cell_clip_bbox_metric(
-                tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+                tx,
+                ty,
+                grid_n,
+                world_span_m,
+                global_cx,
+                global_cy,
+                z_mean_rel,
+                halo_m=cell_halo_m,
+                z_min_rel=cell_z_lo,
+                z_max_rel=cell_z_hi,
             )
             gpkg_path = resolve_path(cell_cfg["outputs"]["gpkg"])
             if not _cell_has_features(gpkg_path, clip_bbox, cell_cfg["crs_metric"]):

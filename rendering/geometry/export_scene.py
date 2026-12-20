@@ -35,6 +35,13 @@ def _clean_ring(coords) -> list[list[float]]:
     return pts
 
 
+def _col_list(gdf: gpd.GeoDataFrame, col: str, default=None) -> list:
+    """Return a plain Python list for column `col` (or repeated `default`) to avoid slow iterrows."""
+    if col in gdf.columns:
+        return gdf[col].tolist()
+    return [default] * len(gdf)
+
+
 def _clean_str(val) -> str | None:
     """Return stripped string or None when value is null/NaN/placeholder."""
     if val is None:
@@ -845,22 +852,25 @@ def export_scene(
         part_parent_indices = set(joined["index_right"].unique().tolist())
 
         if "building_id" in parts_gdf.columns:
-            for _, prow in parts_gdf.iterrows():
-                bid_p = _clean_str(prow.get("building_id"))
-                if not bid_p or prow.geometry is None or prow.geometry.is_empty:
+            for p_geom, bid_raw, raw_ph in zip(
+                parts_gdf.geometry.tolist(),
+                _col_list(parts_gdf, "building_id"),
+                _col_list(parts_gdf, "height"),
+            ):
+                bid_p = _clean_str(bid_raw)
+                if not bid_p or p_geom is None or p_geom.is_empty:
                     continue
-                raw_ph = prow.get("height")
                 if raw_ph is None or not np.isfinite(raw_ph) or float(raw_ph) <= 0.0:
                     continue
                 ph_val = float(raw_ph)
                 prev = hero_top_by_bid.get(bid_p)
                 if prev is None or ph_val > prev["h"]:
-                    pc = prow.geometry.centroid
+                    pc = p_geom.centroid
                     hero_top_by_bid[bid_p] = {
                         "wx": float(pc.x),
                         "wy": float(pc.y),
                         "h": ph_val,
-                        "r": float(np.sqrt(max(12.0, prow.geometry.area) / np.pi)),
+                        "r": float(np.sqrt(max(12.0, p_geom.area) / np.pi)),
                     }
 
     # Load per-city hero building archetypes & point landmarks from config
@@ -892,16 +902,38 @@ def export_scene(
 
     prop_rng = np.random.default_rng(1042)
 
-    for idx, row in buildings_gdf.iterrows():
-        geom = row.geometry.simplify(0.35, preserve_topology=True)
+    for (
+        idx,
+        b_geom,
+        b_eff_h,
+        b_h,
+        b_id_raw,
+        b_name_raw,
+        b_cls_raw,
+        b_sub_raw,
+        b_roof_raw,
+        b_h_src_raw,
+    ) in zip(
+        buildings_gdf.index.tolist(),
+        buildings_gdf.geometry.tolist(),
+        _col_list(buildings_gdf, "effective_height_m"),
+        _col_list(buildings_gdf, "height"),
+        _col_list(buildings_gdf, "id"),
+        _col_list(buildings_gdf, "primary_name"),
+        _col_list(buildings_gdf, "class"),
+        _col_list(buildings_gdf, "subtype"),
+        _col_list(buildings_gdf, "roof_shape"),
+        _col_list(buildings_gdf, "height_source"),
+    ):
+        geom = b_geom.simplify(0.35, preserve_topology=True)
         polys = list(geom.geoms) if isinstance(geom, MultiPolygon) else ([geom] if isinstance(geom, Polygon) else [])
-        eff_h = float(row.get("effective_height_m") or row.get("height") or 7.0)
-        b_id = str(row.get("id") or f"b_{idx}")
-        b_name = _clean_str(row.get("primary_name"))
-        b_cls = (_clean_str(row.get("class")) or "").lower()
-        b_sub = (_clean_str(row.get("subtype")) or "").lower()
-        b_roof = (_clean_str(row.get("roof_shape")) or "").lower()
-        h_src = str(row.get("height_source") or "")
+        eff_h = float(b_eff_h or b_h or 7.0)
+        b_id = str(b_id_raw or f"b_{idx}")
+        b_name = _clean_str(b_name_raw)
+        b_cls = (_clean_str(b_cls_raw) or "").lower()
+        b_sub = (_clean_str(b_sub_raw) or "").lower()
+        b_roof = (_clean_str(b_roof_raw) or "").lower()
+        h_src = str(b_h_src_raw or "")
         has_parts = idx in part_parent_indices
         pal_i = _palette_idx(b_id)
 
@@ -1281,19 +1313,25 @@ def export_scene(
                     )
 
     parts_out: list[dict] = []
-    for idx, row in parts_gdf.iterrows():
-        p_id = str(row.get("building_id") or row.get("id") or f"bp_{idx}")
+    for idx, p_geom, p_bid, p_id_raw, raw_h, raw_min_h, p_roof_raw in zip(
+        parts_gdf.index.tolist(),
+        parts_gdf.geometry.tolist(),
+        _col_list(parts_gdf, "building_id"),
+        _col_list(parts_gdf, "id"),
+        _col_list(parts_gdf, "height"),
+        _col_list(parts_gdf, "min_height"),
+        _col_list(parts_gdf, "roof_shape"),
+    ):
+        p_id = str(p_bid or p_id_raw or f"bp_{idx}")
         if p_id in suppress_part_bldg_ids:
             continue
-        geom = row.geometry.simplify(0.35, preserve_topology=True)
+        geom = p_geom.simplify(0.35, preserve_topology=True)
         polys = list(geom.geoms) if isinstance(geom, MultiPolygon) else ([geom] if isinstance(geom, Polygon) else [])
-        raw_h = row.get("height")
         part_h = float(raw_h) if (raw_h is not None and np.isfinite(raw_h) and float(raw_h) > 0) else 10.0
-        raw_min_h = row.get("min_height")
         min_h = float(raw_min_h) if (raw_min_h is not None and np.isfinite(raw_min_h) and float(raw_min_h) >= 0) else 0.0
         if part_h <= min_h:
             part_h = min_h + 4.0
-        p_roof = (_clean_str(row.get("roof_shape")) or "").lower()
+        p_roof = (_clean_str(p_roof_raw) or "").lower()
         pal_i = _palette_idx(p_id)
         for p in polys:
             if p.area < 12.0 or (p.area < 28.0 and (part_h - min_h) > 15.0):
@@ -1324,8 +1362,8 @@ def export_scene(
     def _export_flat_polys(gdf: gpd.GeoDataFrame, subtract_geom=None) -> tuple[list[dict], list]:
         items: list[dict] = []
         raw_polys: list = []
-        for _, row in gdf.iterrows():
-            geom = row.geometry.simplify(0.5, preserve_topology=True)
+        for row_geom, row_name in zip(gdf.geometry.tolist(), _col_list(gdf, "primary_name")):
+            geom = row_geom.simplify(0.5, preserve_topology=True)
             if subtract_geom is not None and geom is not None and not geom.is_empty:
                 geom = geom.difference(subtract_geom).buffer(0)
             if geom is None or geom.is_empty:
@@ -1341,7 +1379,7 @@ def export_scene(
                     [(x - cx, y - cy) for x, y in p.exterior.coords],
                     [[(x - cx, y - cy) for x, y in r.coords] for r in p.interiors],
                 )
-                rec = _polygon_to_dict(p_shifted, zb, {"name": _clean_str(row.get("primary_name")) or ""})
+                rec = _polygon_to_dict(p_shifted, zb, {"name": _clean_str(row_name) or ""})
                 pminx_s, pminy_s, pmaxx_s, pmaxy_s = p_shifted.bounds
                 if rec and max(pmaxx_s - pminx_s, pmaxy_s - pminy_s) > 12.0:
                     tris_geom = constrained_delaunay_triangles(segmentize(p_shifted, max_segment_length=10.0))
@@ -1387,12 +1425,12 @@ def export_scene(
     # 4. Line ribbons: roads, pedestrian, rail (with elevated bridge decks over wide water crossings)
     def _export_lines(gdf: gpd.GeoDataFrame, group_col: str | None = None) -> list[dict]:
         items: list[dict] = []
-        has_class = "class" in gdf.columns
-        for _, row in gdf.iterrows():
-            geom = row.geometry
+        grp_vals = _col_list(gdf, group_col, "") if group_col else [""] * len(gdf)
+        cls_vals = _col_list(gdf, "class")
+        for geom, grp_raw, cls_raw in zip(gdf.geometry.tolist(), grp_vals, cls_vals):
             lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
-            grp = str(row.get(group_col) or "") if group_col else ""
-            r_cls = (_clean_str(row.get("class")) or "").lower() if has_class else ""
+            grp = str(grp_raw or "") if group_col else ""
+            r_cls = (_clean_str(cls_raw) or "").lower()
             for ln in lines:
                 if not isinstance(ln, LineString) or ln.length < 1.0:
                     continue
@@ -1442,13 +1480,17 @@ def export_scene(
     visible_motorway_spines: list[tuple[LineString, int]] = []
     trans_pts_raw: dict[int, list[tuple[float, float]]] = {}
 
-    for _, row in roads_gdf.iterrows():
-        grp = str(row.get("network_group") or "")
-        r_cls = (_clean_str(row.get("class")) or "").lower()
-        r_sub = (_clean_str(row.get("subclass")) or "").lower()
-        lr_val = row.get("level_rules")
-        rf_val = row.get("road_flags")
-        geom = row.geometry
+    for geom, grp_raw, cls_raw, sub_raw, lr_val, rf_val in zip(
+        roads_gdf.geometry.tolist(),
+        _col_list(roads_gdf, "network_group"),
+        _col_list(roads_gdf, "class"),
+        _col_list(roads_gdf, "subclass"),
+        _col_list(roads_gdf, "level_rules"),
+        _col_list(roads_gdf, "road_flags"),
+    ):
+        grp = str(grp_raw or "")
+        r_cls = (_clean_str(cls_raw) or "").lower()
+        r_sub = (_clean_str(sub_raw) or "").lower()
         for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
             if not isinstance(ln, LineString) or ln.length < 0.8:
                 continue
@@ -1530,10 +1572,11 @@ def export_scene(
 
     ped_lw: list[tuple[LineString, float]] = []
     surface_ped_geoms: list[LineString] = []
-    for _, row in ped_gdf.iterrows():
-        lr_val = row.get("level_rules")
-        rf_val = row.get("road_flags")
-        geom = row.geometry
+    for geom, lr_val, rf_val in zip(
+        ped_gdf.geometry.tolist(),
+        _col_list(ped_gdf, "level_rules"),
+        _col_list(ped_gdf, "road_flags"),
+    ):
         for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
             if not isinstance(ln, LineString) or ln.length < 0.8:
                 continue
@@ -1551,11 +1594,13 @@ def export_scene(
     tram_split_lines: list[tuple[LineString, int]] = []
     rail_end_cells_0: set[tuple[int, int]] = set()
     rail_raw_splits: list[tuple[LineString, LineString, int, bool, bool, str]] = []
-    for _, row in rail_gdf.iterrows():
-        r_cls = (_clean_str(row.get("class")) or "").lower()
-        lr_val = row.get("level_rules")
-        rl_val = row.get("rail_flags") if "rail_flags" in rail_gdf.columns else None
-        geom = row.geometry
+    for geom, cls_raw, lr_val, rl_val in zip(
+        rail_gdf.geometry.tolist(),
+        _col_list(rail_gdf, "class"),
+        _col_list(rail_gdf, "level_rules"),
+        _col_list(rail_gdf, "rail_flags"),
+    ):
+        r_cls = (_clean_str(cls_raw) or "").lower()
         for ln in (list(geom.geoms) if hasattr(geom, "geoms") else [geom]):
             if not isinstance(ln, LineString) or ln.length < 0.8:
                 continue
@@ -2073,8 +2118,7 @@ def export_scene(
                 tree_candidates.append((tx, ty))
 
         # Park trees (denser jittered 10m grid)
-        if park_polys_raw:
-            park_union = unary_union(park_polys_raw)
+        if park_union is not None:
             pminx, pminy, pmaxx, pmaxy = park_union.bounds
             xs = np.arange(max(pminx, bminx), min(pmaxx, bmaxx), 10.0)
             ys = np.arange(max(pminy, bminy), min(pmaxy, bmaxy), 10.0)
@@ -2090,8 +2134,7 @@ def export_scene(
         if len(roads_gdf) > 0:
             for grp_name, spacing_m, offset_m in (("road_major", 18.0, 7.2), ("road_local", 24.0, 5.2)):
                 sub_roads = roads_gdf[roads_gdf["network_group"] == grp_name]
-                for _, row in sub_roads.iterrows():
-                    geom = row.geometry
+                for geom in sub_roads.geometry.tolist():
                     lines = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
                     for ln in lines:
                         if not isinstance(ln, LineString) or ln.length < 18.0:

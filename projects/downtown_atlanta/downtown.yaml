@@ -22,7 +22,7 @@ render_limits:
 chunking:
   world_span_m: 2048.0
   grid_n: 4
-  cell_px: 1024
+  cell_px: 2048
   cell_halo_m: 220.0
   samples: 24
 

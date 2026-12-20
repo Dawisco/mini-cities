@@ -9,9 +9,7 @@
       "areaLabel": "Downtown Atlanta",
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
-      "centerLatLon": [33.7565, -84.393],
-      "defaultCenterPx": [2048, 2048],
-      "defaultZoom": 2
+      "centerLatLon": [33.7565, -84.393]
     },
     {
       "id": "pensacola",

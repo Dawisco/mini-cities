@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** `7A` — ITP `64×64` Master Frame, Streaming Tile Pyramid, Retire `Basic` Style & Neighborhood Labels (Next)
-- **Last Clean Commit:** `5907183` / Pre-`7A` Hardening Complete (`?v=3.6`)
+- **Active Item:** `7A.3` — Immutable `64×64` ITP Master Frame (`2048 px/cell`, `.jpg`), I-285 Sparse Mask (`R9`) & Per-Sector Cache (Next)
+- **Last Clean Commit:** `pending` / `2048 px/cell` (`8192×8192`) JPEG Rebuild + `7A.1–7A.2` (`?v=3.9`)
 
 ---
 
@@ -20,35 +20,41 @@
   - **`[2B.1]` (`474219b`):** Unified `/api/*` proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error).
   - **`[2A]` (`01f2eba`, `9317c46`, `0087a73`, `ca7a54f`):** 16-angle vehicle sprites, calibrated RG16 depth, `331`-lane road graph, `web/traffic.js`.
 - **Milestone 7 Decisions Locked:**
-  - `ligne_claire` ("Illustrated") only — retire `Basic` (`normal`) style.
-  - Immutable `64×64` (`32.77 km`) master grid clipped to I-285 (+500 m buffer; outer cells fillable later without re-rendering).
-  - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` (`~5 min`) sub-blocks; back up current `4×4` Downtown tiles first.
-  - Add zoom-adaptive **Neighborhood Labels** (`Downtown`, `Midtown`, `Georgia Tech`, etc.) + Layers toggle.
+  - `ligne_claire` ("Illustrated") only — `Basic` (`normal`) & `chunky` presets retired & deleted (`7A.1`, `64d0e30`).
+  - **`2048 px/cell` (`0.25 m/px`) + progressive JPEG (`q=88`) tiles + `maxZoom = maxZ`** (no digital over-zoom): `4×` sharper close-ups, `~15 KB/tile` avg (`19.94 MB` for `8192×8192` Downtown; `~2.0–2.7 GB` estimated for full ITP on R2).
+  - Immutable `64×64` (`32.77 km`, `z0–z9` at `2048 px/cell`) master grid clipped to I-285 (+500 m buffer; outer cells fillable later without re-rendering).
+  - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` sub-blocks; original `4×4` `1024 px` Downtown backup saved at `output/tiles/atlanta_4x4_backup/`.
+  - Zoom-adaptive **Neighborhood Labels** (`9` Downtown + `15` ITP anchors ready) + Layers toggle complete (`7A.2`, `9abd203`).
 
 ---
 
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
-| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | Road Polish (`?v=2.3`) | `2026-12-13 7:31 PM` (`16/16` cells) |
-| `output/tiles/atlanta/normal/` | Baked & stitched (`4096×4096`, `341` PNGs, `z=0..4`) | `e36d730` | `2026-12-13 12:24 PM` |
-| `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | Road Polish (`?v=2.3`) | `2026-12-13 7:31 PM` |
-| `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` graph lanes (`367` edges) | `2A.3` | `2026-12-13 6:24 PM` |
+| `output/tiles/atlanta/ligne_claire/` | Baked & stitched (`8192×8192`, `1,365` JPGs, `z=0..5`, `19.94 MB`) | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:03 PM` (`16/16` cells at `2048px`) |
+| `output/tiles/atlanta_4x4_backup/` | Safety backup of original `4096×4096` PNG tiles (`ligne_claire` + `normal`) | `7A.1` (`64d0e30`) | `2026-12-19 8:31 PM` |
+| `output/tiles/atlanta/_depth/depth_full.png` | Stitched base depth pass | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:03 PM` |
+| `output/tiles/atlanta/_depth/cam_depth_rg.png` & `traffic.json` | Calibrated RG16 depth (`1024×1024`) + `331` lanes (`367` edges, `8192px`) | `2048px` JPEG (`?v=3.9`) | `2026-12-19 9:05 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 | `data/original/marta_gtfs/google_transit.zip` & `.env` | Static GTFS cache + active `MARTA_API_KEY` (gitignored) | `ec4f378` | `2026-12-14` (`rail_status: active`, `~28` live trains) |
 
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7A]`** Lock `64×64` Atlanta ITP master frame + I-285 mask (`R9`), upgrade `build_city_chunks.py` to streaming tile pyramid (`R3+R4`) + per-sector cache, retire `Basic` style, add Neighborhood Labels, back up `4×4` Downtown tiles.
-2. **`[7B]`** Prep & render Sector 1 (`Downtown + Midtown`, `8×8` in four `4×4` sub-blocks locally on `Ether`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
-3. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
+1. **`[7A.3]`** Lock `64×64` Atlanta ITP master frame (`projects/atlanta_itp/`, `2048 px/cell`, `z0–z9`), add I-285 sparse cell mask (`R9`) + per-sector (`8×8`) GIS/DEM/LiDAR/NAIP cache.
+2. **`[7A.4]`** Upgrade `build_city_chunks.py` to streaming bottom-up 2×2 JPEG tile pyramid (`<20 MB` RAM) + atomic swap (`R3+R4`).
+3. **`[7B]`** Prep & render Sector 1 (`Downtown + Midtown`, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
+4. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
+| `pending` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |
+| `9abd203` | 2026-12-19 | `7A.2` Neighborhoods | Added `24` curated Atlanta neighborhood anchors (`9` in Downtown), projection in `update_city_overlays.py`, zoom-adaptive labels & Layers toggle (`?v=3.8`) |
+| `64d0e30` | 2026-12-19 | `7A.1` Style Cleanup | Backed up `4×4` Downtown tiles, retired `Basic` (`normal`) style, deleted `normal`/`chunky` presets (`-800` lines, `?v=3.7`) |
+| `95b6216` | 2026-12-19 | Docs | Added `docs/HARDENING_BACKLOG.md` & linked from `STATUS.md` |
 | `5907183` | 2026-12-19 | Pre-`7A` `R10` | Spatial grid + `deque` for road merging (`9–38×` faster) and lane-graph build/prune (`119×` faster, bit-for-bit exact match) |
 | `c2ecdb8` | 2026-12-15 | Pre-`7A` `E5–E7` | Metric square-pixel DEM/NAIP requests, EPT cache, chunked LAZ & sampled DSM checks |
 | `ed8552f` | 2026-12-15 | Pre-`7A` `R6–R8` | Windowed raster reads, spatial-index GPKG reads & lock-free parallel cell exports |

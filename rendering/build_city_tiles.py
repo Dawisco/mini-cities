@@ -78,10 +78,18 @@ def _prepare_landmarks_rel(
     atomic_write_json(out_path, prepared, indent=2)
 
 
-def _slice_leaflet_pyramid(master: Image.Image, style_dir: Path, max_zoom: int = 4, tile_px: int = 256) -> int:
-    """Slice a 4096x4096 square master PNG into standard Leaflet CRS.Simple z/x/y tiles."""
+def _slice_leaflet_pyramid(
+    master: Image.Image,
+    style_dir: Path,
+    max_zoom: int = 4,
+    tile_px: int = 256,
+    tile_format: str = "jpg",
+    jpeg_quality: int = 88,
+) -> int:
+    """Slice a square master canvas into standard Leaflet CRS.Simple z/x/y tiles."""
     if style_dir.exists():
         shutil.rmtree(style_dir)
+    ext = "jpg" if tile_format.lower() in ("jpg", "jpeg") else "png"
     total_tiles = 0
     for z in range(max_zoom + 1):
         n = 2**z
@@ -92,7 +100,16 @@ def _slice_leaflet_pyramid(master: Image.Image, style_dir: Path, max_zoom: int =
             x_dir.mkdir(parents=True, exist_ok=True)
             for y in range(n):
                 crop = level_img.crop((x * tile_px, y * tile_px, (x + 1) * tile_px, (y + 1) * tile_px))
-                crop.save(x_dir / f"{y}.png", format="PNG", optimize=True)
+                if ext == "jpg":
+                    crop.convert("RGB").save(
+                        x_dir / f"{y}.jpg",
+                        format="JPEG",
+                        quality=jpeg_quality,
+                        optimize=True,
+                        progressive=True,
+                    )
+                else:
+                    crop.save(x_dir / f"{y}.png", format="PNG", optimize=True)
                 total_tiles += 1
     return total_tiles
 
@@ -223,7 +240,7 @@ def main() -> None:
         "id": args.style,
         "label": label,
         "description": desc,
-        "tilePath": f"{args.style}/{{z}}/{{x}}/{{y}}.png",
+        "tilePath": f"{args.style}/{{z}}/{{x}}/{{y}}.jpg",
     }
     order = ["ligne_claire", "cyber"]
     styles_manifest["styles"] = sorted(

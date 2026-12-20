@@ -340,7 +340,7 @@
     return L.tileLayer(tileUrl, {
       tileSize: tilePx,
       minZoom: state.cityMeta.min_zoom,
-      maxZoom: maxZ + 1,
+      maxZoom: maxZ,
       minNativeZoom: state.cityMeta.min_zoom,
       maxNativeZoom: maxZ,
       noWrap: true,
@@ -1148,7 +1148,7 @@
     const map = L.map("map", {
       crs: L.CRS.Simple,
       minZoom: cityMeta.min_zoom,
-      maxZoom: maxZ + 1,
+      maxZoom: maxZ,
       zoomControl: false,
       attributionControl: false,
       zoomSnap: 1,
@@ -1167,7 +1167,7 @@
       ? [initialUrl.at.px, initialUrl.at.py]
       : state.activeCity.defaultCenterPx || [canvasPx / 2, canvasPx / 2];
     const startZoom = initialUrl.at
-      ? Math.max(cityMeta.min_zoom, Math.min(maxZ + 1, initialUrl.at.z))
+      ? Math.max(cityMeta.min_zoom, Math.min(maxZ, initialUrl.at.z))
       : getDefaultZoom();
 
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);

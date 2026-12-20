@@ -172,7 +172,9 @@ def _stitch_cells(
 
     max_zoom = int(math.log2(max(1, full_px // 256)))
     style_tiles_dir = city_tiles_root / style
-    total_tiles = _slice_leaflet_pyramid(master, style_tiles_dir, max_zoom=max_zoom, tile_px=256)
+    total_tiles = _slice_leaflet_pyramid(
+        master, style_tiles_dir, max_zoom=max_zoom, tile_px=256, tile_format="jpg", jpeg_quality=88
+    )
 
     # Project curated landmarks onto stitched full_px canvas
     projected_landmarks: list[dict] = []
@@ -208,7 +210,7 @@ def _stitch_cells(
         "id": style,
         "label": label,
         "description": desc,
-        "tilePath": f"{style}/{{z}}/{{x}}/{{y}}.png",
+        "tilePath": f"{style}/{{z}}/{{x}}/{{y}}.jpg",
     }
     order = ["ligne_claire", "cyber"]
     styles_manifest["styles"] = sorted(
@@ -244,7 +246,7 @@ def _stitch_cells(
     overlay_summary = update_city_overlays(cfg, city_tiles_root)
 
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")
-    print(f"Cells assembled: {rendered_cells}/{grid_n * grid_n} -> {full_px}x{full_px} px ({total_tiles} PNGs, z=0..{max_zoom})")
+    print(f"Cells assembled: {rendered_cells}/{grid_n * grid_n} -> {full_px}x{full_px} px ({total_tiles} JPGs, z=0..{max_zoom})")
     print(f"Overlays:        {len(projected_landmarks)} landmarks + {overlay_summary['clean_buildings']} buildings + {overlay_summary['major_roads']} roads")
 
 

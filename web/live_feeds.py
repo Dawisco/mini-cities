@@ -14,6 +14,7 @@ import struct
 import sys
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -42,6 +43,8 @@ AIRCRAFT_MAX_STALE_S = 120.0
 WEATHER_TTL_S = 300.0
 WEATHER_MAX_STALE_S = 3600.0
 NWS_POINTS_TTL_S = 86400.0
+MAX_CACHE_ENTRIES = 64
+MAX_KEY_LOCKS = 128
 
 
 @dataclass
@@ -51,7 +54,7 @@ class _CacheEntry:
 
 
 _CACHE_LOCK = threading.Lock()
-_CACHE: dict[str, _CacheEntry] = {}
+_CACHE: OrderedDict[str, _CacheEntry] = OrderedDict()
 _KEY_LOCKS: dict[str, threading.Lock] = {}
 _ENV_LOCK = threading.Lock()
 _ENV_FILE_CACHE: dict[str, str] | None = None
@@ -141,6 +144,21 @@ def _get_marta_shapes() -> dict[str, Any]:
         return _MARTA_SHAPES
 
 
+def _prune_cache_locked() -> None:
+    """Enforce bounded LRU size on _CACHE and prune idle _KEY_LOCKS."""
+    while len(_CACHE) > MAX_CACHE_ENTRIES:
+        _CACHE.popitem(last=False)
+    if len(_KEY_LOCKS) > MAX_KEY_LOCKS:
+        stale_keys = [
+            k for k, lk in _KEY_LOCKS.items()
+            if k not in _CACHE and not lk.locked()
+        ]
+        for k in stale_keys:
+            _KEY_LOCKS.pop(k, None)
+            if len(_KEY_LOCKS) <= MAX_KEY_LOCKS:
+                break
+
+
 def _cached_fetch(
     cache_key: str,
     ttl_s: float,
@@ -152,6 +170,7 @@ def _cached_fetch(
     with _CACHE_LOCK:
         entry = _CACHE.get(cache_key)
         if entry is not None and (now - entry.fetched_at) < ttl_s:
+            _CACHE.move_to_end(cache_key)
             return dict(entry.payload), True, False, entry.fetched_at, None
         key_lock = _KEY_LOCKS.setdefault(cache_key, threading.Lock())
 
@@ -160,6 +179,7 @@ def _cached_fetch(
         with _CACHE_LOCK:
             entry = _CACHE.get(cache_key)
             if entry is not None and (now - entry.fetched_at) < ttl_s:
+                _CACHE.move_to_end(cache_key)
                 return dict(entry.payload), True, False, entry.fetched_at, None
 
         try:
@@ -167,6 +187,8 @@ def _cached_fetch(
             fetched_at = time.time()
             with _CACHE_LOCK:
                 _CACHE[cache_key] = _CacheEntry(fetched_at=fetched_at, payload=dict(fresh))
+                _CACHE.move_to_end(cache_key)
+                _prune_cache_locked()
             return dict(fresh), False, False, fetched_at, None
         except Exception as exc:
             _log_proxy_error(f"cached_fetch({cache_key})", exc)
@@ -795,12 +817,19 @@ def get_health() -> tuple[int, dict[str, Any]]:
     )
 
 
+def _allowed_transit_scopes() -> tuple[str, ...]:
+    if os.environ.get("MINICITIES_ALLOW_ALL_SCOPE", "").strip() == "1":
+        return ("bbox", "all")
+    return ("bbox",)
+
+
 def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> tuple[int, dict[str, Any]]:
     city = CITIES.get(city_id)
     if city is None:
         return 400, {"ok": False, "error": f"Unsupported city: {city_id}"}
-    if scope not in ("bbox", "all"):
-        return 400, {"ok": False, "error": f"Invalid scope '{scope}'; expected 'bbox' or 'all'"}
+    allowed_scopes = _allowed_transit_scopes()
+    if scope not in allowed_scopes:
+        return 400, {"ok": False, "error": "Invalid scope; only 'bbox' is allowed"}
 
     def _fetch() -> dict[str, Any]:
         raw_pb = _http_get_bytes(city["marta_gtfs_rt_vehicles_url"], timeout_s=8.0)

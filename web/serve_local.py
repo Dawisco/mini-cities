@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import posixpath
 import sys
 from http import HTTPStatus
@@ -22,9 +23,32 @@ if str(WEB_ROOT) not in sys.path:
 
 from live_feeds import handle_api_request  # noqa: E402
 
+CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self' https://unpkg.com; "
+    "style-src 'self' https://unpkg.com 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; "
+    "font-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+
+
+def _allowed_origins(port: int) -> set[str]:
+    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    extra = os.environ.get("MINICITIES_ALLOWED_ORIGIN", "").strip()
+    if extra:
+        origins.add(extra)
+    return origins
+
 
 class MiniCitiesHandler(SimpleHTTPRequestHandler):
     """Serve static frontend assets from web/ and rendered tiles from output/tiles/."""
+
+    allowed_origins: set[str] = set()
 
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -36,10 +60,22 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
         ".webp": "image/webp",
     }
 
+    def list_directory(self, path: str):
+        self.send_error(HTTPStatus.FORBIDDEN, "Directory listing disabled")
+        return None
+
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy", CSP_HEADER)
         req_path = urlsplit(self.path).path
         if req_path.startswith("/api/"):
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and origin in self.allowed_origins:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             self.send_header("Cache-Control", "no-store")
         elif req_path.startswith("/tiles/"):
             self.send_header("Cache-Control", "public, max-age=300")
@@ -111,6 +147,7 @@ def main() -> None:
     if not TILES_ROOT.is_dir():
         raise FileNotFoundError(f"Missing tiles directory: {TILES_ROOT}")
 
+    MiniCitiesHandler.allowed_origins = _allowed_origins(args.port)
     server = ThreadingHTTPServer((args.host, args.port), MiniCitiesHandler)
     print(f"Mini Cities local server running at http://{args.host}:{args.port}/", flush=True)
     print(f"  web root : {WEB_ROOT}", flush=True)

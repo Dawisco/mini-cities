@@ -7,6 +7,25 @@
   const BLEND_MS = 1800;
   const STALE_DROP_MS = 60000;
   const DEPTH_BIAS_GPS_M = 4.2;
+  const MAX_PROJECTED_SHAPES_CACHE = 64;
+  const MAX_RAIL_TRACK_CACHE = 16;
+
+  function cacheGetLru(map, key) {
+    const val = map.get(key);
+    map.delete(key);
+    map.set(key, val);
+    return val;
+  }
+
+  function cacheSetBounded(map, key, value, maxSize) {
+    if (map.has(key)) {
+      map.delete(key);
+    } else if (map.size >= maxSize) {
+      const oldestKey = map.keys().next().value;
+      map.delete(oldestKey);
+    }
+    map.set(key, value);
+  }
 
   function loadImage(url) {
     return new Promise((resolve, reject) => {
@@ -203,10 +222,10 @@
     function getRailTrack(line) {
       if (!martaShapes || !martaShapes.rail) return null;
       const key = String(line || "").toUpperCase();
-      if (railTrackCache.has(key)) return railTrackCache.get(key);
+      if (railTrackCache.has(key)) return cacheGetLru(railTrackCache, key);
       const polys = martaShapes.rail[key];
       if (!Array.isArray(polys) || !polys.length) {
-        railTrackCache.set(key, null);
+        cacheSetBounded(railTrackCache, key, null, MAX_RAIL_TRACK_CACHE);
         return null;
       }
       let poly = polys[0];
@@ -214,7 +233,7 @@
         if (polys[i].length > poly.length) poly = polys[i];
       }
       if (!poly || poly.length < 2) {
-        railTrackCache.set(key, null);
+        cacheSetBounded(railTrackCache, key, null, MAX_RAIL_TRACK_CACHE);
         return null;
       }
       const cum = [0];
@@ -229,7 +248,7 @@
         cum.push(cum[i - 1] + Math.hypot(dx, dy));
       }
       const track = { poly, cum, total: cum[cum.length - 1] };
-      railTrackCache.set(key, track);
+      cacheSetBounded(railTrackCache, key, track, MAX_RAIL_TRACK_CACHE);
       return track;
     }
 
@@ -770,7 +789,7 @@
           ? `rail:${String(d.line || "").toUpperCase()}`
           : `route:${String(d.route_id || "")}`;
       if (projectedShapesCache.has(cacheKey)) {
-        return projectedShapesCache.get(cacheKey);
+        return cacheGetLru(projectedShapesCache, cacheKey);
       }
 
       const rawPolys =
@@ -779,7 +798,7 @@
           : (martaShapes.routes || {})[String(d.route_id || "")];
 
       if (!Array.isArray(rawPolys) || !rawPolys.length) {
-        projectedShapesCache.set(cacheKey, null);
+        cacheSetBounded(projectedShapesCache, cacheKey, null, MAX_PROJECTED_SHAPES_CACHE);
         return null;
       }
 
@@ -795,7 +814,7 @@
         projected.push(pts);
       }
       const res = projected.length ? projected : null;
-      projectedShapesCache.set(cacheKey, res);
+      cacheSetBounded(projectedShapesCache, cacheKey, res, MAX_PROJECTED_SHAPES_CACHE);
       return res;
     }
 

@@ -39,11 +39,11 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
   - ~~Diff landmark markers on `zoomend` instead of recreating DOM nodes.~~ *(done in `?v=4.2`, including neighborhood markers)*
   - Guard `localStorage` in private mode, malformed `#hash`, and empty cities/styles.
   - ~~Replace per-building `L.circleMarker`s with a culled canvas layer for `64×64` scale.~~ *(done in `?v=4.2`)*
-- [ ] **Security & proxy hygiene (`web/serve_local.py`, `web/live_feeds.py`, `web/index.html`):**
-  - Disable `/tiles/` directory listing (`list_directory` → `403`).
-  - Whitelist scope (`bbox` only for public).
-  - Bound `_CACHE`, `projectedShapesCache`, and `railTrackCache`.
-  - Add SRI integrity hash for Leaflet (or self-host) + Cloudflare Pages `_headers` CSP and explicit CORS origin.
+- [x] **Security & proxy hygiene (`web/serve_local.py`, `web/live_feeds.py`, `web/index.html`, `web/_headers`):** *(Completed in `?v=4.3`)*
+  - ~~Disable `/tiles/` directory listing (`list_directory` → `403`).~~ *(done in `?v=4.3`)*
+  - ~~Whitelist scope (`bbox` only for public).~~ *(done in `?v=4.3`, opt-in env `MINICITIES_ALLOW_ALL_SCOPE=1`)*
+  - ~~Bound `_CACHE`, `projectedShapesCache`, and `railTrackCache`.~~ *(done in `?v=4.3`, LRU `64` / `128` locks / `64` / `16`)*
+  - ~~Add SRI integrity hash for Leaflet (or self-host) + Cloudflare Pages `_headers` CSP and explicit CORS origin.~~ *(done in `?v=4.3`)*
 
 ---
 

@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: Tier 1 web hardening live (`?v=4.2`); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` active cells, prepped + `8` landmarks added) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`); next after morning QA: Ring 1 `s_3_3`.
-- **Last Clean Commit:** `be52a90` (`s_2_4` West Midtown prepped + `8` landmarks + queued; `?v=4.2` next)
+- **Active Item:** Milestone `7C`: Tier 1+2 web/security hardening live (`?v=4.3`); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` active cells, prepped + `8` landmarks added) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`); next after morning QA: Ring 1 `s_3_3`.
+- **Last Clean Commit:** `1ea7c23` (Tier 1 web hardening `?v=4.2`; Tier 2 `?v=4.3` next)
 
 ---
 
@@ -58,7 +58,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | Tier 1 Web Hardening (`?v=4.2`) | Replaced per-building `L.circleMarker`s with viewport-culled `.tw-buildings-canvas` + diffed landmark/neighborhood markers via `Map` in `web/app.js`; added `8s` timeout, `inFlight` guard, exponential backoff, hidden-tab timer pause & `"stale · Xs ago"` UI in `web/transit.js` + `web/aircraft.js`; bumped `?v=4.2` in `web/index.html`; browser QA passed (`0` console/HTTP `>=400` errors, `0` `path.leaflet-interactive`, click hit verified on `Camden Vantage Apartments`, live transit/aircraft polls `200`) |
+| *(this)* | 2026-12-20 | Tier 2 Security Hardening (`?v=4.3`) | Disabled dir listing (`403`) + mirrored CSP/security/explicit CORS headers in `web/serve_local.py`; added `web/_headers` for Cloudflare Pages; whitelisted transit `scope=bbox` & bounded LRU `_CACHE` (`64`) / `_KEY_LOCKS` (`128`) in `web/live_feeds.py` + `projectedShapesCache` (`64`) / `railTrackCache` (`16`) in `web/transit.js`; added verified Leaflet `1.9.4` SHA-256 SRI & bumped `?v=4.3` in `web/index.html`; security assertions + browser QA passed (`0` console/CSP/SRI/HTTP `>=400` errors) |
+| `1ea7c23` | 2026-12-20 | Tier 1 Web Hardening (`?v=4.2`) | Replaced per-building `L.circleMarker`s with viewport-culled `.tw-buildings-canvas` + diffed landmark/neighborhood markers via `Map` in `web/app.js`; added `8s` timeout, `inFlight` guard, exponential backoff, hidden-tab timer pause & `"stale · Xs ago"` UI in `web/transit.js` + `web/aircraft.js`; bumped `?v=4.2` in `web/index.html`; browser QA passed (`0` console/HTTP `>=400` errors, `0` `path.leaflet-interactive`, click hit verified on `Camden Vantage Apartments`, live transit/aircraft polls `200`) |
 | `be52a90` | 2026-12-20 | `7C` `s_2_4` Prep & Queued | Prepped Ring 1 **`s_2_4` West Midtown** (`27,465` bldgs, `80.1%` h, `406` rail, `2869²` DEM, `3825²` NAIP, `5458×5738` `p95` DSM `99.39%` raw / `100%` fill, `233.8M` pts from `B2+B3`), added `8` verified landmarks (`44` total), appended `ring1_s24_west_midtown` (`64/64` cells + stitch + traffic) as Job #2 in `night_queue.json` (`--dry-run` PASS) |
 | `59601ca` | 2026-12-20 | `7C` Option B Rail & Night Batch | Added Option B gravel ballast/timber ties/twin steel rails (`preset.py`, `export_scene.py`, `render_city.py`), fixed `L2/L3→L0` bridge cliffs + `14 m` embankment aprons (`25/26` junctions `0.000 m`, `(32,38)` verified), built `rendering/run_night_batch.py` + `register_night_task.ps1` (`MiniCities_NightBatch`, `23:00–06:30`), queued `72` visible-rail cells (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`) |
 | `730f3b1` | 2026-12-20 | `7C` Re-render Live | Re-rendered `128/128` `s_3_4+s_4_4` cells (`8078.5s`, `0b850d7` grass/road-cut-parks/`12m`-snapped seams + green-only trees), stitched `10,927` JPGs (`188.94 MB`, `224.9s`, `max_err=0.0049 px`), rebuilt traffic (`s_3_4`: `1,063` lanes, `s_4_4`: `974` lanes, `2,037` total, `128/128` single-pass depth reused, `0` dead-ends/orphans), live browser QA passed (`Mini Cities: Atlanta`, `0` console/HTTP errors, Ansley Park + Downtown + Capitol seam verified) |

@@ -625,6 +625,33 @@
     }, delayMs);
   }
 
+  function getRenderedTileBoxes(cityMeta) {
+    if (!cityMeta) return null;
+    const sectorCells = Number(cityMeta.sector_cells);
+    const cellPx = Number(cityMeta.cell_px);
+    if (
+      Array.isArray(cityMeta.rendered_sectors) &&
+      cityMeta.rendered_sectors.length > 0 &&
+      sectorCells > 0 &&
+      cellPx > 0
+    ) {
+      const sectorPx = sectorCells * cellPx;
+      const boxes = [];
+      for (const sid of cityMeta.rendered_sectors) {
+        const m = /^s_(\d+)_(\d+)$/.exec(String(sid));
+        if (!m) continue;
+        const sx = Number(m[1]);
+        const sy = Number(m[2]);
+        boxes.push([sx * sectorPx, sy * sectorPx, (sx + 1) * sectorPx, (sy + 1) * sectorPx]);
+      }
+      if (boxes.length > 0) return boxes;
+    }
+    if (Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+      return [cityMeta.rendered_bounds_px];
+    }
+    return null;
+  }
+
   function buildTileLayer(styleEntry) {
     const maxZ = state.cityMeta.max_zoom;
     const canvasPx = state.cityMeta.canvas_px;
@@ -635,14 +662,48 @@
     );
     const v = encodeURIComponent(state.cityMeta.tiles_version || getAssetVersion());
     const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=${v}`;
-    return L.tileLayer(tileUrl, {
+    const emptyTileUrl =
+      L.Util.emptyImageUrl ||
+      "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const allowedBoxes = getRenderedTileBoxes(state.cityMeta);
+
+    const SectorAwareTileLayer = L.TileLayer.extend({
+      getTileUrl(coords) {
+        const z = this._getZoomForUrl();
+        if (!Number.isInteger(z) || z < 0 || z > maxZ) return emptyTileUrl;
+        const maxTiles = Math.pow(2, z);
+        if (coords.x < 0 || coords.y < 0 || coords.x >= maxTiles || coords.y >= maxTiles) {
+          return emptyTileUrl;
+        }
+        if (allowedBoxes) {
+          const tileSpanPx = tilePx * Math.pow(2, maxZ - z);
+          const tx0 = coords.x * tileSpanPx;
+          const ty0 = coords.y * tileSpanPx;
+          const tx1 = tx0 + tileSpanPx;
+          const ty1 = ty0 + tileSpanPx;
+          let intersects = false;
+          for (let i = 0; i < allowedBoxes.length; i += 1) {
+            const b = allowedBoxes[i];
+            if (tx1 > b[0] && tx0 < b[2] && ty1 > b[1] && ty0 < b[3]) {
+              intersects = true;
+              break;
+            }
+          }
+          if (!intersects) return emptyTileUrl;
+        }
+        return L.TileLayer.prototype.getTileUrl.call(this, coords);
+      }
+    });
+
+    return new SectorAwareTileLayer(tileUrl, {
       tileSize: tilePx,
       minZoom: state.cityMeta.min_zoom,
       maxZoom: maxZ,
       minNativeZoom: state.cityMeta.min_zoom,
       maxNativeZoom: maxZ,
       noWrap: true,
-      bounds
+      bounds,
+      errorTileUrl: emptyTileUrl
     });
   }
 

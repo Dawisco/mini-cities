@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: All Medium hardening complete (`?v=4.4`); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` cells, `8` landmarks) + Ring 1 **`s_3_3` NE Intown** (`64` cells, `8` landmarks) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`).
-- **Last Clean Commit:** `090c0e6` (Tier 3 UX hardening `?v=4.4`; `s_3_3` prep & queue next)
+- **Active Item:** Milestone `7C`: `?v=4.5` sector-aware tile fallback live (zero border `404`s); Option B railways (`72` rail cells in `s_3_4+s_4_4`) + Ring 1 **`s_2_4` West Midtown** (`64` cells, `8` landmarks) + Ring 1 **`s_3_3` NE Intown** (`64` cells, `8` landmarks) queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`).
+- **Last Clean Commit:** `42f1c2e` (`s_3_3` prep & queue; `?v=4.5` sector-aware tile fallback next)
 
 ---
 
@@ -52,7 +52,7 @@
    - Job #2 `ring1_s24_west_midtown`: **`64/64` active `s_2_4` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_4"]`).
    - Job #3 `ring1_s33_ne_intown`: **`64/64` active `s_3_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_3_3"]`).
    - Inspect morning results in browser QA (Option B rail bridges/MARTA/Streetcar + `s_2_4`/`s_3_3` seams, landmarks & traffic).
-2. **`[7C]` Continue Ring 1 / Ring 2 Rollout:** Follow-up `s_4_3` northern margin 404 fallback near Pullman Yards; next sectors after QA.
+2. **`[7C]` Continue Ring 1 / Ring 2 Rollout:** Next sectors after overnight batch QA (`s_4_3` / `s_2_3` border `404` fallback already fixed in `?v=4.5`).
 3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`; **Protomaps (`PMTiles`)** bookmarked for `8A` R2 deploy in `docs/ROADMAP.md`.
 
 ---
@@ -60,7 +60,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | `7C` `s_3_3` Prep & Queued | Prepped Ring 1 **`s_3_3` NE Intown** (`33,460` bldgs, `79.8%` h, `105` rail, `2873²` DEM, `3830²` NAIP, `5457×5746` `p95` DSM `99.06%` raw / `100%` fill, `231.2M` pts from `B2+B3`), added `8` verified landmarks (`52` total), appended `ring1_s33_ne_intown` (`64/64` cells + stitch + traffic) as Job #3 in `night_queue.json` (`--dry-run` PASS) |
+| *(this)* | 2026-12-20 | Sector Tile Fallback (`?v=4.5`) | Added `getRenderedTileBoxes()` + custom `SectorAwareTileLayer` guard and transparent `errorTileUrl` fallback in `web/app.js` (prevents `404` requests for unrendered border sectors like `s_4_3` and future L/T-shaped corners); bumped `?v=4.5` in `web/index.html`; browser QA around Pullman Yards & `s_4_3` (`z6–z9`) passed (`0` tile `404`/`>=400` in browser & server logs, `0` console/CSP errors) |
+| `42f1c2e` | 2026-12-20 | `7C` `s_3_3` Prep & Queued | Prepped Ring 1 **`s_3_3` NE Intown** (`33,460` bldgs, `79.8%` h, `105` rail, `2873²` DEM, `3830²` NAIP, `5457×5746` `p95` DSM `99.06%` raw / `100%` fill, `231.2M` pts from `B2+B3`), added `8` verified landmarks (`52` total), appended `ring1_s33_ne_intown` (`64/64` cells + stitch + traffic) as Job #3 in `night_queue.json` (`--dry-run` PASS) |
 | `090c0e6` | 2026-12-20 | Tier 3 UX Hardening (`?v=4.4`) | All Medium hardening items complete: debounced `history.replaceState` (`300 ms`, `try/catch`) & search input (`120 ms`), delegated search clicks, name-priority ranking (`"Zoo Atlanta"` #1), safe `localStorage`, malformed `#hash` & empty-config guards, `?at=` clamped to `[0, canvas_px]` (`web/app.js`, `?v=4.4` in `web/index.html`); browser QA passed (`0` console/CSP/SRI errors, `"Zoo Atlanta"` #1 ahead of `"Grant Park"`, delegated click + `z7→z8` URL sync verified) |
 | `fe2756f` | 2026-12-20 | Tier 2 Security Hardening (`?v=4.3`) | Disabled dir listing (`403`) + mirrored CSP/security/explicit CORS headers in `web/serve_local.py`; added `web/_headers` for Cloudflare Pages; whitelisted transit `scope=bbox` & bounded LRU `_CACHE` (`64`) / `_KEY_LOCKS` (`128`) in `web/live_feeds.py` + `projectedShapesCache` (`64`) / `railTrackCache` (`16`) in `web/transit.js`; added verified Leaflet `1.9.4` SHA-256 SRI & bumped `?v=4.3` in `web/index.html`; security assertions + browser QA passed (`0` console/CSP/SRI/HTTP `>=400` errors) |
 | `1ea7c23` | 2026-12-20 | Tier 1 Web Hardening (`?v=4.2`) | Replaced per-building `L.circleMarker`s with viewport-culled `.tw-buildings-canvas` + diffed landmark/neighborhood markers via `Map` in `web/app.js`; added `8s` timeout, `inFlight` guard, exponential backoff, hidden-tab timer pause & `"stale · Xs ago"` UI in `web/transit.js` + `web/aircraft.js`; bumped `?v=4.2` in `web/index.html`; browser QA passed (`0` console/HTTP `>=400` errors, `0` `path.leaflet-interactive`, click hit verified on `Camden Vantage Apartments`, live transit/aircraft polls `200`) |

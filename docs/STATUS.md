@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-20
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: `s_3_4 + s_4_4` (`128/4096`) re-rendered, stitched, traffic rebuilt & browser QA passed with `0b850d7` fixes; next: nightly batch render script + Ring 1 (`s_2_4` / `s_3_3`).
-- **Last Clean Commit:** `3f7fd1e` (`Mini Cities` rebrand + GitHub `origin/main` connected; `?v=4.1`)
+- **Active Item:** Milestone `7C`: Option B railways + multi-level bridge fixes verified on `(32,38)` and queued in `MiniCities_NightBatch` (`11:00 PM – 6:30 AM`, `72` visible-rail cells in `s_3_4+s_4_4`, `auto_stitch: true`); next after morning QA: Ring 1 (`s_2_4` / `s_3_3`).
+- **Last Clean Commit:** `730f3b1` (`s_3_4 + s_4_4` `128/4096` live, QA passed; `?v=4.1`)
 
 ---
 
@@ -45,8 +45,8 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Nightly Batch Render Setup:** Build the zero-token overnight queue script (with `--resume`, optional morning cutoff, and temporary keep-awake lock) + Windows Task Scheduler instructions before launching more renders.
-2. **`[7C]` Continue Ring 1 Rollout:** Prep & queue **`s_2_4` West Midtown** or **`s_3_3` NE Intown** (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
+1. **Overnight Option B Rail Update (`MiniCities_NightBatch`):** Scheduled daily `23:00` (`cutoff 06:30`) via `rendering/register_night_task.ps1` → `rendering/run_night_batch.py` (`--workers 3 --batch-size 6`, AC-only + keep-awake lock, state in `.gemini/night_batch_state.json`, log in `.gemini/night_batch.log`). Queued **`72` visible above-ground rail cells** (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`); inspect morning result in browser QA.
+2. **`[7C]` Continue Ring 1 Rollout:** Prep & queue **`s_2_4` West Midtown** or **`s_3_3` NE Intown** into `projects/atlanta_itp/night_queue.json` (plus minor follow-ups: `s_4_3` northern margin 404 fallback near Pullman Yards, `"Zoo Atlanta"` search-ranking tweak).
 3. **Hardening Backlog:** Pre-`8A` web polling/security items tracked in `docs/HARDENING_BACKLOG.md`; **Protomaps (`PMTiles`)** bookmarked for `8A` R2 deploy in `docs/ROADMAP.md`.
 
 ---
@@ -54,7 +54,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-20 | `7C` Re-render Live | Re-rendered `128/128` `s_3_4+s_4_4` cells (`8078.5s`, `0b850d7` grass/road-cut-parks/`12m`-snapped seams + green-only trees), stitched `10,927` JPGs (`188.94 MB`, `224.9s`, `max_err=0.0049 px`), rebuilt traffic (`s_3_4`: `1,063` lanes, `s_4_4`: `974` lanes, `2,037` total, `128/128` single-pass depth reused, `0` dead-ends/orphans), live browser QA passed (`Mini Cities: Atlanta`, `0` console/HTTP errors, Ansley Park + Downtown + Capitol seam verified) |
+| *(this)* | 2026-12-20 | `7C` Option B Rail & Night Batch | Added Option B gravel ballast/timber ties/twin steel rails (`preset.py`, `export_scene.py`, `render_city.py`), fixed `L2/L3→L0` bridge cliffs + `14 m` embankment aprons (`25/26` junctions `0.000 m`, `(32,38)` verified), built `rendering/run_night_batch.py` + `register_night_task.ps1` (`MiniCities_NightBatch`, `23:00–06:30`), queued `72` visible-rail cells (`42` `s_3_4` + `30` `s_4_4`, `auto_stitch: true`) |
+| `730f3b1` | 2026-12-20 | `7C` Re-render Live | Re-rendered `128/128` `s_3_4+s_4_4` cells (`8078.5s`, `0b850d7` grass/road-cut-parks/`12m`-snapped seams + green-only trees), stitched `10,927` JPGs (`188.94 MB`, `224.9s`, `max_err=0.0049 px`), rebuilt traffic (`s_3_4`: `1,063` lanes, `s_4_4`: `974` lanes, `2,037` total, `128/128` single-pass depth reused, `0` dead-ends/orphans), live browser QA passed (`Mini Cities: Atlanta`, `0` console/HTTP errors, Ansley Park + Downtown + Capitol seam verified) |
 | `3f7fd1e` | 2026-12-20 | GitHub Connected | Connected `origin` (`Dawisco/mini-cities`), kept remote `README.md`, pushed `main` (`ce11239` `Mini Cities` rebrand, `?v=4.1`) |
 | `0b850d7` | 2026-12-20 | `7C` Ground & Park Fix | Reversed default terrain to grass green with NAIP smoothed-NDVI concrete layering (`TerrainCover` vertex attr), subtracted `roads`+`sidewalks` from `parks_land` with symmetric terrain refinement (`12 m` / `0.25 m` tol), snapped terrain grid to global `12 m` lattice (verified on Ansley Park `25,33`/`26,33` seam) |
 | `f439ffd` | 2026-12-20 | `7C` `s_4_4` Complete | Rendered `64/64` `s_4_4` cells (`--workers 3`, `6.40 GB` peak VRAM, `0` samples `>6.5 GB`), stitched `128/4096` (`10,927` JPGs, `190.75 MB`), built `s_4_4` traffic shard (`1,045` lanes, `0` dead-ends/orphans, `64/64` cal depth reused in `11s`), fixed multi-sector DEM sampling (`pullman-yards` `7.2m` & `zoo-atlanta` `1.2m`) & sharded `buildings_total`, browser QA passed (`36` landmarks, `17` nbhds, Capitol seam + `2,006` live lanes) |

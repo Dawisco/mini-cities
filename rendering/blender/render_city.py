@@ -224,6 +224,108 @@ def _add_road_dashes_to_bm(
             pos += dash_len + gap_len
 
 
+def _add_rail_track_to_bm(
+    bm_ties: bmesh.types.BMesh | None,
+    bm_rails: bmesh.types.BMesh,
+    coords_3d: list[list[float]],
+    s_offset: float = 0.0,
+    include_ties: bool = True,
+    z_tie: float = 1.00,
+    z_rail: float = 1.06,
+    gauge_half_m: float = 0.72,
+    rail_half_w: float = 0.13,
+    tie_half_len: float = 1.08,
+    tie_half_w: float = 0.20,
+    tie_spacing: float = 1.75,
+) -> None:
+    """Add twin continuous steel rails and optional world-aligned cross-ties along a 3D track polyline."""
+    pts: list[tuple[float, float, float]] = []
+    for c in coords_3d:
+        x, y, z = float(c[0]), float(c[1]), float(c[2])
+        if not pts or math.hypot(x - pts[-1][0], y - pts[-1][1]) >= 0.05:
+            pts.append((x, y, z))
+    n_pts = len(pts)
+    if n_pts < 2:
+        return
+
+    seg_normals: list[tuple[float, float]] = []
+    seg_tangents: list[tuple[float, float]] = []
+    seg_lens: list[float] = []
+    for i in range(n_pts - 1):
+        dx = pts[i + 1][0] - pts[i][0]
+        dy = pts[i + 1][1] - pts[i][1]
+        L = math.hypot(dx, dy)
+        ux, uy = dx / L, dy / L
+        seg_tangents.append((ux, uy))
+        seg_normals.append((-uy, ux))
+        seg_lens.append(L)
+
+    # Mitered per-vertex normals so twin rails stay continuous around bends without spikes
+    v_norms: list[tuple[float, float]] = []
+    for i in range(n_pts):
+        if i == 0:
+            v_norms.append(seg_normals[0])
+        elif i == n_pts - 1:
+            v_norms.append(seg_normals[-1])
+        else:
+            n0x, n0y = seg_normals[i - 1]
+            n1x, n1y = seg_normals[i]
+            mx, my = n0x + n1x, n0y + n1y
+            m_len = math.hypot(mx, my)
+            if m_len < 1e-4:
+                v_norms.append((n1x, n1y))
+            else:
+                mx, my = mx / m_len, my / m_len
+                dot = max(0.62, mx * n1x + my * n1y)
+                scale = min(1.6, 1.0 / dot)
+                v_norms.append((mx * scale, my * scale))
+
+    for side in (-1.0, 1.0):
+        off_in = side * gauge_half_m - rail_half_w
+        off_out = side * gauge_half_m + rail_half_w
+        ring_in = []
+        ring_out = []
+        for (px, py, pz), (nx, ny) in zip(pts, v_norms):
+            rz = pz + z_rail
+            ring_in.append(bm_rails.verts.new((px + nx * off_in, py + ny * off_in, rz)))
+            ring_out.append(bm_rails.verts.new((px + nx * off_out, py + ny * off_out, rz)))
+        for i in range(n_pts - 1):
+            try:
+                bm_rails.faces.new((ring_in[i], ring_out[i], ring_out[i + 1], ring_in[i + 1]))
+            except ValueError:
+                pass
+
+    if include_ties and bm_ties is not None and tie_spacing > 0.1:
+        cum_s = float(s_offset)
+        next_s = math.ceil(cum_s / tie_spacing) * tie_spacing
+        if next_s < cum_s:
+            next_s += tie_spacing
+        for i in range(n_pts - 1):
+            seg_len = seg_lens[i]
+            if seg_len < 1e-4:
+                continue
+            seg_end = cum_s + seg_len
+            ux, uy = seg_tangents[i]
+            nx, ny = seg_normals[i]
+            x0, y0, z0 = pts[i]
+            x1, y1, z1 = pts[i + 1]
+            while next_s <= seg_end:
+                t = (next_s - cum_s) / seg_len
+                cx = x0 + (x1 - x0) * t
+                cy = y0 + (y1 - y0) * t
+                cz = z0 + (z1 - z0) * t + z_tie
+                v0 = bm_ties.verts.new((cx - ux * tie_half_w - nx * tie_half_len, cy - uy * tie_half_w - ny * tie_half_len, cz))
+                v1 = bm_ties.verts.new((cx + ux * tie_half_w - nx * tie_half_len, cy + uy * tie_half_w - ny * tie_half_len, cz))
+                v2 = bm_ties.verts.new((cx + ux * tie_half_w + nx * tie_half_len, cy + uy * tie_half_w + ny * tie_half_len, cz))
+                v3 = bm_ties.verts.new((cx - ux * tie_half_w + nx * tie_half_len, cy - uy * tie_half_w + ny * tie_half_len, cz))
+                try:
+                    bm_ties.faces.new((v0, v1, v2, v3))
+                except ValueError:
+                    pass
+                next_s += tie_spacing
+            cum_s = seg_end
+
+
 def _build_tris_mesh(
     name: str,
     tris_3d: list[list[list[float]]],
@@ -328,18 +430,61 @@ def _build_networks(
         bpy.context.scene.collection.objects.link(bpy.data.objects.new("Road_Dashes", mm))
     bm_dash.free()
 
-    _build_tris_mesh("Rail", scene_data.get("rail_tris", []), 0.96, mats["rail"])
+    rail_ballast_mat = mats.get("rail_ballast", mats["rail"])
+    _build_tris_mesh("Rail", scene_data.get("rail_tris", []), 0.94, rail_ballast_mat)
     rail_elev = scene_data.get("elevated_rail_tris") or []
     if rail_elev:
         _build_bridge_deck_mesh(
             "Elevated_Rail",
             rail_elev,
-            0.96,
-            mats["rail"],
+            0.94,
+            rail_ballast_mat,
             concrete_mat,
             thickness=0.95,
             ink_collection=ink_collection,
         )
+
+    rail_lines = scene_data.get("rail_lines") or []
+    if rail_lines:
+        bm_ties = bmesh.new()
+        bm_rails = bmesh.new()
+        bm_tram = bmesh.new()
+        for rl in rail_lines:
+            coords = rl.get("coords") or []
+            s_off = float(rl.get("s_offset", 0.0))
+            if rl.get("kind") == "tram":
+                _add_rail_track_to_bm(
+                    None,
+                    bm_tram,
+                    coords,
+                    s_offset=s_off,
+                    include_ties=False,
+                    z_rail=0.98,
+                    rail_half_w=0.11,
+                )
+            else:
+                _add_rail_track_to_bm(
+                    bm_ties,
+                    bm_rails,
+                    coords,
+                    s_offset=s_off,
+                    include_ties=True,
+                )
+        for bm_part, obj_name, mat_part in (
+            (bm_ties, "Rail_Ties", mats.get("rail_tie", mats["tree_trunk"])),
+            (bm_rails, "Rail_Steel", mats.get("rail_steel", mats["rail"])),
+            (bm_tram, "Tram_Rails", mats.get("steel_light", mats["road_dash"])),
+        ):
+            if len(bm_part.faces) > 0:
+                bmesh.ops.recalc_face_normals(bm_part, faces=bm_part.faces)
+                for f in bm_part.faces:
+                    if f.normal.z < 0.0:
+                        f.normal_flip()
+                mesh_part = bpy.data.meshes.new(f"{obj_name}_Mesh")
+                bm_part.to_mesh(mesh_part)
+                mesh_part.materials.append(mat_part)
+                bpy.context.scene.collection.objects.link(bpy.data.objects.new(obj_name, mesh_part))
+            bm_part.free()
 
     piers = scene_data.get("bridge_piers") or []
     if piers:

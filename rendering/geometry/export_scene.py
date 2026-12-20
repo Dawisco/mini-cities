@@ -1652,7 +1652,7 @@ def export_scene(
     surface_rail_lw: list[tuple[LineString, float]] = []
     elev_rail_lw: dict[int, list[tuple[LineString, float]]] = {}
     tram_split_lines: list[tuple[LineString, int]] = []
-    rail_end_cells_0: set[tuple[int, int]] = set()
+    rail_end_cells_by_lvl: dict[int, set[tuple[int, int]]] = {}
     rail_raw_splits: list[tuple[LineString, LineString, int, bool, bool, str]] = []
     for geom, cls_raw, lr_val, rl_val in zip(
         rail_gdf.geometry.tolist(),
@@ -1668,26 +1668,151 @@ def export_scene(
                 if is_tun:
                     tunnels_skipped["rail"] += 1
                     continue
-                if lvl == 0:
-                    c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
-                    rail_end_cells_0.add((int(round(c0[0] / 2.0)), int(round(c0[1] / 2.0))))
-                    rail_end_cells_0.add((int(round(c1[0] / 2.0)), int(round(c1[1] / 2.0))))
+                c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+                r_cells = rail_end_cells_by_lvl.setdefault(lvl, set())
+                r_cells.add((int(round(c0[0] / 2.0)), int(round(c0[1] / 2.0))))
+                r_cells.add((int(round(c1[0] / 2.0)), int(round(c1[1] / 2.0))))
                 for seg in _clip_line_parts(sub_raw):
                     rail_raw_splits.append((seg, sub_raw, lvl, r_start, r_end, r_cls))
 
+    def _touched_rail_level(pt_xy: tuple[float, float], lvl: int) -> int | None:
+        gx, gy = int(round(pt_xy[0] / 2.0)), int(round(pt_xy[1] / 2.0))
+        for cand_lvl in range(0, lvl):
+            cells = rail_end_cells_by_lvl.get(cand_lvl)
+            if not cells:
+                continue
+            if any((gx + dx, gy + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                return cand_lvl
+        return None
+
+    rail_trench_aprons: list[tuple[float, float, float, float, float, float, float, float]] = []
+    rail_lift_cache: dict[tuple[int, int], tuple[object, list[tuple[float, float]]]] = {}
+
+    def _get_rail_lift_fn(sub_raw: LineString, lvl: int, r_start: bool, r_end: bool):
+        key = (id(sub_raw), lvl)
+        cached = rail_lift_cache.get(key)
+        if cached is not None:
+            return cached
+        c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
+        target_start = _touched_rail_level(c0, lvl)
+        if target_start is None and r_start:
+            target_start = lvl - 1
+        target_end = _touched_rail_level(c1, lvl)
+        if target_end is None and r_end:
+            target_end = lvl - 1
+
+        own_pts: list[tuple[float, float]] = []
+        endpoint_targets: list[tuple[float, float, int]] = []
+        if target_start is not None:
+            own_pts.append((float(c0[0]), float(c0[1])))
+            endpoint_targets.append((float(c0[0]), float(c0[1]), int(target_start)))
+        if target_end is not None:
+            own_pts.append((float(c1[0]), float(c1[1])))
+            endpoint_targets.append((float(c1[0]), float(c1[1]), int(target_end)))
+
+        # Detect genuine trench/valley bridges (e.g., mainline rails over sunken highways)
+        if lvl == 1 and target_start == 0 and target_end == 0 and 2.0 <= sub_raw.length <= 320.0:
+            x0, y0 = float(c0[0]), float(c0[1])
+            x1, y1 = float(c1[0]), float(c1[1])
+            clen = math.hypot(x1 - x0, y1 - y0)
+            if clen >= 2.0:
+                ux, uy = (x1 - x0) / clen, (y1 - y0) / clen
+                z_c0 = float(sample_z_rel([x0], [y0])[0])
+                z_c1 = float(sample_z_rel([x1], [y1])[0])
+                ex0, ey0 = x0 - 14.0 * ux, y0 - 14.0 * uy
+                ex1, ey1 = x1 + 14.0 * ux, y1 + 14.0 * uy
+                z_e0 = float(sample_z_rel([ex0], [ey0])[0])
+                z_e1 = float(sample_z_rel([ex1], [ey1])[0])
+                ext0 = z_e0 > z_c0 + 0.8
+                ext1 = z_e1 > z_c1 + 0.8
+                ax0, ay0, za0 = (ex0, ey0, z_e0) if ext0 else (x0, y0, z_c0)
+                ax1, ay1, za1 = (ex1, ey1, z_e1) if ext1 else (x1, y1, z_c1)
+                avx, avy = ax1 - ax0, ay1 - ay0
+                acl2 = avx * avx + avy * avy
+                if acl2 >= 4.0:
+                    fracs = np.linspace(0.1, 0.9, 9)
+                    mpts = [sub_raw.interpolate(float(f), normalized=True) for f in fracs]
+                    mxs = np.array([p.x for p in mpts], dtype=float)
+                    mys = np.array([p.y for p in mpts], dtype=float)
+                    z_terr_mid = sample_z_rel(mxs, mys)
+                    u_mid = np.clip(((mxs - ax0) * avx + (mys - ay0) * avy) / acl2, 0.0, 1.0)
+                    z_lin_mid = za0 + (za1 - za0) * u_mid
+                    if float(np.max(z_lin_mid - z_terr_mid)) >= 3.2:
+                        if ext0 or ext1:
+                            rail_trench_aprons.append((ax0, ay0, avx, avy, acl2, za0, za1, 1.85))
+
+                        def _chord_lift(xs, ys, _ax0=ax0, _ay0=ay0, _avx=avx, _avy=avy, _acl2=acl2, _za0=za0, _za1=za1):
+                            xs_a = np.asarray(xs, dtype=float)
+                            ys_a = np.asarray(ys, dtype=float)
+                            if len(xs_a) == 0:
+                                return np.zeros(0, dtype=float)
+                            z_terr = sample_z_rel(xs_a, ys_a)
+                            u = np.clip(((xs_a - _ax0) * _avx + (ys_a - _ay0) * _avy) / _acl2, 0.0, 1.0)
+                            z_lin = _za0 + (_za1 - _za0) * u
+                            return np.maximum(0.0, z_lin - z_terr)
+
+                        rail_lift_cache[key] = (_chord_lift, own_pts)
+                        return _chord_lift, own_pts
+
+        def _own_smooth_lift(xs, ys, _lvl=lvl, _ep_targets=endpoint_targets):
+            xs_a = np.asarray(xs, dtype=float)
+            ys_a = np.asarray(ys, dtype=float)
+            if len(xs_a) == 0:
+                return np.zeros(0, dtype=float)
+            base_hi = float(_lvl) * deck_step_m
+            out = np.full(len(xs_a), base_hi, dtype=float)
+            for tx_e, ty_e, tgt_lvl in _ep_targets:
+                base_lo = float(tgt_lvl) * deck_step_m
+                ramp_len = max(28.0, 22.0 * max(1, _lvl - tgt_lvl))
+                d = np.hypot(xs_a - tx_e, ys_a - ty_e)
+                t = np.clip(d / ramp_len, 0.0, 1.0)
+                cand = base_lo + (base_hi - base_lo) * (t * t * (3.0 - 2.0 * t))
+                out = np.minimum(out, cand)
+            return out
+
+        rail_lift_cache[key] = (_own_smooth_lift, own_pts)
+        return _own_smooth_lift, own_pts
+
+    def _rail_apron_lift(xs, ys) -> np.ndarray:
+        xs_a = np.asarray(xs, dtype=float)
+        ys_a = np.asarray(ys, dtype=float)
+        if not rail_trench_aprons or len(xs_a) == 0:
+            return np.zeros(len(xs_a), dtype=float)
+        z_terr = sample_z_rel(xs_a, ys_a)
+        best_z = z_terr.copy()
+        for ax0, ay0, avx, avy, acl2, za0, za1, lat_tol in rail_trench_aprons:
+            chord_len = math.sqrt(acl2)
+            dx = xs_a - ax0
+            dy = ys_a - ay0
+            u_raw = (dx * avx + dy * avy) / acl2
+            perp = np.abs(dx * avy - dy * avx) / chord_len
+            in_apron = (u_raw >= 0.0) & (u_raw <= 1.0) & (perp <= lat_tol)
+            if np.any(in_apron):
+                cand_z = za0 + (za1 - za0) * u_raw[in_apron]
+                best_z[in_apron] = np.maximum(best_z[in_apron], cand_z)
+        return np.maximum(0.0, best_z - z_terr)
+
     rail_trans_pts: dict[int, list[tuple[float, float]]] = {}
+    elev_rail_entries: list[tuple[LineString, float, int, object, list[tuple[float, float]]]] = []
+    rail_track_specs: list[tuple[LineString, LineString, int, str, object | None]] = []
     for seg, sub_raw, lvl, r_start, r_end, r_cls in rail_raw_splits:
+        is_tram = r_cls == "tram"
+        lift_fn = None
         if lvl == 0:
-            surface_rail_lw.append((seg, 1.15))
+            if not is_tram:
+                surface_rail_lw.append((seg, 1.35))
         else:
-            elev_rail_lw.setdefault(lvl, []).append((seg, 1.25))
-            c0, c1 = sub_raw.coords[0], sub_raw.coords[-1]
-            if r_start or any((int(round(c0[0] / 2.0)) + dx, int(round(c0[1] / 2.0)) + dy) in rail_end_cells_0 for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
-                rail_trans_pts.setdefault(lvl, []).append((float(c0[0]), float(c0[1])))
-            if r_end or any((int(round(c1[0] / 2.0)) + dx, int(round(c1[1] / 2.0)) + dy) in rail_end_cells_0 for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
-                rail_trans_pts.setdefault(lvl, []).append((float(c1[0]), float(c1[1])))
-        if r_cls == "tram":
+            hw_r = 1.35 if is_tram else 1.45
+            lift_fn, own_pts = _get_rail_lift_fn(sub_raw, lvl, r_start, r_end)
+            elev_rail_lw.setdefault(lvl, []).append((seg, hw_r))
+            elev_rail_entries.append((seg, hw_r, lvl, lift_fn, own_pts))
+            if own_pts:
+                rail_trans_pts.setdefault(lvl, []).extend(own_pts)
+        if is_tram:
             tram_split_lines.append((seg, lvl))
+            rail_track_specs.append((seg, sub_raw, lvl, "tram", lift_fn))
+        else:
+            rail_track_specs.append((seg, sub_raw, lvl, "rail", lift_fn))
 
     trans_xy_by_lvl: dict[int, tuple[np.ndarray, np.ndarray]] = {
         lvl_k: (np.array([p[0] for p in pts_k], dtype=float), np.array([p[1] for p in pts_k], dtype=float))
@@ -1719,10 +1844,33 @@ def export_scene(
             items.append({"coords": coords_3d, "group": grp, "road_class": r_cls, "level": lvl})
         return items
 
+    def _export_rail_track_lines() -> list[dict]:
+        items: list[dict] = []
+        for seg, sub_raw, lvl, kind, lift_fn in rail_track_specs:
+            if seg.length < 1.0:
+                continue
+            pts = _densify_line(seg, step_m=3.0)
+            pxs = [p[0] for p in pts]
+            pys = [p[1] for p in pts]
+            zs = sample_z_rel(pxs, pys)
+            if lvl > 0 and lift_fn is not None:
+                zs = zs + lift_fn(pxs, pys)
+            elif lvl == 0 and kind == "rail":
+                zs = zs + _rail_apron_lift(pxs, pys)
+            zs = _elevate_water_crossings(pxs, pys, zs, water_union_large, clearance_m=3.2)
+            s_offset = float(sub_raw.project(Point(seg.coords[0])))
+            coords_3d = [
+                [round(p[0] - cx, 3), round(p[1] - cy, 3), round(float(z), 3)]
+                for p, z in zip(pts, zs)
+            ]
+            items.append({"coords": coords_3d, "kind": kind, "level": lvl, "s_offset": round(s_offset, 3)})
+        return items
+
     net_seg_m = 5.0
     roads_out = _export_split_lines(surface_major_lines + elev_major_lines, trans_xy_by_lvl) if (layer_set is None or "roads" in layer_set) else []
     local_roads_out = _export_split_lines(surface_local_lines + elev_local_lines, trans_xy_by_lvl) if (layer_set is None or "local_roads" in layer_set) else []
     tram_lines_out = _export_split_lines([(ln, "", "tram", lvl) for ln, lvl in tram_split_lines], rail_trans_xy) if (layer_set is None or "tram_lines" in layer_set) else []
+    rail_lines_out = [] if traffic_only else _export_rail_track_lines()
 
     if traffic_only:
         render_limits = cfg.get("render_limits", {})
@@ -1752,6 +1900,7 @@ def export_scene(
             "sidewalks_tris": [],
             "rail_tris": [],
             "elevated_rail_tris": [],
+            "rail_lines": [],
             "bridge_piers": [],
             "parks": [],
             "plazas": [],
@@ -1808,7 +1957,17 @@ def export_scene(
         terrain_tol_m=0.15,
     )
     roads_major_tris = _poly_to_3d_tris(roads_major_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
-    rail_tris = _poly_to_3d_tris(rail_poly, sample_z_rel, cx, cy, max_seg_m=net_seg_m, bridge_water_geom=water_union_large)
+    rail_tris = _poly_to_3d_tris(
+        rail_poly,
+        sample_z_rel,
+        cx,
+        cy,
+        max_seg_m=3.5,
+        bridge_water_geom=water_union_large,
+        z_lift_fn=_rail_apron_lift,
+        max_edge_m=6.0,
+        terrain_tol_m=0.18,
+    )
 
     elevated_roads_by_level: dict[str, list] = {}
     for lvl_e in sorted(elev_road_lw.keys()):
@@ -1828,8 +1987,8 @@ def export_scene(
             elevated_roads_by_level[str(lvl_e)] = etris
 
     elevated_rail_tris: list = []
-    for lvl_re in sorted(elev_rail_lw.keys()):
-        erpoly = _union_elevated_lines_geom(elev_rail_lw[lvl_re], rail_trans_pts.get(lvl_re, []))
+    for seg_re, hw_re, _lvl_re, lift_fn_re, own_pts_re in elev_rail_entries:
+        erpoly = _union_elevated_lines_geom([(seg_re, hw_re)], own_pts_re)
         if erpoly is None or erpoly.is_empty:
             continue
         ertris = _poly_to_3d_tris(
@@ -1837,9 +1996,9 @@ def export_scene(
             sample_z_rel,
             cx,
             cy,
-            max_seg_m=net_seg_m,
+            max_seg_m=3.5,
             bridge_water_geom=water_union_large,
-            z_lift_fn=lambda xs_a, ys_a, l_cur=lvl_re: _smoothstep_deck_lift(xs_a, ys_a, l_cur, rail_trans_xy, deck_step_m=deck_step_m, touchdown_sink_m=0.18),
+            z_lift_fn=lift_fn_re,
         )
         elevated_rail_tris.extend(ertris)
 
@@ -1872,6 +2031,8 @@ def export_scene(
         sub_parts.append(roads_poly.buffer(0.20, quad_segs=2))
     if sidewalks_poly is not None:
         sub_parts.append(sidewalks_poly.buffer(0.15, quad_segs=2))
+    if rail_poly is not None:
+        sub_parts.append(rail_poly.buffer(0.15, quad_segs=2))
     park_subtract = unary_union(sub_parts) if sub_parts else None
     parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
 
@@ -1887,21 +2048,20 @@ def export_scene(
 
     # Concrete bridge piers under elevated highway decks & rail viaducts (clear of surface streets & water)
     bridge_piers_out: list[list[float]] = []
-    pier_cands: list[tuple[float, float, int, float, dict]] = []
+    pier_cands: list[tuple[float, float, int, float, dict | None, object | None]] = []
     for lvl_p, lw_list in elev_road_lw.items():
         for ln, hw_p in lw_list:
             if ln.length < 28.0:
                 continue
             for dist in np.arange(14.0, ln.length - 12.0, 26.0):
                 pt_p = ln.interpolate(dist)
-                pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, float(hw_p), trans_xy_by_lvl))
-    for lvl_p, lw_list in elev_rail_lw.items():
-        for ln, hw_p in lw_list:
-            if ln.length < 28.0:
-                continue
-            for dist in np.arange(14.0, ln.length - 12.0, 26.0):
-                pt_p = ln.interpolate(dist)
-                pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, max(2.2, float(hw_p) * 1.8), rail_trans_xy))
+                pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, float(hw_p), trans_xy_by_lvl, None))
+    for ln, hw_p, lvl_p, lift_fn_p, _own_pts_p in elev_rail_entries:
+        if ln.length < 28.0:
+            continue
+        for dist in np.arange(14.0, ln.length - 12.0, 26.0):
+            pt_p = ln.interpolate(dist)
+            pier_cands.append((float(pt_p.x), float(pt_p.y), lvl_p, max(2.2, float(hw_p) * 1.8), None, lift_fn_p))
 
     if pier_cands:
         pxs_p = np.array([c[0] for c in pier_cands], dtype=float)
@@ -1917,8 +2077,11 @@ def export_scene(
             vxs = [c[0] for c in valid_cands]
             vys = [c[1] for c in valid_cands]
             zgs = sample_z_rel(vxs, vys)
-            for (wx, wy, lvl_p, hw_p, t_map), zg in zip(valid_cands, zgs):
-                lift = float(_smoothstep_deck_lift([wx], [wy], lvl_p, t_map, deck_step_m=deck_step_m)[0])
+            for (wx, wy, lvl_p, hw_p, t_map, lift_fn_p), zg in zip(valid_cands, zgs):
+                if lift_fn_p is not None:
+                    lift = float(lift_fn_p([wx], [wy])[0])
+                else:
+                    lift = float(_smoothstep_deck_lift([wx], [wy], lvl_p, t_map, deck_step_m=deck_step_m)[0])
                 if lift < 3.2:
                     continue
                 if any((wx - ox) ** 2 + (wy - oy) ** 2 < (14.0 * 14.0) for ox, oy in kept_piers):
@@ -2340,6 +2503,7 @@ def export_scene(
         "sidewalks_tris": sidewalks_tris,
         "rail_tris": rail_tris,
         "elevated_rail_tris": elevated_rail_tris,
+        "rail_lines": rail_lines_out,
         "bridge_piers": bridge_piers_out,
         "parks": parks_out,
         "plazas": plazas_out,

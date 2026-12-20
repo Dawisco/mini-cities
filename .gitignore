@@ -4,6 +4,7 @@ __pycache__/
 data/original/
 data/processed/*.gpkg
 data/processed/*.tif
+data/sectors/
 output/tiles/
 output/previews/*.png
 output/previews/*.html

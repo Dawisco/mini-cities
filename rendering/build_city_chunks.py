@@ -14,6 +14,7 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 from PIL import Image
+import pyogrio
 from pyproj import Transformer
 import rasterio
 from shapely.geometry import box
@@ -24,19 +25,46 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import compute_bboxes, load_config, resolve_path
 from engine.io_utils import atomic_write_json
+from engine.sectors import (
+    cell_clip_bbox_metric as _cell_clip_bbox_metric,
+    cell_to_sector,
+    filter_cells_by_mask,
+    load_mask_polygon_metric,
+    parse_sector_id,
+    resolve_sector_config,
+    sector_cell_coords,
+    sector_id_str,
+)
 from rendering.build_city_tiles import _prepare_landmarks_rel, _slice_leaflet_pyramid, _verify_png
 from rendering.common.blender_runner import run_blender_script
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
 
+_FEATURE_CHECK_LAYERS = ("buildings", "roads", "rail", "water", "parks_land", "pedestrian")
+
+
 def _compute_global_frame(cfg: dict) -> tuple[float, float, float, float]:
-    """Compute exact global metric origin (cx, cy) and DEM elevation baseline (z_min, z_mean)."""
-    core_bbox, _ = compute_bboxes(cfg)
-    core_poly = gpd.GeoSeries([box(*core_bbox)], crs="EPSG:4326").to_crs(cfg["crs_metric"]).iloc[0]
-    minx, miny, maxx, maxy = core_poly.bounds
-    global_cx = (minx + maxx) / 2.0
-    global_cy = (miny + maxy) / 2.0
+    """Return immutable global metric origin (cx, cy) and elevation baseline (z_min, z_mean_rel).
+
+    When chunking.origin_utm, chunking.z_min_m, and chunking.z_mean_rel_m are locked in config,
+    uses them directly so multi-sector grids never drift across per-sector DEMs.
+    """
+    chunk_cfg = cfg.get("chunking") or {}
+    origin = chunk_cfg.get("origin_utm")
+    if origin is not None and len(origin) == 2:
+        global_cx, global_cy = float(origin[0]), float(origin[1])
+    else:
+        core_bbox, _ = compute_bboxes(cfg)
+        core_poly = gpd.GeoSeries([box(*core_bbox)], crs="EPSG:4326").to_crs(cfg["crs_metric"]).iloc[0]
+        minx, miny, maxx, maxy = core_poly.bounds
+        global_cx = (minx + maxx) / 2.0
+        global_cy = (miny + maxy) / 2.0
+
+    if chunk_cfg.get("z_min_m") is not None and chunk_cfg.get("z_mean_rel_m") is not None:
+        z_min_m = float(chunk_cfg["z_min_m"])
+        z_mean_rel = float(chunk_cfg["z_mean_rel_m"])
+        return global_cx, global_cy, z_min_m, z_mean_rel
 
     dem_path = resolve_path(cfg["outputs"]["dem"])
     with rasterio.open(dem_path) as dem_src:
@@ -49,40 +77,64 @@ def _compute_global_frame(cfg: dict) -> tuple[float, float, float, float]:
     return global_cx, global_cy, z_min_m, z_mean_rel
 
 
-def _cell_clip_bbox_metric(
-    tx: int,
-    ty: int,
-    grid_n: int,
-    world_span_m: float,
-    global_cx: float,
-    global_cy: float,
-    z_mean_rel: float,
-    halo_m: float = 220.0,
-) -> tuple[float, float, float, float]:
-    """Compute rotated 45-deg ortho cell footprint in world metric CRS, padded by halo_m."""
-    tile_span = world_span_m / grid_n
-    dx_norm = (tx + 0.5) / grid_n - 0.5
-    dy_norm = 0.5 - (ty + 0.5) / grid_n
-    u_center = dx_norm * world_span_m
-    v_center = dy_norm * world_span_m
-    half = tile_span * 0.5
-    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+def _cell_is_complete(cell_png: Path, cell_depth_png: Path, cell_log: Path) -> bool:
+    """Verify rendered cell PNG, depth PNG, and status=='ok' log before --resume skips it."""
+    if not (_verify_png(cell_png) and _verify_png(cell_depth_png) and cell_log.exists()):
+        return False
+    try:
+        cdata = json.loads(cell_log.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return cdata.get("status") == "ok"
 
-    xs: list[float] = []
-    ys: list[float] = []
-    for u in (u_center - half, u_center + half):
-        for v in (v_center - half, v_center + half):
-            for z in (-30.0, z_mean_rel + 280.0):
-                z_shift = (z_mean_rel - z) * inv_sqrt2
-                xs.append(global_cx + u * inv_sqrt2 + v + z_shift)
-                ys.append(global_cy - u * inv_sqrt2 + v + z_shift)
 
-    return (
-        min(xs) - halo_m,
-        min(ys) - halo_m,
-        max(xs) + halo_m,
-        max(ys) + halo_m,
+def _assert_basis_matches(expected: dict, candidate: dict, cell_label: str, tol: float = 1e-3) -> None:
+    """Ensure every rendered cell shares the exact same affine camera projection basis."""
+    for key in ("origin_px", "dx_per_m", "dy_per_m", "dz_per_m"):
+        a = expected.get(key)
+        b = candidate.get(key)
+        if not a or not b or len(a) != len(b):
+            raise RuntimeError(f"Missing or malformed camera_projection.{key} in {cell_label}")
+        for va, vb in zip(a, b):
+            if abs(float(va) - float(vb)) > tol:
+                raise RuntimeError(
+                    f"camera_projection.{key} drift in {cell_label}: expected {a}, got {b} (tol={tol})"
+                )
+
+
+def _cell_has_features(
+    gpkg_path: Path,
+    clip_bbox_metric: tuple[float, float, float, float],
+    crs_metric: str,
+) -> bool:
+    """Return True if any core vector layer in gpkg_path intersects clip_bbox_metric (R9 skip)."""
+    if not gpkg_path.exists():
+        raise FileNotFoundError(f"Required GeoPackage not found for cell check: {gpkg_path}")
+    to_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
+    x0, y0, x1, y1 = clip_bbox_metric
+    corners = [to_ll.transform(x, y) for x in (x0, x1) for y in (y0, y1)]
+    bbox_wgs84 = (
+        min(p[0] for p in corners),
+        min(p[1] for p in corners),
+        max(p[0] for p in corners),
+        max(p[1] for p in corners),
     )
+    avail = {name for name, _ in pyogrio.list_layers(gpkg_path)}
+    for layer in _FEATURE_CHECK_LAYERS:
+        if layer not in avail:
+            continue
+        df = pyogrio.read_dataframe(
+            gpkg_path,
+            layer=layer,
+            bbox=bbox_wgs84,
+            columns=[],
+            read_geometry=False,
+            fid_as_index=True,
+            max_features=1,
+        )
+        if len(df) > 0:
+            return True
+    return False
 
 
 def _project_from_basis(basis: dict, x_rel: float, y_rel: float, z_rel: float) -> tuple[float, float]:
@@ -137,8 +189,12 @@ def _stitch_cells(
             log_p = cells_dir / f"cell_{tx}_{ty}_log.json"
             if log_p.exists():
                 cdata = json.loads(log_p.read_text(encoding="utf-8"))
-                if affine_basis is None and cdata.get("camera_projection"):
-                    affine_basis = cdata["camera_projection"]
+                cand_basis = cdata.get("camera_projection")
+                if cand_basis:
+                    if affine_basis is None:
+                        affine_basis = cand_basis
+                    else:
+                        _assert_basis_matches(affine_basis, cand_basis, f"cell ({tx},{ty})")
                 for b in cdata.get("projected_buildings", []):
                     bid = str(b.get("id") or f"{b.get('name')}_{b.get('px')}_{b.get('py')}")
                     buildings_by_id.setdefault(bid, b)
@@ -256,7 +312,19 @@ def main() -> None:
     parser.add_argument("--city-id", required=True, help="Target city folder under output/tiles/")
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--cells", nargs="*", default=[], help="Optional list of tx,ty cells (e.g. 1,1 2,1)")
-    parser.add_argument("--resume", action="store_true", help="Skip cells whose verified PNG already exists")
+    parser.add_argument(
+        "--sector",
+        nargs="*",
+        default=[],
+        help="Optional sector(s) to target (e.g. s_3_4, 3,4, or sector_1)",
+    )
+    parser.add_argument("--ignore-mask", action="store_true", help="Disable chunking.mask_geojson sparse filtering")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Resolve master frame, mask, and per-sector cache paths without rendering or stitching",
+    )
+    parser.add_argument("--resume", action="store_true", help="Skip cells whose verified PNG, depth, and ok log exist")
     parser.add_argument("--no-stitch", action="store_true", help="Render cells only without rebuilding Leaflet tiles")
     parser.add_argument("--stitch-only", action="store_true", help="Skip rendering and stitch existing cells")
     parser.add_argument("--world-span", type=float, default=0.0)
@@ -273,21 +341,70 @@ def main() -> None:
     chunk_cfg = cfg.get("chunking", {})
     world_span_m = args.world_span or float(chunk_cfg.get("world_span_m", 2048.0))
     grid_n = args.grid_n or int(chunk_cfg.get("grid_n", 4))
+    sector_cells = int(chunk_cfg.get("sector_cells", grid_n))
     cell_px = args.cell_px or int(chunk_cfg.get("cell_px", 1024))
     halo_m = args.halo_m or float(chunk_cfg.get("cell_halo_m", 220.0))
     samples = args.samples or int(chunk_cfg.get("samples", 24))
     workers = max(1, min(4, int(args.workers)))
 
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+    mask_poly = None if args.ignore_mask else load_mask_polygon_metric(cfg)
+
+    if args.cells:
+        raw_cells = [(int(c.split(",")[0]), int(c.split(",")[1])) for c in args.cells]
+    elif args.sector:
+        seen: set[tuple[int, int]] = set()
+        raw_cells = []
+        for spec in args.sector:
+            sx, sy = parse_sector_id(spec, cfg)
+            for cell in sector_cell_coords(sx, sy, sector_cells=sector_cells, grid_n=grid_n):
+                if cell not in seen:
+                    seen.add(cell)
+                    raw_cells.append(cell)
+    else:
+        raw_cells = [(tx, ty) for ty in range(grid_n) for tx in range(grid_n)]
+
+    target_cells, masked_out = filter_cells_by_mask(
+        raw_cells, grid_n, world_span_m, global_cx, global_cy, mask_poly
+    )
+
+    sector_cfg_cache: dict[tuple[int, int], dict] = {}
+    use_sector_cache = bool(chunk_cfg.get("sector_cache_dir"))
+
+    def _cfg_for_cell(tx: int, ty: int) -> dict:
+        if not use_sector_cache:
+            return cfg
+        sec_key = cell_to_sector(tx, ty, sector_cells=sector_cells)
+        if sec_key not in sector_cfg_cache:
+            sector_cfg_cache[sec_key] = resolve_sector_config(cfg, sec_key[0], sec_key[1])
+        return sector_cfg_cache[sec_key]
+
+    if args.dry_run:
+        full_px = grid_n * cell_px
+        max_zoom = int(math.log2(max(1, full_px // 256)))
+        active_sectors = sorted({cell_to_sector(tx, ty, sector_cells=sector_cells) for tx, ty in target_cells})
+        print(f"=== Dry Run: {cfg['project_id']} ({args.city_id} / {args.style}) ===")
+        print(f"Master frame:    grid={grid_n}x{grid_n} ({world_span_m:.0f} m), cell_px={cell_px} -> {full_px}x{full_px} px (z0..z{max_zoom})")
+        print(f"Origin / Elev:   origin_utm=({global_cx:.1f}, {global_cy:.1f}), z_min={z_min_m:.2f} m, z_mean_rel={z_mean_rel:.2f} m")
+        print(f"Cells queued:    {len(target_cells)}/{len(raw_cells)} active ({len(masked_out)} masked out)")
+        print(f"Active sectors:  {len(active_sectors)} ({', '.join(sector_id_str(sx, sy) for sx, sy in active_sectors[:12])}{' ...' if len(active_sectors) > 12 else ''})")
+        if use_sector_cache and active_sectors:
+            sample_sx, sample_sy = active_sectors[0]
+            sample_cfg = resolve_sector_config(cfg, sample_sx, sample_sy)
+            print(f"Sample sector:   {sector_id_str(sample_sx, sample_sy)} -> gpkg={sample_cfg['outputs']['gpkg']} | bbox={sample_cfg['bbox']}")
+        return
+
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")
     cells_dir = city_tiles_root / "_cells" / args.style
     cells_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.stitch_only:
-        if args.cells:
-            target_cells = [(int(c.split(",")[0]), int(c.split(",")[1])) for c in args.cells]
-        else:
-            target_cells = [(tx, ty) for ty in range(grid_n) for tx in range(grid_n)]
+        if mask_poly is not None:
+            print(
+                f"Sparse mask active: {len(target_cells)}/{len(raw_cells)} cells queued "
+                f"({len(masked_out)} outside mask skipped).",
+                flush=True,
+            )
 
         blender_script = resolve_path("rendering/blender/render_tiles.py")
         print_lock = threading.Lock()
@@ -301,19 +418,25 @@ def main() -> None:
             cell_png = cells_dir / f"cell_{tx}_{ty}.png"
             cell_depth_png = cells_dir / f"cell_{tx}_{ty}_depth.png"
             cell_log = cells_dir / f"cell_{tx}_{ty}_log.json"
-            if args.resume and _verify_png(cell_png) and cell_log.exists():
+            if args.resume and _cell_is_complete(cell_png, cell_depth_png, cell_log):
                 _log(f"[{idx_c}/{total_cells}] Cell ({tx},{ty}) cached — skipping.")
                 return
 
+            cell_cfg = _cfg_for_cell(tx, ty)
             t_cell = time.perf_counter()
             clip_bbox = _cell_clip_bbox_metric(
                 tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
             )
+            gpkg_path = resolve_path(cell_cfg["outputs"]["gpkg"])
+            if not _cell_has_features(gpkg_path, clip_bbox, cell_cfg["crs_metric"]):
+                _log(f"[{idx_c}/{total_cells}] Cell ({tx},{ty}) has zero vector features — skipping (R9).")
+                return
+
             tmp_scene = cells_dir / f"tmp_scene_{tx}_{ty}.json"
             try:
                 t_exp = time.perf_counter()
                 export_scene(
-                    cfg,
+                    cell_cfg,
                     clip_bbox_metric=clip_bbox,
                     origin_override=(global_cx, global_cy),
                     z_min_override=z_min_m,

@@ -15,6 +15,7 @@ from engine import load_config
 from engine.acquisition.fetch_pilot import run_acquisition
 from engine.export.build_inspector import run_export
 from engine.processing.build_gpkg import run_processing
+from engine.sectors import parse_sector_id, resolve_sector_config
 from engine.validation.validate_geometry import run_validation
 
 
@@ -26,6 +27,11 @@ def main() -> None:
         help="Path to city YAML config",
     )
     parser.add_argument(
+        "--sector",
+        default=None,
+        help="Optional sector ID for multi-sector configs (e.g. s_3_4, 3,4, or sector_1)",
+    )
+    parser.add_argument(
         "--force-download",
         action="store_true",
         help="Re-download raw datasets even if already cached in data/original/",
@@ -34,6 +40,9 @@ def main() -> None:
 
     t_start = time.perf_counter()
     cfg = load_config(args.config)
+    if args.sector:
+        sx, sy = parse_sector_id(args.sector, cfg)
+        cfg = resolve_sector_config(cfg, sx, sy)
 
     t0 = time.perf_counter()
     run_acquisition(cfg, force_download=args.force_download)

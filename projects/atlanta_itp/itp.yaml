@@ -1,0 +1,124 @@
+project_id: atlanta_itp
+city: Atlanta
+description: "Atlanta Inside the Perimeter (I-285) — immutable 64x64 master grid (8x8 sectors, 2048 px/cell)"
+
+bbox:
+  west: -84.5100
+  south: 33.6140
+  east: -84.2360
+  north: 33.9250
+  buffer_m: 500.0
+
+crs_storage: "EPSG:4326"
+crs_metric: "EPSG:32616"
+biome: "temperate"
+rail_label: "Rail / MARTA"
+heroes_file: "projects/atlanta_itp/heroes.json"
+
+render_limits:
+  max_total_cars: 1000
+  max_parked_cars: 850
+
+chunking:
+  world_span_m: 32768.0
+  grid_n: 64
+  sector_cells: 8
+  cell_px: 2048
+  cell_halo_m: 220.0
+  samples: 24
+  tile_format: "jpg"
+  jpeg_quality: 88
+  # Immutable 3D master frame (EPSG:32616 meters) — NEVER change once cells are rendered
+  origin_utm: [745300.0, 3740800.0]
+  z_min_m: 220.0
+  z_mean_rel_m: 80.0
+  # Sparse I-285 clip mask (buffered in crs_metric)
+  mask_geojson: "projects/atlanta_itp/i285_mask.geojson"
+  mask_buffer_m: 500.0
+  # Per-sector (8x8 cells) isolated GIS/DEM/LiDAR/NAIP cache root
+  sector_cache_dir: "data/sectors/atlanta_itp"
+
+detail_guides:
+  lidar_ept_url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Statewide_B2_2018"
+  lidar_cache_dir: "data/original/lidar/ept_GA_Statewide_B2_2018"
+  lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2_2018)"
+  naip_res_m: 2.25
+  min_expected_ndsm_m: 5.0
+  max_expected_ndsm_m: 500.0
+
+overture:
+  release: "2026-11-18.0"
+  types:
+    - building
+    - building_part
+    - segment
+    - land_use
+    - land_cover
+    - water
+    - place
+
+elevation:
+  source: usgs_3dep
+  pixel_resolution_m: 3.0
+
+processing:
+  max_park_area_m2: 50000000.0
+
+outputs:
+  gpkg: "data/processed/atlanta_itp.gpkg"
+  dem: "data/processed/atlanta_itp_dem.tif"
+  inspector_html: "output/previews/atlanta_itp_inspector.html"
+  preview_png: "output/previews/atlanta_itp_overview.png"
+  report_json: "output/previews/atlanta_itp_benchmark.json"
+  audit_json: "output/previews/atlanta_itp_audit.json"
+  audit_md: "docs/ATLANTA_ITP_DATA_AUDIT.md"
+
+sectors:
+  sector_1:
+    id: "s_3_4"
+    label: "Sector 1 — Downtown + Midtown Core"
+    sx: 3
+    sy: 4
+    ring: 0
+  downtown_midtown:
+    id: "s_3_4"
+    label: "Sector 1 — Downtown + Midtown Core"
+    sx: 3
+    sy: 4
+    ring: 0
+  east_intown:
+    id: "s_4_4"
+    label: "East Intown — Inman Park, Grant Park, Summerhill"
+    sx: 4
+    sy: 4
+    ring: 1
+  west_midtown:
+    id: "s_2_4"
+    label: "West Midtown — Howell Mill, Georgia Tech West"
+    sx: 2
+    sy: 4
+    ring: 1
+  northeast_intown:
+    id: "s_3_3"
+    label: "Northeast Intown — Virginia-Highland, Morningside"
+    sx: 3
+    sy: 3
+    ring: 1
+  buckhead:
+    id: "s_2_3"
+    label: "Buckhead — Lenox, Phipps, Peachtree Corridor"
+    sx: 2
+    sy: 3
+    ring: 2
+  decatur_emory:
+    id: "s_4_3"
+    label: "Decatur + Emory — Druid Hills, CDC, Decatur Square"
+    sx: 4
+    sy: 3
+    ring: 2
+  airport:
+    id: "s_5_6"
+    label: "Hartsfield-Jackson Airport"
+    sx: 5
+    sy: 6
+    ring: 3

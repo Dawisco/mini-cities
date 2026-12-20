@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import shutil
 import time
 from ctypes import wintypes
@@ -210,11 +211,11 @@ def _classify_segment(subtype: str, road_class: str) -> str:
     return "road_local"
 
 
-def _load_source_meta_map(project_id: str) -> dict[str, dict]:
-    meta_path = resolve_path("data/metadata/sources.json")
-    if not meta_path.exists():
+def _load_source_meta_map(project_id: str, meta_path: Path | None = None) -> dict[str, dict]:
+    target = meta_path if meta_path is not None else resolve_path("data/metadata/sources.json")
+    if not target.exists():
         return {}
-    data = json.loads(meta_path.read_text(encoding="utf-8"))
+    data = json.loads(target.read_text(encoding="utf-8"))
     return {
         d["dataset_id"]: d
         for d in data.get("datasets", [])
@@ -305,7 +306,8 @@ def run_processing(cfg: dict) -> dict:
     t0 = time.perf_counter()
     project_id = cfg["project_id"]
     core_bbox, buffered_bbox = compute_bboxes(cfg)
-    meta_map = _load_source_meta_map(project_id)
+    meta_path = resolve_path(cfg.get("metadata_path", "data/metadata/sources.json"))
+    meta_map = _load_source_meta_map(project_id, meta_path=meta_path)
 
     def _meta_for(ds_id: str, default_license: str) -> tuple[str, str, str]:
         m = meta_map.get(ds_id, {})
@@ -373,12 +375,17 @@ def run_processing(cfg: dict) -> dict:
         poly_mask = land_all.geometry.geom_type.isin(["Polygon", "MultiPolygon"])
         sub_s = land_all["subtype"].fillna("").astype(str).str.lower() if "subtype" in land_all.columns else pd.Series("", index=land_all.index)
         cls_s = land_all["class"].fillna("").astype(str).str.lower() if "class" in land_all.columns else pd.Series("", index=land_all.index)
-        buf_poly_m = gpd.GeoSeries([box(*buffered_bbox)], crs="EPSG:4326").to_crs(cfg["crs_metric"]).iloc[0]
         areas_m2 = land_all.to_crs(cfg["crs_metric"]).geometry.area
-        # Exclude regional macro biomes/national forests larger than 2x the study bbox
-        local_mask = areas_m2 <= (buf_poly_m.area * 2.0)
+        # Exclude continental/regional macro biomes (>50 km² by default) without dropping large urban parks in small sectors
+        max_park_area_m2 = float((cfg.get("processing") or {}).get("max_park_area_m2", 50_000_000.0))
+        local_mask = areas_m2 <= max_park_area_m2
         keep_mask = poly_mask & local_mask & (sub_s.isin(PARK_KEEP_CLASSES) | cls_s.isin(PARK_KEEP_CLASSES))
         parks_land = land_all[keep_mask].copy()
+        if len(parks_land) > 0:
+            clip_box_gdf = gpd.GeoDataFrame({"geometry": [box(*buffered_bbox)]}, crs="EPSG:4326")
+            parks_land = gpd.clip(parks_land, clip_box_gdf)
+            parks_land = parks_land[parks_land.geometry.notna() & ~parks_land.geometry.is_empty].copy()
+            parks_land = parks_land[parks_land.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].copy()
     else:
         parks_land = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs="EPSG:4326")
 
@@ -400,11 +407,12 @@ def run_processing(cfg: dict) -> dict:
         crs="EPSG:4326",
     )
 
-    # Write fresh GeoPackage
+    # Write fresh GeoPackage atomically (.tmp -> os.replace)
     gpkg_path = resolve_path(cfg["outputs"]["gpkg"])
     gpkg_path.parent.mkdir(parents=True, exist_ok=True)
-    if gpkg_path.exists():
-        gpkg_path.unlink()
+    tmp_gpkg = gpkg_path.with_name(f".{gpkg_path.name}.{os.getpid()}.tmp.gpkg")
+    if tmp_gpkg.exists():
+        tmp_gpkg.unlink()
 
     layers_to_write = [
         ("buildings", buildings),
@@ -419,16 +427,27 @@ def run_processing(cfg: dict) -> dict:
     ]
 
     layer_counts: dict[str, int] = {}
-    for layer_name, gdf in layers_to_write:
-        layer_counts[layer_name] = int(len(gdf))
-        if len(gdf) > 0:
-            pyogrio.write_dataframe(gdf, gpkg_path, layer=layer_name, driver="GPKG")
+    try:
+        for layer_name, gdf in layers_to_write:
+            layer_counts[layer_name] = int(len(gdf))
+            if len(gdf) > 0:
+                pyogrio.write_dataframe(gdf, tmp_gpkg, layer=layer_name, driver="GPKG")
+        os.replace(tmp_gpkg, gpkg_path)
+    except Exception:
+        tmp_gpkg.unlink(missing_ok=True)
+        raise
 
-    # Copy & analyze DEM
+    # Copy & analyze DEM atomically
     raw_dem = resolve_path(f"data/original/elevation/{project_id}_usgs_3dep.tif")
     out_dem = resolve_path(cfg["outputs"]["dem"])
     out_dem.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(raw_dem, out_dem)
+    tmp_dem = out_dem.with_name(f".{out_dem.name}.{os.getpid()}.tmp.tif")
+    try:
+        shutil.copy2(raw_dem, tmp_dem)
+        os.replace(tmp_dem, out_dem)
+    except Exception:
+        tmp_dem.unlink(missing_ok=True)
+        raise
 
     with rasterio.open(out_dem) as src:
         arr = src.read(1).astype(np.float64)

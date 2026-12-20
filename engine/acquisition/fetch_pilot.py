@@ -27,12 +27,12 @@ USGS_3DEP_EXPORT_URL = (
 )
 
 
-def _upsert_sources_metadata(records: list[dict]) -> None:
-    """Insert or update dataset provenance records in data/metadata/sources.json."""
-    meta_path = resolve_path("data/metadata/sources.json")
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    if meta_path.exists():
-        data = json.loads(meta_path.read_text(encoding="utf-8"))
+def _upsert_sources_metadata(records: list[dict], meta_path: Path | None = None) -> None:
+    """Insert or update dataset provenance records in the project/sector sources JSON."""
+    target = meta_path if meta_path is not None else resolve_path("data/metadata/sources.json")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        data = json.loads(target.read_text(encoding="utf-8"))
     else:
         data = {"schema_version": "1.0", "datasets": []}
 
@@ -40,7 +40,7 @@ def _upsert_sources_metadata(records: list[dict]) -> None:
     for rec in records:
         existing[rec["dataset_id"]] = rec
     data["datasets"] = sorted(existing.values(), key=lambda r: r["dataset_id"])
-    atomic_write_json(meta_path, data, indent=2)
+    atomic_write_json(target, data, indent=2)
 
 
 def _license_for_overture(overture_type: str) -> str:
@@ -53,6 +53,7 @@ def fetch_overture_type(
     buffered_bbox: tuple[float, float, float, float],
     release: str,
     force_download: bool = False,
+    sources_json: Path | None = None,
 ) -> dict:
     """Download one Overture type into data/original/overture/ unless already cached."""
     out_dir = resolve_path("data/original/overture")
@@ -69,7 +70,7 @@ def fetch_overture_type(
     if not force_download and cache_matches(
         out_path,
         expected_cache,
-        sources_json=resolve_path("data/metadata/sources.json"),
+        sources_json=sources_json or resolve_path("data/metadata/sources.json"),
         repo_root=resolve_path("."),
     ):
         gdf = gpd.read_parquet(out_path)
@@ -139,6 +140,7 @@ def fetch_usgs_dem(
     crs_metric: str,
     pixel_resolution_m: float,
     force_download: bool = False,
+    sources_json: Path | None = None,
 ) -> dict:
     """Download USGS 3DEP floating-point GeoTIFF DEM for the buffered bbox."""
     out_dir = resolve_path("data/original/elevation")
@@ -186,7 +188,7 @@ def fetch_usgs_dem(
     if not force_download and cache_matches(
         out_path,
         expected_cache,
-        sources_json=resolve_path("data/metadata/sources.json"),
+        sources_json=sources_json or resolve_path("data/metadata/sources.json"),
         repo_root=resolve_path("."),
     ):
         with rasterio.open(out_path) as src:
@@ -264,6 +266,7 @@ def run_acquisition(
         release = overture_core.get_latest_release()
     print(f"Acquiring data for '{project_id}' (Overture release {release})...")
 
+    meta_path = resolve_path(cfg.get("metadata_path", "data/metadata/sources.json"))
     records: list[dict] = []
     for ov_type in ov_cfg["types"]:
         rec = fetch_overture_type(
@@ -272,6 +275,7 @@ def run_acquisition(
             buffered_bbox=buffered_bbox,
             release=release,
             force_download=force_download,
+            sources_json=meta_path,
         )
         records.append(rec)
 
@@ -283,18 +287,21 @@ def run_acquisition(
             crs_metric=cfg["crs_metric"],
             pixel_resolution_m=float(elev_cfg.get("pixel_resolution_m", 3.0)),
             force_download=force_download,
+            sources_json=meta_path,
         )
         records.append(dem_rec)
 
-    _upsert_sources_metadata(records)
+    _upsert_sources_metadata(records, meta_path=meta_path)
     return records
 
 
 if __name__ == "__main__":
     import argparse
+    from engine.sectors import parse_sector_id, resolve_sector_config
 
     parser = argparse.ArgumentParser(description="Acquire city base GIS & DEM datasets")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
+    parser.add_argument("--sector", default=None, help="Optional sector ID (e.g. s_3_4, 3,4, or sector_1)")
     parser.add_argument("--force", action="store_true")
     parser.add_argument(
         "--allow-latest-release",
@@ -302,8 +309,12 @@ if __name__ == "__main__":
         help="Allow resolving Overture's latest release when overture.release is null",
     )
     args = parser.parse_args()
+    cfg = load_config(args.config)
+    if args.sector:
+        sx, sy = parse_sector_id(args.sector, cfg)
+        cfg = resolve_sector_config(cfg, sx, sy)
     run_acquisition(
-        load_config(args.config),
+        cfg,
         force_download=args.force,
         allow_unpinned_release=args.allow_latest_release,
     )

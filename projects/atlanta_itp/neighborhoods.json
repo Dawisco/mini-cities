@@ -1,0 +1,170 @@
+[
+  {
+    "id": "nbhd-downtown",
+    "name": "Downtown",
+    "tier": "major",
+    "lat": 33.7575,
+    "lon": -84.3895
+  },
+  {
+    "id": "nbhd-centennial-park",
+    "name": "Centennial Park",
+    "tier": "district",
+    "lat": 33.7606,
+    "lon": -84.3940
+  },
+  {
+    "id": "nbhd-five-points",
+    "name": "Five Points",
+    "tier": "district",
+    "lat": 33.7540,
+    "lon": -84.3908
+  },
+  {
+    "id": "nbhd-fairlie-poplar",
+    "name": "Fairlie-Poplar",
+    "tier": "district",
+    "lat": 33.7568,
+    "lon": -84.3915
+  },
+  {
+    "id": "nbhd-sweet-auburn",
+    "name": "Sweet Auburn",
+    "tier": "district",
+    "lat": 33.7554,
+    "lon": -84.3820
+  },
+  {
+    "id": "nbhd-south-downtown",
+    "name": "South Downtown",
+    "tier": "district",
+    "lat": 33.7505,
+    "lon": -84.3948
+  },
+  {
+    "id": "nbhd-castleberry-hill",
+    "name": "Castleberry Hill",
+    "tier": "district",
+    "lat": 33.7518,
+    "lon": -84.4005
+  },
+  {
+    "id": "nbhd-georgia-state",
+    "name": "Georgia State",
+    "tier": "district",
+    "lat": 33.7532,
+    "lon": -84.3854
+  },
+  {
+    "id": "nbhd-so-no",
+    "name": "SoNo",
+    "tier": "district",
+    "lat": 33.7652,
+    "lon": -84.3878
+  },
+  {
+    "id": "nbhd-midtown",
+    "name": "Midtown",
+    "tier": "major",
+    "lat": 33.7838,
+    "lon": -84.3832
+  },
+  {
+    "id": "nbhd-georgia-tech",
+    "name": "Georgia Tech",
+    "tier": "district",
+    "lat": 33.7756,
+    "lon": -84.3963
+  },
+  {
+    "id": "nbhd-old-fourth-ward",
+    "name": "Old Fourth Ward",
+    "tier": "major",
+    "lat": 33.7640,
+    "lon": -84.3718
+  },
+  {
+    "id": "nbhd-piedmont-park",
+    "name": "Piedmont Park",
+    "tier": "district",
+    "lat": 33.7866,
+    "lon": -84.3738
+  },
+  {
+    "id": "nbhd-west-midtown",
+    "name": "West Midtown",
+    "tier": "major",
+    "lat": 33.7830,
+    "lon": -84.4125
+  },
+  {
+    "id": "nbhd-inman-park",
+    "name": "Inman Park",
+    "tier": "major",
+    "lat": 33.7576,
+    "lon": -84.3532
+  },
+  {
+    "id": "nbhd-grant-park",
+    "name": "Grant Park",
+    "tier": "major",
+    "lat": 33.7385,
+    "lon": -84.3720
+  },
+  {
+    "id": "nbhd-summerhill",
+    "name": "Summerhill",
+    "tier": "district",
+    "lat": 33.7365,
+    "lon": -84.3885
+  },
+  {
+    "id": "nbhd-atlantic-station",
+    "name": "Atlantic Station",
+    "tier": "district",
+    "lat": 33.7916,
+    "lon": -84.3966
+  },
+  {
+    "id": "nbhd-virginia-highland",
+    "name": "Virginia-Highland",
+    "tier": "district",
+    "lat": 33.7820,
+    "lon": -84.3540
+  },
+  {
+    "id": "nbhd-buckhead",
+    "name": "Buckhead",
+    "tier": "major",
+    "lat": 33.8463,
+    "lon": -84.3621
+  },
+  {
+    "id": "nbhd-decatur",
+    "name": "Decatur",
+    "tier": "major",
+    "lat": 33.7748,
+    "lon": -84.2963
+  },
+  {
+    "id": "nbhd-emory",
+    "name": "Emory",
+    "tier": "major",
+    "lat": 33.7925,
+    "lon": -84.3240
+  },
+  {
+    "id": "nbhd-east-point",
+    "name": "East Point",
+    "tier": "major",
+    "lat": 33.6795,
+    "lon": -84.4394
+  },
+  {
+    "id": "nbhd-airport",
+    "name": "Hartsfield-Jackson",
+    "tier": "major",
+    "lat": 33.6407,
+    "lon": -84.4277
+  }
+]

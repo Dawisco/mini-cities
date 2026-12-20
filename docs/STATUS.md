@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-19
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** `7A.3` — Immutable `64×64` ITP Master Frame (`2048 px/cell`, `.jpg`), I-285 Sparse Mask (`R9`) & Per-Sector Cache (Next)
-- **Last Clean Commit:** `pending` / `2048 px/cell` (`8192×8192`) JPEG Rebuild + `7A.1–7A.2` (`?v=3.9`)
+- **Active Item:** `7A.4` — Streaming Bottom-Up 2×2 JPEG Tile Pyramid (`<20 MB` RAM) + Atomic Swap (`R3 + R4`) (Next)
+- **Last Clean Commit:** `7A.3` (pending commit) — `64×64` ITP Master Frame, I-285 Mask (`R9`) & Per-Sector Cache (`?v=3.9`)
 
 ---
 
@@ -22,7 +22,7 @@
 - **Milestone 7 Decisions Locked:**
   - `ligne_claire` ("Illustrated") only — `Basic` (`normal`) & `chunky` presets retired & deleted (`7A.1`, `64d0e30`).
   - **`2048 px/cell` (`0.25 m/px`) + progressive JPEG (`q=88`) tiles + `maxZoom = maxZ`** (no digital over-zoom): `4×` sharper close-ups, `~15 KB/tile` avg (`19.94 MB` for `8192×8192` Downtown; `~2.0–2.7 GB` estimated for full ITP on R2).
-  - Immutable `64×64` (`32.77 km`, `z0–z9` at `2048 px/cell`) master grid clipped to I-285 (+500 m buffer; outer cells fillable later without re-rendering).
+  - Immutable `64×64` (`32.77 km`, `z0–z9` at `2048 px/cell`, `origin_utm: [745300, 3740800]`, `z_min: 220 m`, `z_mean_rel: 80 m`) master grid (`projects/atlanta_itp/`) clipped to I-285 (+500 m buffer: `2,022 / 4,096` active cells across `46` sectors; Sector 1 `s_3_4` aligns Downtown + Midtown + Georgia Tech + Piedmont Park) + per-sector (`8×8`) GIS/DEM/LiDAR/NAIP cache (`7A.3`).
   - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` sub-blocks (`--workers 3` default); original `4×4` `1024 px` Downtown backup saved at `output/tiles/atlanta_4x4_backup/`.
   - Zoom-adaptive **Neighborhood Labels** (`9` Downtown + `15` ITP anchors ready) + Layers toggle complete (`7A.2`, `9abd203`).
 
@@ -41,17 +41,18 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **`[7A.3]`** Lock `64×64` Atlanta ITP master frame (`projects/atlanta_itp/`, `2048 px/cell`, `z0–z9`), add I-285 sparse cell mask (`R9`) + per-sector (`8×8`) GIS/DEM/LiDAR/NAIP cache.
-2. **`[7A.4]`** Upgrade `build_city_chunks.py` to streaming bottom-up 2×2 JPEG tile pyramid (`<20 MB` RAM) + atomic swap (`R3+R4`).
-3. **`[7B]`** Prep & render Sector 1 (`Downtown + Midtown`, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
-4. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
+1. **`[7A.4]`** Upgrade `build_city_chunks.py` / `build_city_tiles.py` to streaming bottom-up 2×2 JPEG tile pyramid (`<20 MB` RAM) + atomic swap (`R3+R4`).
+2. **`[7B]`** Prep & render Sector 1 (`s_3_4`, Downtown + Midtown, `8×8`) + chunked depth/traffic (`R11+W6`), expanded Midtown landmarks & browser QA.
+3. **Hardening Backlog:** Remaining Medium/Low review items staged for pre-`7B` and pre-`8A` are tracked in `docs/HARDENING_BACKLOG.md`.
 
 ---
 
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `pending` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |
+| `7A.3` | 2026-12-19 | `7A.3` ITP Master Grid | Added `projects/atlanta_itp/` (`64×64`, `2048px`, `z0–z9`), `engine/sectors.py`, I-285 sparse mask + zero-feature skip (`R9`, `2,022/4,096` active cells, Sector 1 `s_3_4`), per-sector cache routing, atomic GPKG/DEM writes, absolute park cap & stricter `--resume` |
+| `ddc0c0f` | 2026-12-19 | Render Workers | Increased default chunk render workers to `--workers 3` (clamped `1–4`) |
+| `51d5fa2` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |
 | `9abd203` | 2026-12-19 | `7A.2` Neighborhoods | Added `24` curated Atlanta neighborhood anchors (`9` in Downtown), projection in `update_city_overlays.py`, zoom-adaptive labels & Layers toggle (`?v=3.8`) |
 | `64d0e30` | 2026-12-19 | `7A.1` Style Cleanup | Backed up `4×4` Downtown tiles, retired `Basic` (`normal`) style, deleted `normal`/`chunky` presets (`-800` lines, `?v=3.7`) |
 | `95b6216` | 2026-12-19 | Docs | Added `docs/HARDENING_BACKLOG.md` & linked from `STATUS.md` |

@@ -1,0 +1,195 @@
+[
+  {
+    "id": "centennial-olympic-park",
+    "name": "Centennial Olympic Park",
+    "category": "park",
+    "lon": -84.3932,
+    "lat": 33.7600,
+    "z_offset_m": 2.0,
+    "description": "22-acre downtown greenspace built for the 1996 Summer Olympics, anchored by the interactive Fountain of Rings."
+  },
+  {
+    "id": "skyview-atlanta",
+    "name": "SkyView Atlanta",
+    "category": "landmark",
+    "lon": -84.3917,
+    "lat": 33.7589,
+    "z_offset_m": 32.0,
+    "height_ft": 200,
+    "description": "Nearly 200-foot Ferris wheel overlooking Centennial Olympic Park with climate-controlled gondolas."
+  },
+  {
+    "id": "mercedes-benz-stadium",
+    "name": "Mercedes-Benz Stadium",
+    "category": "landmark",
+    "lon": -84.4006,
+    "lat": 33.7554,
+    "z_offset_m": 75.0,
+    "height_ft": 305,
+    "description": "Home to the Atlanta Falcons and Atlanta United, crowned by an eight-petal retractable pinwheel roof."
+  },
+  {
+    "id": "state-farm-arena",
+    "name": "State Farm Arena",
+    "category": "landmark",
+    "lon": -84.3963,
+    "lat": 33.7573,
+    "z_offset_m": 42.0,
+    "description": "Downtown indoor arena on Centennial Olympic Park Drive hosting the Atlanta Hawks and major concerts."
+  },
+  {
+    "id": "georgia-aquarium",
+    "name": "Georgia Aquarium",
+    "category": "landmark",
+    "lon": -84.3951,
+    "lat": 33.7634,
+    "z_offset_m": 28.0,
+    "description": "One of the world's largest aquariums, sitting along the north edge of Pemberton Place."
+  },
+  {
+    "id": "world-of-coca-cola",
+    "name": "World of Coca-Cola",
+    "category": "landmark",
+    "lon": -84.3926,
+    "lat": 33.7628,
+    "z_offset_m": 22.0,
+    "description": "Interactive museum at Pemberton Place celebrating Atlanta's flagship beverage brand."
+  },
+  {
+    "id": "pemberton-place",
+    "name": "Pemberton Place",
+    "category": "park",
+    "lon": -84.3936,
+    "lat": 33.7629,
+    "z_offset_m": 2.0,
+    "description": "20-acre civic plaza and greenspace linking the Georgia Aquarium, World of Coca-Cola, and National Center for Civil and Human Rights."
+  },
+  {
+    "id": "gwcc",
+    "name": "Georgia World Congress Center",
+    "category": "landmark",
+    "lon": -84.3991,
+    "lat": 33.7606,
+    "z_offset_m": 32.0,
+    "description": "Massive convention and exhibition campus stretching along the west side of Centennial Olympic Park."
+  },
+  {
+    "id": "cnn-center",
+    "name": "The Center (Former CNN Center)",
+    "category": "landmark",
+    "lon": -84.3951,
+    "lat": 33.7579,
+    "z_offset_m": 45.0,
+    "description": "Landmark atrium complex on Marietta Street across from Centennial Olympic Park."
+  },
+  {
+    "id": "americasmart",
+    "name": "AmericasMart Atlanta",
+    "category": "landmark",
+    "lon": -84.3894,
+    "lat": 33.7610,
+    "z_offset_m": 65.0,
+    "description": "Multi-building wholesale trade center dominating three full blocks east of Centennial Olympic Park."
+  },
+  {
+    "id": "westin-peachtree-plaza",
+    "name": "Westin Peachtree Plaza",
+    "category": "landmark",
+    "lon": -84.3883,
+    "lat": 33.7593,
+    "z_offset_m": 150.0,
+    "height_ft": 723,
+    "description": "John Portman's iconic cylindrical glass tower on Peachtree Street, once the tallest hotel in the world."
+  },
+  {
+    "id": "peachtree-center",
+    "name": "Peachtree Center",
+    "category": "landmark",
+    "lon": -84.3870,
+    "lat": 33.7602,
+    "z_offset_m": 110.0,
+    "description": "Portman-designed cluster of downtown office towers, skybridges, and MARTA transit access along Peachtree Street."
+  },
+  {
+    "id": "suntrust-plaza",
+    "name": "Truist Plaza",
+    "category": "landmark",
+    "lon": -84.3863,
+    "lat": 33.7628,
+    "z_offset_m": 180.0,
+    "height_ft": 871,
+    "description": "871-foot stepped granite and glass skyscraper crowning Peachtree Center's northern skyline."
+  },
+  {
+    "id": "the-tabernacle",
+    "name": "The Tabernacle",
+    "category": "landmark",
+    "lon": -84.3915,
+    "lat": 33.7586,
+    "z_offset_m": 16.0,
+    "description": "Historic 1911 church converted into one of Atlanta's favorite live music venues on Luckie Street."
+  },
+  {
+    "id": "fairlie-poplar",
+    "name": "Fairlie-Poplar Historic District",
+    "category": "landmark",
+    "lon": -84.3899,
+    "lat": 33.7563,
+    "z_offset_m": 18.0,
+    "description": "Walkable core of early-20th-century brick and terracotta commercial buildings around Forsyth and Poplar Streets."
+  },
+  {
+    "id": "woodruff-park",
+    "name": "Woodruff Park",
+    "category": "park",
+    "lon": -84.3886,
+    "lat": 33.7555,
+    "z_offset_m": 2.0,
+    "description": "Triangle-shaped downtown park at Five Points and Peachtree Street, anchoring Georgia State's urban campus."
+  },
+  {
+    "id": "five-points",
+    "name": "Five Points MARTA Hub",
+    "category": "landmark",
+    "lon": -84.3915,
+    "lat": 33.7539,
+    "z_offset_m": 15.0,
+    "description": "Historic convergence of downtown streets and the central crossroads of all four MARTA rail lines."
+  },
+  {
+    "id": "underground-atlanta",
+    "name": "Underground Atlanta",
+    "category": "landmark",
+    "lon": -84.3901,
+    "lat": 33.7524,
+    "z_offset_m": 12.0,
+    "description": "Historic multi-level viaduct entertainment and arts district tucked beneath downtown's raised streets."
+  },
+  {
+    "id": "georgia-state-university",
+    "name": "Georgia State University",
+    "category": "landmark",
+    "lon": -84.3859,
+    "lat": 33.7531,
+    "z_offset_m": 25.0,
+    "description": "Urban research university woven directly into downtown's blocks, plazas, and historic commercial buildings."
+  },
+  {
+    "id": "georgia-state-capitol",
+    "name": "Georgia State Capitol",
+    "category": "landmark",
+    "lon": -84.3882,
+    "lat": 33.7490,
+    "z_offset_m": 55.0,
+    "description": "1889 neoclassical statehouse topped by a landmark gold-leafed dome."
+  },
+  {
+    "id": "atlanta-city-hall",
+    "name": "Atlanta City Hall",
+    "category": "landmark",
+    "lon": -84.3903,
+    "lat": 33.7490,
+    "z_offset_m": 45.0,
+    "description": "1930 Art Deco municipal tower on Trinity Avenue across from the Georgia State Capitol."
+  }
+]

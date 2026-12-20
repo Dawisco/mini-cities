@@ -48,6 +48,7 @@ def fetch_usgs_naip(
     out_path: Path | None = None,
     crs_metric: str = "EPSG:32616",
     res_m: float | None = None,
+    sources_json: Path | None = None,
 ) -> tuple[Path, dict]:
     """Download 4-band RGB+NIR USDA NAIP GeoTIFF in metric CRS with square pixels."""
     out_dir = resolve_path("data/original/imagery")
@@ -60,13 +61,14 @@ def fetch_usgs_naip(
     expected_cache = {
         "project_id": project_id,
         "size_px": int(size_px),
+        "res_m": round(float(res_m), 3) if res_m is not None else None,
         "bbox_hash": bbox_fingerprint(buffered_bbox),
     }
 
     if not force_download and cache_matches(
         out_path,
         expected_cache,
-        sources_json=resolve_path("data/metadata/sources.json"),
+        sources_json=sources_json or resolve_path("data/metadata/sources.json"),
         repo_root=resolve_path("."),
     ):
         used_url = USGS_NAIP_URLS[0]
@@ -601,15 +603,23 @@ def fetch_usgs_lidar_dsm(
 
 
 def main() -> None:
+    from engine.sectors import parse_sector_id, resolve_sector_config
+
     parser = argparse.ArgumentParser(description="Fetch USDA NAIP imagery & USGS 3DEP LiDAR DSM")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
+    parser.add_argument("--sector", default=None, help="Optional sector ID (e.g. s_3_4, 3,4, or sector_1)")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
+    if args.sector:
+        sx, sy = parse_sector_id(args.sector, cfg)
+        cfg = resolve_sector_config(cfg, sx, sy)
+
     project_id = cfg["project_id"]
     _, buffered_bbox = compute_bboxes(cfg)
     dem_path = resolve_path(cfg["outputs"]["dem"])
+    meta_path = resolve_path(cfg.get("metadata_path", "data/metadata/sources.json"))
     dg = cfg.get("detail_guides", {})
 
     naip_rel = dg.get("naip_path") or f"data/original/imagery/{project_id}_naip.tif"
@@ -626,6 +636,7 @@ def main() -> None:
         out_path=naip_out,
         crs_metric=cfg["crs_metric"],
         res_m=dg.get("naip_res_m"),
+        sources_json=meta_path,
     )
     records = [naip_rec]
 
@@ -650,8 +661,8 @@ def main() -> None:
     else:
         print(f"  [skip] No detail_guides.lidar_ept_url configured for '{project_id}'; skipping LiDAR DSM.")
 
-    _upsert_sources_metadata(records)
-    print("Detail guides ready and logged to data/metadata/sources.json.")
+    _upsert_sources_metadata(records, meta_path=meta_path)
+    print(f"Detail guides ready and logged to {meta_path}.")
 
 
 if __name__ == "__main__":

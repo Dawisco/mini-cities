@@ -1,0 +1,104 @@
+{
+  "building_heroes": [
+    {
+      "name_contains": ["georgia state capitol"],
+      "archetype": "gold_dome_capitol"
+    },
+    {
+      "name_contains": ["mercedes-benz stadium", "mercedes benz stadium"],
+      "archetype": "petal_stadium"
+    },
+    {
+      "name_contains": ["westin peachtree"],
+      "archetype": "cylindrical_tower_spire",
+      "suppress_parts": true
+    },
+    {
+      "name_contains": ["191 peachtree"],
+      "archetype": "twin_lantern_crown",
+      "anchor_tallest_part": true
+    },
+    {
+      "name_contains": ["truist plaza building"],
+      "archetype": "ziggurat_crown",
+      "anchor_tallest_part": true
+    },
+    {
+      "name_contains": ["hyatt regency atlanta"],
+      "archetype": "saucer_dome_crown",
+      "anchor_tallest_part": true
+    },
+    {
+      "name_contains": ["state farm arena"],
+      "archetype": "ribbed_arena"
+    },
+    {
+      "name_contains": ["georgia aquarium"],
+      "exclude_contains": ["parking"],
+      "archetype": "wave_skylight_hall"
+    },
+    {
+      "name_contains": ["world of coca-cola", "world of coca cola"],
+      "archetype": "rotunda_pavilion"
+    },
+    {
+      "name_contains": ["the tabernacle"],
+      "archetype": "twin_spire_hall"
+    },
+    {
+      "name_contains": ["skyview", "ferris"],
+      "archetype": "ferris_wheel",
+      "replace_footprint": true
+    }
+  ],
+  "point_landmarks": [
+    {
+      "type": "ring_fountain",
+      "name": "Fountain of Rings",
+      "lon": -84.39289,
+      "lat": 33.75950
+    },
+    {
+      "type": "transit_canopy",
+      "name": "Peachtree Center Station",
+      "lon": -84.38742,
+      "lat": 33.76046,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "transit_canopy",
+      "name": "GWCC / CNN Center Station",
+      "lon": -84.39780,
+      "lat": 33.75630,
+      "angle_rad": 0.55
+    },
+    {
+      "type": "transit_canopy",
+      "name": "Five Points Station",
+      "lon": -84.39150,
+      "lat": 33.75390,
+      "angle_rad": 0.35
+    },
+    {
+      "type": "transit_canopy",
+      "name": "Civic Center Station",
+      "lon": -84.38750,
+      "lat": 33.76624,
+      "angle_rad": 0.0
+    },
+    {
+      "type": "transit_canopy",
+      "name": "Georgia State Station",
+      "lon": -84.38560,
+      "lat": 33.75010,
+      "angle_rad": 0.15
+    },
+    {
+      "type": "transit_canopy",
+      "name": "Garnett Station",
+      "lon": -84.39550,
+      "lat": 33.74890,
+      "angle_rad": 0.50
+    }
+  ]
+}

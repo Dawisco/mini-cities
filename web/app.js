@@ -14,9 +14,9 @@
   ]);
 
   const UPCOMING_STYLES = [
-    { id: "cyber", label: "Cyber", description: "Neon circuit metropolis (Milestone 5)" }
+    { id: "cyber", label: "Cyber", description: "Neon circuit metropolis (Coming soon)" }
   ];
-  const STYLE_ORDER = ["ligne_claire", "cyber", "normal"];
+  const STYLE_ORDER = ["ligne_claire", "cyber"];
 
   const ROAD_CLASS_META = {
     motorway: { label: "Motorway", color: "#f59e0b", weight: 4, opacity: 0.78, priority: 3 },
@@ -36,7 +36,7 @@
     activeCity: null,
     cityMeta: null,
     stylesData: null,
-    activeStyleId: "normal",
+    activeStyleId: "ligne_claire",
     places: [],
     buildings: [],
     majorRoads: [],
@@ -1078,7 +1078,7 @@
     state.activeStyleId =
       initialUrl.styleId && validStyles.has(initialUrl.styleId)
         ? initialUrl.styleId
-        : stylesData.defaultStyle || "normal";
+        : stylesData.defaultStyle || "ligne_claire";
 
     dom.cityTitleLabel.textContent = cityMeta.title || state.activeCity.title;
     dom.aboutTitle.textContent = cityMeta.title || state.activeCity.title;

@@ -101,7 +101,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build multi-zoom isometric city tile pyramid")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
     parser.add_argument("--city-id", required=True, help="Web city identifier under output/tiles/")
-    parser.add_argument("--style", default="normal")
+    parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--world-span", type=float, default=2048.0)
     parser.add_argument("--grid-n", type=int, default=4)
     parser.add_argument("--tile-px", type=int, default=1024)
@@ -210,7 +210,6 @@ def main() -> None:
     style_labels = {
         "ligne_claire": ("Illustrated", "Hand-inked Ligne-Claire pictorial city map"),
         "cyber": ("Cyber", "Neon circuit metropolis"),
-        "normal": ("Basic", "Plain architectural map without visual enhancements"),
     }
     label, desc = style_labels.get(args.style, (args.style.title(), ""))
     if styles_path.exists():
@@ -226,7 +225,7 @@ def main() -> None:
         "description": desc,
         "tilePath": f"{args.style}/{{z}}/{{x}}/{{y}}.png",
     }
-    order = ["ligne_claire", "cyber", "normal"]
+    order = ["ligne_claire", "cyber"]
     styles_manifest["styles"] = sorted(
         styles_by_id.values(),
         key=lambda s: order.index(s["id"]) if s["id"] in order else 99,

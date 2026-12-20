@@ -36,7 +36,7 @@ def _parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description="Tiny World multi-tile orthographic renderer")
     parser.add_argument("--scene", required=True)
-    parser.add_argument("--style", default="normal")
+    parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--raw-dir", default="")
     parser.add_argument("--depth-out", default="")
     parser.add_argument("--single-cell", default="", help="Optional tx,ty single cell coordinates")

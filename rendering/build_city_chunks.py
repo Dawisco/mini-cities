@@ -195,7 +195,6 @@ def _stitch_cells(
     style_labels = {
         "ligne_claire": ("Illustrated", "Hand-inked Ligne-Claire pictorial city map"),
         "cyber": ("Cyber", "Neon circuit metropolis"),
-        "normal": ("Basic", "Plain architectural map without visual enhancements"),
     }
     label, desc = style_labels.get(style, (style.title(), ""))
     if styles_path.exists():
@@ -211,7 +210,7 @@ def _stitch_cells(
         "description": desc,
         "tilePath": f"{style}/{{z}}/{{x}}/{{y}}.png",
     }
-    order = ["ligne_claire", "cyber", "normal"]
+    order = ["ligne_claire", "cyber"]
     styles_manifest["styles"] = sorted(
         styles_by_id.values(),
         key=lambda s: order.index(s["id"]) if s["id"] in order else 99,

@@ -22,7 +22,7 @@ def _parse_args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description="Tiny World Blender isometric renderer")
     parser.add_argument("--scene", required=True)
-    parser.add_argument("--style", default="normal")
+    parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--prefix", required=True)
     parser.add_argument("--res", default="1920x1440")

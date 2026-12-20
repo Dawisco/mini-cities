@@ -264,7 +264,7 @@ def main() -> None:
     parser.add_argument("--cell-px", type=int, default=0)
     parser.add_argument("--halo-m", type=float, default=0.0)
     parser.add_argument("--samples", type=int, default=0)
-    parser.add_argument("--workers", type=int, default=2, help="Concurrent cell workers (default: 2; clamped 1-3)")
+    parser.add_argument("--workers", type=int, default=3, help="Concurrent cell workers (default: 3; clamped 1-4)")
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
 
@@ -276,7 +276,7 @@ def main() -> None:
     cell_px = args.cell_px or int(chunk_cfg.get("cell_px", 1024))
     halo_m = args.halo_m or float(chunk_cfg.get("cell_halo_m", 220.0))
     samples = args.samples or int(chunk_cfg.get("samples", 24))
-    workers = max(1, min(3, int(args.workers)))
+    workers = max(1, min(4, int(args.workers)))
 
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")

@@ -23,7 +23,7 @@
   - `ligne_claire` ("Illustrated") only — `Basic` (`normal`) & `chunky` presets retired & deleted (`7A.1`, `64d0e30`).
   - **`2048 px/cell` (`0.25 m/px`) + progressive JPEG (`q=88`) tiles + `maxZoom = maxZ`** (no digital over-zoom): `4×` sharper close-ups, `~15 KB/tile` avg (`19.94 MB` for `8192×8192` Downtown; `~2.0–2.7 GB` estimated for full ITP on R2).
   - Immutable `64×64` (`32.77 km`, `z0–z9` at `2048 px/cell`) master grid clipped to I-285 (+500 m buffer; outer cells fillable later without re-rendering).
-  - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` sub-blocks; original `4×4` `1024 px` Downtown backup saved at `output/tiles/atlanta_4x4_backup/`.
+  - Full USGS 3DEP LiDAR + USDA NAIP on every `8×8` sector; render locally on `Ether` in `4×4` sub-blocks (`--workers 3` default); original `4×4` `1024 px` Downtown backup saved at `output/tiles/atlanta_4x4_backup/`.
   - Zoom-adaptive **Neighborhood Labels** (`9` Downtown + `15` ITP anchors ready) + Layers toggle complete (`7A.2`, `9abd203`).
 
 ---

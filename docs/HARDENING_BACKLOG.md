@@ -33,11 +33,11 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 - [x] **Web polling resilience (`web/transit.js`, `web/aircraft.js`):** *(Completed in `?v=4.2`)*
   - ~~Add `AbortSignal.timeout(8000)`, an `inFlight` guard against overlapping polls, exponential backoff on errors, and clear timer while the tab is hidden.~~ *(done in `?v=4.2`)*
   - ~~Display `"stale · Xs ago"` when `payload.stale` is true.~~ *(done in `?v=4.2`)*
-- [ ] **Browser stability & UI speed (`web/app.js`):**
-  - Debounce `history.replaceState` on `moveend` (~300 ms, avoids Safari throttling errors).
-  - Debounce search input (~120 ms) + use event delegation.
+- [x] **Browser stability & UI speed (`web/app.js`):** *(Completed in `?v=4.4`)*
+  - ~~Debounce `history.replaceState` on `moveend` (~300 ms, avoids Safari throttling errors).~~ *(done in `?v=4.4`, with `try/catch`)*
+  - ~~Debounce search input (~120 ms) + use event delegation.~~ *(done in `?v=4.4`, + name-priority ranking for `"Zoo Atlanta"`)*
   - ~~Diff landmark markers on `zoomend` instead of recreating DOM nodes.~~ *(done in `?v=4.2`, including neighborhood markers)*
-  - Guard `localStorage` in private mode, malformed `#hash`, and empty cities/styles.
+  - ~~Guard `localStorage` in private mode, malformed `#hash`, and empty cities/styles.~~ *(done in `?v=4.4`)*
   - ~~Replace per-building `L.circleMarker`s with a culled canvas layer for `64×64` scale.~~ *(done in `?v=4.2`)*
 - [x] **Security & proxy hygiene (`web/serve_local.py`, `web/live_feeds.py`, `web/index.html`, `web/_headers`):** *(Completed in `?v=4.3`)*
   - ~~Disable `/tiles/` directory listing (`list_directory` → `403`).~~ *(done in `?v=4.3`)*
@@ -51,5 +51,5 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 
 - [x] Delete retired `rendering/styles/normal/` and `chunky/` presets *(done in `7A.1` when retiring `Basic`)*.
 - [ ] Deduplicate shared helpers (`_clean_str`, `_densify_line`, 3× DEM samplers, magic camera constants) and split monoliths (`render_city.py`, `export_scene.py`).
-- [ ] Clamp `?at=` URL coords to `[0, canvas_px]`; hide debug globals (`window.__miniCitiesTrafficStats`) behind a flag.
+- [ ] ~~Clamp `?at=` URL coords to `[0, canvas_px]`;~~ *(done in `?v=4.4`)* hide debug globals (`window.__miniCitiesTrafficStats`) behind a flag.
 - [ ] Add `immutable, max-age=31536000` tile cache headers once deployed; record `ETag`/`Last-Modified`/package version in provenance; declare `numpy`/`pyarrow` directly in `requirements.in`.

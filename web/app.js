@@ -71,7 +71,10 @@
     aircraftController: null,
     weatherController: null,
     minimapDragging: false,
-    toastTimer: null
+    toastTimer: null,
+    urlSyncTimer: null,
+    searchTimer: null,
+    lastSearchResults: []
   };
 
   const dom = {
@@ -496,10 +499,27 @@
     return `${Math.round(meters)} m (${ft} ft)`;
   }
 
+  function safeStorageGet(key, fallback) {
+    try {
+      const val = window.localStorage.getItem(key);
+      return val !== null ? val : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function safeStorageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (_) {
+      // Ignore private-browsing / quota errors
+    }
+  }
+
   function applyTheme(theme) {
     const next = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("minicities_theme", next);
+    safeStorageSet("minicities_theme", next);
     dom.iconSun.hidden = next === "light";
     dom.iconMoon.hidden = next !== "light";
   }
@@ -540,7 +560,14 @@
   function parseInitialUrlState() {
     const params = new URLSearchParams(window.location.search);
     const atRaw = params.get("at");
-    const hashId = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : null;
+    let hashId = null;
+    if (window.location.hash && window.location.hash.length > 1) {
+      try {
+        hashId = decodeURIComponent(window.location.hash.slice(1));
+      } catch (_) {
+        hashId = null;
+      }
+    }
     let at = null;
     if (atRaw) {
       const parts = atRaw.split(",").map(Number);
@@ -557,17 +584,23 @@
   }
 
   function syncUrlState() {
+    if (state.urlSyncTimer) {
+      window.clearTimeout(state.urlSyncTimer);
+      state.urlSyncTimer = null;
+    }
     if (!state.map || !state.cityMeta) return;
     const [px, py] = latLngToPx(state.map.getCenter());
     const z = state.map.getZoom();
     const url = new URL(window.location.href);
     url.searchParams.set("at", `${px},${py},${z}`);
-    if (state.activeCity && state.activeCity.id !== state.citiesConfig.defaultCity) {
+    const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
+    if (state.activeCity && state.activeCity.id !== defaultCity) {
       url.searchParams.set("city", state.activeCity.id);
     } else {
       url.searchParams.delete("city");
     }
-    if (state.activeStyleId && state.activeStyleId !== state.stylesData.defaultStyle) {
+    const defaultStyle = state.stylesData && state.stylesData.defaultStyle;
+    if (state.activeStyleId && state.activeStyleId !== defaultStyle) {
       url.searchParams.set("style", state.activeStyleId);
     } else {
       url.searchParams.delete("style");
@@ -577,7 +610,19 @@
     } else {
       url.hash = "";
     }
-    window.history.replaceState(null, "", url.toString());
+    try {
+      window.history.replaceState(null, "", url.toString());
+    } catch (_) {
+      // Ignore browser history rate-limiting / restricted context errors
+    }
+  }
+
+  function scheduleUrlSync(delayMs = 300) {
+    window.clearTimeout(state.urlSyncTimer);
+    state.urlSyncTimer = window.setTimeout(() => {
+      state.urlSyncTimer = null;
+      syncUrlState();
+    }, delayMs);
   }
 
   function buildTileLayer(styleEntry) {
@@ -1288,13 +1333,23 @@
     const buildingHits = [];
     const seenCuratedNames = new Set();
 
-    state.places.forEach((p) => {
-      const hay = `${p.name} ${p.category} ${p.description || ""}`.toLowerCase();
+    state.places.forEach((p, idx) => {
+      const nameLower = String(p.name || "").toLowerCase();
+      const hay = `${nameLower} ${p.category || ""} ${p.description || ""}`.toLowerCase();
       if (!query || hay.includes(query)) {
-        curatedHits.push({ ...p, kind: "curated" });
-        seenCuratedNames.add(p.name.toLowerCase());
+        let rank = 3;
+        if (query) {
+          if (nameLower === query) rank = 0;
+          else if (nameLower.startsWith(query)) rank = 1;
+          else if (nameLower.includes(query)) rank = 2;
+        }
+        curatedHits.push({ ...p, kind: "curated", _rank: rank, _idx: idx });
+        seenCuratedNames.add(nameLower);
       }
     });
+    if (query) {
+      curatedHits.sort((a, b) => (a._rank - b._rank) || (a._idx - b._idx));
+    }
 
     if (query) {
       for (const r of state.majorRoads) {
@@ -1322,10 +1377,12 @@
       : `Showing ${curatedHits.length} curated landmarks & parks — type to search ${state.majorRoads.length} roads & ${state.buildings.length.toLocaleString()} buildings`;
 
     if (!combined.length) {
+      state.lastSearchResults = [];
       dom.searchResults.innerHTML = `<div class="panel-submeta">No landmarks, roads, or buildings matched "${escapeHtml(queryRaw)}".</div>`;
       return;
     }
 
+    state.lastSearchResults = combined;
     dom.searchResults.innerHTML = combined
       .map((item, idx) => {
         const isPark = item.category === "park";
@@ -1350,22 +1407,6 @@
         `;
       })
       .join("");
-
-    dom.searchResults.querySelectorAll("[data-search-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-search-idx"));
-        const chosen = combined[idx];
-        if (chosen) {
-          if (chosen.kind === "road" && !state.showMajorRoads) {
-            state.showMajorRoads = true;
-            dom.toggleRoads.checked = true;
-            toggleMajorRoadsLayer();
-          }
-          selectItem(chosen, { pan: true, minZoom: getFocusZoom(chosen.kind === "road") });
-          closeAllPopovers(null);
-        }
-      });
-    });
   }
 
   function getMinimapBounds() {
@@ -1477,7 +1518,27 @@
     dom.selectedCopy.addEventListener("click", copyShareUrl);
 
     dom.searchInput.addEventListener("input", (evt) => {
-      renderSearchResults(evt.target.value);
+      const value = evt.target.value;
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = window.setTimeout(() => {
+        state.searchTimer = null;
+        renderSearchResults(value);
+      }, 120);
+    });
+
+    dom.searchResults.addEventListener("click", (evt) => {
+      const btn = evt.target && evt.target.closest ? evt.target.closest("[data-search-idx]") : null;
+      if (!btn || !dom.searchResults.contains(btn)) return;
+      const idx = Number(btn.getAttribute("data-search-idx"));
+      const chosen = state.lastSearchResults[idx];
+      if (!chosen) return;
+      if (chosen.kind === "road" && !state.showMajorRoads) {
+        state.showMajorRoads = true;
+        dom.toggleRoads.checked = true;
+        toggleMajorRoadsLayer();
+      }
+      selectItem(chosen, { pan: true, minZoom: getFocusZoom(chosen.kind === "road") });
+      closeAllPopovers(null);
     });
 
     document.querySelectorAll("#panel-places .seg-tab[data-filter]").forEach((tab) => {
@@ -1602,15 +1663,21 @@
   }
 
   async function init() {
-    applyTheme(localStorage.getItem("minicities_theme") || "dark");
+    applyTheme(safeStorageGet("minicities_theme", "dark"));
     const initialUrl = parseInitialUrlState();
 
     state.citiesConfig = await fetchJson("cities.json");
-    const readyCities = state.citiesConfig.cities.filter((c) => c.status === "ready");
+    const allCities = Array.isArray(state.citiesConfig && state.citiesConfig.cities)
+      ? state.citiesConfig.cities
+      : [];
+    const readyCities = allCities.filter((c) => c && c.status === "ready");
     state.activeCity =
       readyCities.find((c) => c.id === initialUrl.cityId) ||
       readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
       readyCities[0];
+    if (!state.activeCity) {
+      throw new Error("No ready cities configured in cities.json");
+    }
 
     const base = state.activeCity.baseUrl;
     const [cityMeta, stylesData, placesData] = await Promise.all([
@@ -1647,11 +1714,15 @@
       state.majorRoadsTotal = state.majorRoads.length;
     }
 
-    const validStyles = new Set((stylesData.styles || []).map((s) => s.id));
+    const availableStyles = Array.isArray(stylesData && stylesData.styles) ? stylesData.styles : [];
+    if (!availableStyles.length) {
+      throw new Error("No map styles configured in styles.json");
+    }
+    const validStyles = new Set(availableStyles.map((s) => s.id));
     state.activeStyleId =
       initialUrl.styleId && validStyles.has(initialUrl.styleId)
         ? initialUrl.styleId
-        : stylesData.defaultStyle || "ligne_claire";
+        : stylesData.defaultStyle || availableStyles[0].id;
 
     dom.cityTitleLabel.textContent = cityMeta.title || state.activeCity.title;
     dom.aboutTitle.textContent = cityMeta.title || state.activeCity.title;
@@ -1696,7 +1767,10 @@
     map.setMaxBounds(mapBounds.pad(0.18));
 
     const startCenter = initialUrl.at
-      ? [initialUrl.at.px, initialUrl.at.py]
+      ? [
+          Math.max(0, Math.min(canvasPx, initialUrl.at.px)),
+          Math.max(0, Math.min(canvasPx, initialUrl.at.py))
+        ]
       : state.activeCity.defaultCenterPx || getCanvasCenterPx();
     const rbSpan = Math.max(rb[2] - rb[0], rb[3] - rb[1]);
     const autoStartZoom = Math.max(
@@ -1710,8 +1784,8 @@
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
 
     const initialStyle =
-      (stylesData.styles || []).find((s) => s.id === state.activeStyleId) ||
-      stylesData.styles[0];
+      availableStyles.find((s) => s.id === state.activeStyleId) ||
+      availableStyles[0];
     state.tileLayer = buildTileLayer(initialStyle).addTo(map);
 
     const needMotionAssets =
@@ -1891,14 +1965,14 @@
       const vp = getViewportPixelBounds();
       if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
       if (state.placesSharded) syncPlaceShardsForViewport();
-      syncUrlState();
+      scheduleUrlSync();
     });
     map.on("moveend", () => {
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
       if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
       if (state.placesSharded) syncPlaceShardsForViewport();
-      syncUrlState();
+      scheduleUrlSync();
     });
 
     renderCityList();

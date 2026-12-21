@@ -52,6 +52,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_3"]
+    },
+    {
+      "id": "ring1_s35_south_atlanta",
+      "description": "Render Ring 1 Sector s_3_5 (South Atlanta — Lakewood, Pittsburg, West End South, BeltLine South), auto-stitch & build s_3_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_5"]
     }
   ]
 }

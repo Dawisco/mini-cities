@@ -16,6 +16,15 @@
       "auto_stitch": true,
       "rebuild_traffic": false,
       "traffic_sectors": []
+    },
+    {
+      "id": "ring2_s23_buckhead",
+      "description": "Render Ring 2 Sector s_2_3 (Buckhead — Lenox, Phipps, Peachtree Corridor, Atlanta History Center, Lindbergh), auto-stitch & build s_2_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_3"]
     }
   ]
 }

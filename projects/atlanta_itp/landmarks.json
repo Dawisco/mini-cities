@@ -615,5 +615,78 @@
     "lat": 33.7299,
     "z_offset_m": 2.0,
     "description": "100-acre Southwest Atlanta greenspace featuring a historic 9-hole public golf course, wooded trails, and outdoor pool."
+  },
+  {
+    "id": "lenox-square",
+    "name": "Lenox Square",
+    "category": "landmark",
+    "lon": -84.3625,
+    "lat": 33.8466,
+    "z_offset_m": 14.0,
+    "description": "Iconic 1959 Buckhead flagship shopping destination on Peachtree Road at the heart of the Buckhead skyline."
+  },
+  {
+    "id": "phipps-plaza",
+    "name": "Phipps Plaza",
+    "category": "landmark",
+    "lon": -84.3621,
+    "lat": 33.8527,
+    "z_offset_m": 18.0,
+    "description": "Upscale Buckhead retail, hotel, and dining destination anchored at Peachtree and Wieuca Roads."
+  },
+  {
+    "id": "sovereign-buckhead",
+    "name": "3344 Peachtree (Sovereign)",
+    "category": "landmark",
+    "lon": -84.3686,
+    "lat": 33.8470,
+    "z_offset_m": 140.0,
+    "height_ft": 665,
+    "description": "Tallest skyscraper in Buckhead (665 ft), crowned by an angled glass-and-concrete arch above Peachtree Road."
+  },
+  {
+    "id": "atlanta-history-center",
+    "name": "Atlanta History Center & Swan House",
+    "category": "landmark",
+    "lon": -84.3868,
+    "lat": 33.8411,
+    "z_offset_m": 12.0,
+    "description": "33-acre Buckhead museum campus featuring the historic 1928 Swan House mansion, Atlanta Cyclorama, and Goizueta Gardens."
+  },
+  {
+    "id": "buckhead-theatre",
+    "name": "The Buckhead Theatre",
+    "category": "landmark",
+    "lon": -84.3799,
+    "lat": 33.8403,
+    "z_offset_m": 16.0,
+    "description": "Restored 1930 Spanish Baroque movie palace and marquee live-music venue in the heart of Buckhead Village."
+  },
+  {
+    "id": "cathedral-of-st-philip",
+    "name": "Cathedral of St. Philip",
+    "category": "landmark",
+    "lon": -84.3871,
+    "lat": 33.8308,
+    "z_offset_m": 20.0,
+    "description": "Landmark Gothic Revival Episcopal cathedral overlooking Peachtree Road in Peachtree Heights."
+  },
+  {
+    "id": "lindbergh-center",
+    "name": "Lindbergh Center MARTA Hub",
+    "category": "landmark",
+    "lon": -84.3694,
+    "lat": 33.8231,
+    "z_offset_m": 22.0,
+    "description": "Major MARTA Red/Gold Line transfer hub and transit-oriented district anchoring southern Buckhead along Piedmont Road."
+  },
+  {
+    "id": "lenox-park",
+    "name": "Lenox Park",
+    "category": "park",
+    "lon": -84.3452,
+    "lat": 33.8480,
+    "z_offset_m": 2.0,
+    "description": "Tree-lined lakefront park and walking trail loop bordering the Lenox business campus on the eastern edge of Buckhead."
   }
 ]

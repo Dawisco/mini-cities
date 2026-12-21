@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-21
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: **6-sector map live** (`384/4,096` cells, `32,775` JPGs, `68` landmarks, `4,668` live lanes); **Option C multi-zone palette v3.1** queued in `MiniCities_NightBatch` (`384/384` rerender + auto-stitch).
-- **Last Clean Commit:** `b18a83c` (6-sector wrap-up, `68` landmarks; Option C palette + `384`-cell rerender queued next)
+- **Active Item:** Milestone `7C`: **6-sector map live** (`384/4,096` cells, `32,775` JPGs, `4,668` live lanes); **Option C palette v3.1** (`384/384`) + Ring 2 **`s_2_3` Buckhead** (`64/64`, `76` landmarks total) queued in `MiniCities_NightBatch` (`448` cells total).
+- **Last Clean Commit:** `1e82381` (Option C palette v3.1 + `384`-cell rerender queued; `s_2_3` Buckhead prepped & queued next)
 
 ---
 
@@ -32,6 +32,7 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
+| `data/sectors/atlanta_itp/s_2_3/` | `sector.gpkg` (`87.05 MB`, `27,179` bldgs, `78.2%` h, max `144.0 m`, `127` rail), `sector_dem.tif` (`2871²`, `100%`), `sector_naip.tif` (`3829²` 4-band, `100%`), `sector_dsm.tif` (`5457×5743` `p95`, `100%` cov, `4,621` tiles, max nDSM `125.48 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Buckhead landmarks verified in `s_2_3`, `76` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_3_5/` | `sector.gpkg` (`76.36 MB`, `39,359` bldgs, `76.8%` h, `175` rail), `sector_dem.tif` (`2868²`, `100%`), `sector_naip.tif` (`3824²` 4-band, `100%`), `sector_dsm.tif` (`5458×5736` `p95`, `99.94%` raw / `100%` fill, `226.2M` pts from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` West End / AUC / Westview landmarks verified in `s_3_5`, `68` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_4_3/` | `sector.gpkg` (`82.49 MB`, `42,227` bldgs, `70.1%` h, `167` rail), `sector_dem.tif` (`2874²`, `100%`), `sector_naip.tif` (`3832×3833` 4-band, `100%`), `sector_dsm.tif` (`5457×5749` `p95`, `99.87%` raw / `100%` fill, `231.5M` pts from `B2+B3`) | `7C` prep | `2026-12-20 6:44 PM` (`8` Decatur/Emory landmarks verified in `s_4_3`, `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_3_3/` | `sector.gpkg` (`103.51 MB`, `33,460` bldgs, `79.8%` h, `105` rail), `sector_dem.tif` (`2873²`, `100%`), `sector_naip.tif` (`3830²` 4-band, `100%`), `sector_dsm.tif` (`5457×5746` `p95`, `99.06%` raw / `100%` fill, `231.2M` pts from `B2+B3`) | `7C` prep | `2026-12-20 5:45 PM` (`8` NE Intown landmarks verified in `s_3_3`, `64/64` active cells) |
@@ -49,7 +50,9 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `10:00`):** `palette_v3_6sectors_rerender` queued (`384/384` active cells across `s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `mode: "rerender"`, `auto_stitch: true`, `rebuild_traffic: false`, `~3.5 hrs`) with Option C multi-zone ground & smoothstep parks/preserves; depth/traffic unaffected.
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `10:00` — `448` cells total, `~4 hrs`):**
+   - Job #1 `palette_v3_6sectors_rerender`: **`384/384` active cells** (`s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `mode: "rerender"`, `auto_stitch: true`, `rebuild_traffic: false`).
+   - Job #2 `ring2_s23_buckhead`: **`64/64` active `s_2_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_3"]`).
 2. **Choose Next Track:**
    - **Option A — Milestone `8A` (Deploy):** Cloudflare Pages + R2 + Worker `/api/*` + bookmarked `PMTiles` setup.
    - **Option B — Milestone `7C` (Expand):** Prep next sectors (`s_2_3` Buckhead, `s_2_5`, `s_4_5`, etc.) and queue after the palette rerender.
@@ -60,7 +63,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-21 | `7C` Multi-Zone Palette | Added Option C multi-zone `TerrainCover` (`FLOAT_COLOR` R=slate-stone `#8C8D92/#7E8086`, G=woodland `#527A4E/#5E8758`, B=warm earth `#A89882`, base yard `#7C9666/#88A170`, ground AO `0.12`/`8m`, `warm_earth` masked off paved aprons) + split `parks` (`SMOOTHSTEP 0.30..0.70`, `#54AE50/#64BC58`) vs. `preserves` (`#467F50/#558F5C`); 4-cell preview QA done (`palette_test` removed); queued `palette_v3_6sectors_rerender` (`384/384` cells + auto-stitch, `--dry-run` PASS) |
+| *(this)* | 2026-12-21 | `7C` `s_2_3` Prep & Queued | User-prepped Ring 2 **`s_2_3` Buckhead** (`27,179` bldgs, `78.2%` h, max `144.0 m`, `127` rail, `2871²` DEM, `3829²` NAIP, `5457×5743` `p95` DSM `100%` cov, `4,621` tiles, max nDSM `125.48 m` from `B2+B3+Central_5`), added `8` verified Buckhead landmarks (`76` total: Lenox Square, Phipps Plaza, 3344 Peachtree, Atlanta History Center, Buckhead Theatre, Cathedral of St. Philip, Lindbergh Center, Lenox Park), queued `ring2_s23_buckhead` as Job #2 in `night_queue.json` (`448` total cells, `--dry-run` PASS) |
+| `1e82381` | 2026-12-21 | `7C` Multi-Zone Palette | Added Option C multi-zone `TerrainCover` (`FLOAT_COLOR` R=slate-stone `#8C8D92/#7E8086`, G=woodland `#527A4E/#5E8758`, B=warm earth `#A89882`, base yard `#7C9666/#88A170`, ground AO `0.12`/`8m`, `warm_earth` masked off paved aprons) + split `parks` (`SMOOTHSTEP 0.30..0.70`, `#54AE50/#64BC58`) vs. `preserves` (`#467F50/#558F5C`); 4-cell preview QA done (`palette_test` removed); queued `palette_v3_6sectors_rerender` (`384/384` cells + auto-stitch, `--dry-run` PASS) |
 | `b18a83c` | 2026-12-21 | `7C` 6-Sector Live | All 5 overnight jobs done (`328/328` cells, `0` errors; `384/4,096` total, `32,775` JPGs, `553.73 MB`, `4,668` live lanes, visually verified); added `8` verified `s_3_5` landmarks (`68` total: Spelman, Morehouse, CAU, Washington Park, Wren's Nest, Lee + White, Westview Cemetery, John A. White Park), refreshed `places.json` without re-slicing (`max_err=0.005 px`, `2,464` sharded / `2,632` clean bldgs, `128` sharded / `161` roads, `21` nbhds), cleared `night_queue.json` |
 | `639888e` | 2026-12-20 | `7C` `s_3_5` Queued | User-prepped Ring 1 **`s_3_5` South Atlanta** (`39,359` bldgs, `76.8%` h, `175` rail, `2868²` DEM, `3824²` NAIP, `5458×5736` `p95` DSM `99.94%` raw / `100%` fill, `226.2M` pts from `B2+B3+Central_5`), appended `ring1_s35_south_atlanta` (`64/64` cells + stitch + traffic) as Job #5 in `night_queue.json` (`--dry-run` PASS, `328` total cells; landmarks deferred to post-render QA) |
 | `ca0ecad` | 2026-12-20 | Low Backlog Done (`?v=4.6`) | Cleared final 3 Low-severity backlog items: added `rendering/common/geo_utils.py` & `dem.py` + unified `camera.py` constants; split `export_scene.py` (`2,555→5` modules; uncovered & fixed latent `gx0`/`gy0` closure bug shifting tree Z by `5.81 m` avg, bit-for-bit clean) & `render_city.py` (`2,672→4` modules, Blender smoke test OK); gated 5 `window.__miniCities*` globals behind `isDebugEnabled()` (`?debug=1`), added immutable tile `Cache-Control` headers (`web/_headers` + `serve_local.py`), added `ETag`/`Last-Modified`/package-version provenance (`engine/io_utils.py` + acquisition scripts) & `numpy`/`pyarrow` in `requirements.in`; bumped `?v=4.6` |

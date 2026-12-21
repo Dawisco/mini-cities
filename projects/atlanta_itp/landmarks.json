@@ -543,5 +543,77 @@
     "lat": 33.7819,
     "z_offset_m": 10.0,
     "description": "1920 Gothic-Tudor Candler family estate on Briarcliff Road preserved as a historic arts center, gallery, and formal gardens."
+  },
+  {
+    "id": "spelman-college",
+    "name": "Spelman College",
+    "category": "landmark",
+    "lon": -84.4124,
+    "lat": 33.7463,
+    "z_offset_m": 18.0,
+    "description": "Historic 1881 HBCU women's college in the Atlanta University Center, anchored by the Spelman Museum of Fine Art and Sisters Chapel."
+  },
+  {
+    "id": "morehouse-college",
+    "name": "Morehouse College",
+    "category": "landmark",
+    "lon": -84.4155,
+    "lat": 33.7473,
+    "z_offset_m": 16.0,
+    "description": "Historic 1867 HBCU men's liberal arts college in the Atlanta University Center, home to the Martin Luther King Jr. International Chapel."
+  },
+  {
+    "id": "clark-atlanta-university",
+    "name": "Clark Atlanta University",
+    "category": "landmark",
+    "lon": -84.4147,
+    "lat": 33.7542,
+    "z_offset_m": 18.0,
+    "description": "Historic HBCU research university in the Atlanta University Center anchored by the CAU Paschal Center and Woodruff Library."
+  },
+  {
+    "id": "washington-park",
+    "name": "Washington Park",
+    "category": "park",
+    "lon": -84.4229,
+    "lat": 33.7578,
+    "z_offset_m": 2.0,
+    "description": "Opened in 1919 as Atlanta's first public park for Black residents, anchoring the historic Washington Park neighborhood near the BeltLine Westside Trail."
+  },
+  {
+    "id": "the-wrens-nest",
+    "name": "The Wren's Nest",
+    "category": "landmark",
+    "lon": -84.4222,
+    "lat": 33.7377,
+    "z_offset_m": 10.0,
+    "description": "Atlanta's oldest house museum, an 1880s Queen Anne Victorian in Historic West End preserving the home of author Joel Chandler Harris."
+  },
+  {
+    "id": "lee-and-white",
+    "name": "Lee + White (BeltLine Westside Trail)",
+    "category": "landmark",
+    "lon": -84.4192,
+    "lat": 33.7302,
+    "z_offset_m": 10.0,
+    "description": "Adaptive-reuse West End warehouse row directly along the Atlanta BeltLine Westside Trail, anchored by its food hall, Wild Heaven, and Monday Night Garage."
+  },
+  {
+    "id": "westview-cemetery",
+    "name": "Westview Cemetery & Abbey",
+    "category": "park",
+    "lon": -84.4499,
+    "lat": 33.7465,
+    "z_offset_m": 4.0,
+    "description": "Historic 1884 landscaped 582-acre cemetery in Westview, crowned by the grand Spanish Renaissance Revival Westview Abbey mausoleum."
+  },
+  {
+    "id": "john-a-white-park",
+    "name": "John A. White Park & Golf Course",
+    "category": "park",
+    "lon": -84.4480,
+    "lat": 33.7299,
+    "z_offset_m": 2.0,
+    "description": "100-acre Southwest Atlanta greenspace featuring a historic 9-hole public golf course, wooded trails, and outdoor pool."
   }
 ]

@@ -61,6 +61,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_6"]
+    },
+    {
+      "id": "ring2_s55_southside",
+      "description": "Render Ring 2 Sector s_5_5 (Southside / Browns Mill / South-View Cemetery / Constitution Lakes / Lake Charlotte / Southside Park), auto-stitch & build s_5_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_5"]
     }
   ]
 }

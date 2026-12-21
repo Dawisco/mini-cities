@@ -976,5 +976,77 @@
     "lat": 33.6679,
     "z_offset_m": 2.0,
     "description": "Wooded 40-acre East Point park featuring shaded singletrack mountain biking trails, pavilions, and neighborhood greenspace."
+  },
+  {
+    "id": "usp-atlanta",
+    "name": "United States Penitentiary, Atlanta",
+    "category": "landmark",
+    "lon": -84.3680,
+    "lat": 33.7123,
+    "z_offset_m": 22.0,
+    "description": "Historic 1902 granite Beaux-Arts federal penitentiary along McDonough Boulevard, one of the oldest federal prisons in the United States."
+  },
+  {
+    "id": "south-view-cemetery",
+    "name": "South-View Cemetery",
+    "category": "park",
+    "lon": -84.3735,
+    "lat": 33.7025,
+    "z_offset_m": 2.0,
+    "description": "Historic 1886 African-American cemetery in Southeast Atlanta, final resting place of civil rights icons John Lewis, Hank Aaron, and Julian Bond."
+  },
+  {
+    "id": "south-bend-park",
+    "name": "South Bend Park",
+    "category": "park",
+    "lon": -84.3870,
+    "lat": 33.6986,
+    "z_offset_m": 2.0,
+    "description": "76-acre Southside park featuring wooded hills, the South Bend Center for Art and Culture, dog park, and neighborhood trails."
+  },
+  {
+    "id": "urban-food-forest-browns-mill",
+    "name": "Urban Food Forest at Browns Mill",
+    "category": "park",
+    "lon": -84.3745,
+    "lat": 33.6927,
+    "z_offset_m": 2.0,
+    "description": "7.1-acre public edible forest and community orchard in Browns Mill — the largest municipal food forest in the United States."
+  },
+  {
+    "id": "browns-mill-golf-course",
+    "name": "Browns Mill Golf Course",
+    "category": "park",
+    "lon": -84.3729,
+    "lat": 33.6811,
+    "z_offset_m": 2.0,
+    "description": "18-hole City of Atlanta municipal championship golf course winding along South River tributaries in Browns Mill."
+  },
+  {
+    "id": "constitution-lakes-dolls-head-trail",
+    "name": "Constitution Lakes & Doll's Head Trail",
+    "category": "park",
+    "lon": -84.3448,
+    "lat": 33.6827,
+    "z_offset_m": 2.0,
+    "description": "125-acre former brickyard wetlands preserve in Southeast Atlanta famous for its boardwalk wildlife marshes and quirky found-art Doll's Head Trail."
+  },
+  {
+    "id": "lake-charlotte-nature-preserve",
+    "name": "Lake Charlotte Nature Preserve",
+    "category": "park",
+    "lon": -84.3542,
+    "lat": 33.6782,
+    "z_offset_m": 2.0,
+    "description": "216-acre old-growth upland oak-hickory forest preserve in Southeast Atlanta — the largest forested parkland acquisition in City of Atlanta history."
+  },
+  {
+    "id": "southside-park",
+    "name": "Southside Park",
+    "category": "park",
+    "lon": -84.3710,
+    "lat": 33.6613,
+    "z_offset_m": 2.0,
+    "description": "212-acre wooded Southside recreation hub with miles of singletrack mountain biking trails, ballfields, and nature paths."
   }
 ]

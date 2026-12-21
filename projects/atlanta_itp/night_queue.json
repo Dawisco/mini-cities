@@ -25,6 +25,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_3"]
+    },
+    {
+      "id": "ring1_s25_grove_park",
+      "description": "Render Ring 1 Sector s_2_5 (Grove Park / Center Hill / Bankhead / Adamsville), auto-stitch & build s_2_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_5"]
     }
   ]
 }

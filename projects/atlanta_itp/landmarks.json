@@ -688,5 +688,77 @@
     "lat": 33.8480,
     "z_offset_m": 2.0,
     "description": "Tree-lined lakefront park and walking trail loop bordering the Lenox business campus on the eastern edge of Buckhead."
+  },
+  {
+    "id": "grove-park",
+    "name": "Grove Park",
+    "category": "park",
+    "lon": -84.4397,
+    "lat": 33.7746,
+    "z_offset_m": 2.0,
+    "description": "Historic 19-acre Westside neighborhood park and recreation center anchoring Grove Park along Donald Lee Hollowell Parkway."
+  },
+  {
+    "id": "proctor-creek-greenway",
+    "name": "Proctor Creek Greenway",
+    "category": "park",
+    "lon": -84.4295,
+    "lat": 33.7723,
+    "z_offset_m": 2.0,
+    "description": "Multi-use paved trail winding along Proctor Creek from Bankhead MARTA toward Shirley Clarke Franklin Park and the Chattahoochee River."
+  },
+  {
+    "id": "bankhead-seafood",
+    "name": "Bankhead Seafood",
+    "category": "landmark",
+    "lon": -84.4417,
+    "lat": 33.7730,
+    "z_offset_m": 10.0,
+    "description": "Beloved 1968 Westside culinary institution on Donald Lee Hollowell Parkway, revived by Atlanta hip-hop icons T.I. and Killer Mike."
+  },
+  {
+    "id": "center-hill-park",
+    "name": "Center Hill Park",
+    "category": "park",
+    "lon": -84.4596,
+    "lat": 33.7786,
+    "z_offset_m": 2.0,
+    "description": "26-acre Westside community park along Bankhead Highway featuring forested slopes, sports fields, and a classic pavilion."
+  },
+  {
+    "id": "lincoln-cemetery",
+    "name": "Lincoln Cemetery",
+    "category": "park",
+    "lon": -84.4636,
+    "lat": 33.7655,
+    "z_offset_m": 4.0,
+    "description": "Historic 1926 African American memorial park spanning nearly 100 wooded acres in West Atlanta along Simpson Road."
+  },
+  {
+    "id": "anderson-park",
+    "name": "Anderson Park",
+    "category": "park",
+    "lon": -84.4540,
+    "lat": 33.7574,
+    "z_offset_m": 2.0,
+    "description": "52-acre Westside greenspace and ballfield complex serving Dixie Hills and surrounding historic neighborhoods."
+  },
+  {
+    "id": "hamilton-e-holmes-marta",
+    "name": "Hamilton E. Holmes MARTA Station",
+    "category": "landmark",
+    "lon": -84.4679,
+    "lat": 33.7546,
+    "z_offset_m": 14.0,
+    "description": "Western terminus of MARTA's Blue Line, honoring pioneering civil rights leader Dr. Hamilton E. Holmes."
+  },
+  {
+    "id": "ct-martin-recreation-center",
+    "name": "C.T. Martin Natatorium & Recreation Center",
+    "category": "landmark",
+    "lon": -84.4920,
+    "lat": 33.7541,
+    "z_offset_m": 12.0,
+    "description": "Major Adamsville civic recreation complex and indoor natatorium along Martin Luther King Jr. Drive."
   }
 ]

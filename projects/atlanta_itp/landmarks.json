@@ -904,5 +904,77 @@
     "lat": 33.6589,
     "z_offset_m": 10.0,
     "description": "Restored 1890 Central of Georgia train depot, arts district anchor, and historic downtown green in Hapeville."
+  },
+  {
+    "id": "georgia-international-convention-center",
+    "name": "Georgia International Convention Center",
+    "category": "landmark",
+    "lon": -84.4575,
+    "lat": 33.6456,
+    "z_offset_m": 14.0,
+    "description": "400,000-square-foot convention center in College Park connected directly to Hartsfield-Jackson via the ATL SkyTrain."
+  },
+  {
+    "id": "college-park-marta",
+    "name": "College Park MARTA Station",
+    "category": "landmark",
+    "lon": -84.4487,
+    "lat": 33.6516,
+    "z_offset_m": 12.0,
+    "description": "MARTA Red/Gold Line transit station serving downtown College Park one stop north of Hartsfield-Jackson Airport."
+  },
+  {
+    "id": "historic-college-park-auditorium",
+    "name": "College Park City Hall & Historic Auditorium",
+    "category": "landmark",
+    "lon": -84.4499,
+    "lat": 33.6560,
+    "z_offset_m": 12.0,
+    "description": "1930s WPA-era civic auditorium and municipal square anchoring Georgia's fourth-largest National Register historic district."
+  },
+  {
+    "id": "college-park-golf-course",
+    "name": "Historic College Park Golf Course",
+    "category": "park",
+    "lon": -84.4647,
+    "lat": 33.6539,
+    "z_offset_m": 2.0,
+    "description": "1929 municipal 9-hole golf course tucked along the western edge of Historic College Park."
+  },
+  {
+    "id": "woodward-academy",
+    "name": "Woodward Academy",
+    "category": "landmark",
+    "lon": -84.4420,
+    "lat": 33.6627,
+    "z_offset_m": 16.0,
+    "description": "Historic 1900 Main Campus in College Park — one of the largest independent college-preparatory academies in the United States."
+  },
+  {
+    "id": "east-point-marta",
+    "name": "East Point MARTA Station",
+    "category": "landmark",
+    "lon": -84.4408,
+    "lat": 33.6775,
+    "z_offset_m": 12.0,
+    "description": "Downtown East Point MARTA Red/Gold Line rail hub along the Main Street corridor."
+  },
+  {
+    "id": "dick-lane-velodrome",
+    "name": "Dick Lane Velodrome (Sumner Park)",
+    "category": "park",
+    "lon": -84.4516,
+    "lat": 33.6851,
+    "z_offset_m": 4.0,
+    "description": "Iconic 1974 concrete banked bicycle racing track nestled inside Sumner Park — one of the few outdoor velodromes in the Southeast."
+  },
+  {
+    "id": "sykes-park",
+    "name": "Sykes Park",
+    "category": "park",
+    "lon": -84.4720,
+    "lat": 33.6679,
+    "z_offset_m": 2.0,
+    "description": "Wooded 40-acre East Point park featuring shaded singletrack mountain biking trails, pavilions, and neighborhood greenspace."
   }
 ]

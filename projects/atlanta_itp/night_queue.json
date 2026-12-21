@@ -52,6 +52,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_6"]
+    },
+    {
+      "id": "ring2_s46_college_park",
+      "description": "Render Ring 2 Sector s_4_6 (College Park, East Point, Georgia International Convention Center, Woodward Academy, Dick Lane Velodrome, West Runways), auto-stitch & build s_4_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_6"]
     }
   ]
 }

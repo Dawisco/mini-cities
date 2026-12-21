@@ -43,6 +43,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_5"]
+    },
+    {
+      "id": "ring3_s56_airport",
+      "description": "Render Ring 3 Sector s_5_6 (Hartsfield-Jackson Atlanta International Airport, Delta Flight Museum, Porsche Experience Center, Hapeville), auto-stitch & build s_5_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_6"]
     }
   ]
 }

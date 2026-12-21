@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-21
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: **6-sector map live** (`384/4,096` cells, `32,775` JPGs, `4,668` live lanes); **Option C palette v3.1** (`384/384`) + **`s_2_3`** + **`s_2_5`** + **`s_4_5`** (`64` each = **`576` total**, full `3×3` core block, `92` landmarks) queued in `MiniCities_NightBatch`.
-- **Last Clean Commit:** `1875a7e` (`s_4_5` Tyler Perry Studios prepped & queued; night batch cutoff extended to `12:00 PM`)
+- **Active Item:** Milestone `7C`: **6-sector map live** (`384/4,096` cells, `32,775` JPGs, `4,668` live lanes); **Option C palette v3.1** (`384/384`) + **`s_2_3`** + **`s_2_5`** + **`s_4_5`** + **`s_5_6`** (`64` each = **`640` total**, `3×3` core + Hartsfield-Jackson Airport, `100` landmarks, cutoff `12:00 PM`) queued in `MiniCities_NightBatch`.
+- **Last Clean Commit:** `78bb73c` (night batch cutoff `12:00 PM`; `s_5_6` Hartsfield-Jackson Airport prepped & queued next)
 
 ---
 
@@ -32,6 +32,7 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
+| `data/sectors/atlanta_itp/s_5_6/` | `sector.gpkg` (`44.93 MB`, `18,846` bldgs, `70.8%` h, max `121.0 m`, `256` rail), `sector_dem.tif` (`2868²`, `100%`), `sector_naip.tif` (`3825²` 4-band, `100%`), `sector_dsm.tif` (`5458×5737` `p95`, `100%` cov, `6,753` tiles, max nDSM `41.56 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Hartsfield-Jackson/Hapeville landmarks verified in `s_5_6`, `100` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_4_5/` | `sector.gpkg` (`74.62 MB`, `40,956` bldgs, `76.0%` h, max `91.4 m`, `237` rail), `sector_dem.tif` (`2869²`, `100%`), `sector_naip.tif` (`3826²` 4-band, `100%`), `sector_dsm.tif` (`5458×5739` `p95`, `100%` cov, `4,157` tiles, max nDSM `51.83 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Tyler Perry/Lakewood/Summerhill landmarks verified in `s_4_5`, `92` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_2_5/` | `sector.gpkg` (`46.47 MB`, `29,971` bldgs, `74.2%` h, `319` rail), `sector_dem.tif` (`2866²`, `100%`), `sector_naip.tif` (`3822²` 4-band, `100%`), `sector_dsm.tif` (`5458×5733` `p95`, `100%` cov, `4,785` tiles, max nDSM `44.18 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Grove Park/Bankhead landmarks verified in `s_2_5`, `84` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_2_3/` | `sector.gpkg` (`87.05 MB`, `27,179` bldgs, `78.2%` h, max `144.0 m`, `127` rail), `sector_dem.tif` (`2871²`, `100%`), `sector_naip.tif` (`3829²` 4-band, `100%`), `sector_dsm.tif` (`5457×5743` `p95`, `100%` cov, `4,621` tiles, max nDSM `125.48 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Buckhead landmarks verified in `s_2_3`, `76` total; `64/64` active cells) |
@@ -52,11 +53,12 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`, `14h` task limit — `576` cells total, `~5–5.5 hrs`, completes full `3×3` core block):**
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`, `14h` task limit — `640` cells total, `~5.5–6.5 hrs`, full `3×3` core + Hartsfield-Jackson Airport):**
    - Job #1 `palette_v3_6sectors_rerender`: **`384/384` active cells** (`s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `mode: "rerender"`, `auto_stitch: true`, `rebuild_traffic: false`).
    - Job #2 `ring2_s23_buckhead`: **`64/64` active `s_2_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_3"]`).
    - Job #3 `ring1_s25_grove_park`: **`64/64` active `s_2_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_5"]`).
    - Job #4 `ring1_s45_south_atlanta`: **`64/64` active `s_4_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_4_5"]`).
+   - Job #5 `ring3_s56_airport`: **`64/64` active `s_5_6` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_6"]`).
 2. **Choose Next Track:**
    - **Option A — Milestone `8A` (Deploy):** Cloudflare Pages + R2 + Worker `/api/*` + bookmarked `PMTiles` setup.
    - **Option B — Milestone `7C` (Expand):** Prep next sectors (`s_2_3` Buckhead, `s_2_5`, `s_4_5`, etc.) and queue after the palette rerender.
@@ -67,7 +69,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-21 | Night Batch Cutoff `12:00 PM` | Extended overnight batch cutoff to `12:00 PM` noon (`14h` Task Scheduler limit, `default_cutoff: "12:00"` in `night_queue.json`, re-registered `MiniCities_NightBatch`, `--dry-run` PASS for `576` cells across 4 jobs) |
+| *(this)* | 2026-12-21 | `7C` `s_5_6` Prep & Queued | User-prepped Ring 3 **`s_5_6` Hartsfield-Jackson Airport** (`18,846` bldgs, `70.8%` h, max `121.0 m`, `256` rail, `2868²` DEM, `3825²` NAIP, `5458×5737` `p95` DSM `100%` cov, `6,753` tiles, max nDSM `41.56 m` from `B2+B3+Central_5`), added `8` verified landmarks (`100` total: Domestic Terminal, Airport MARTA, ATL Control Tower, Maynard Jackson Intl Terminal, Delta Flight Museum, Renaissance Concourse, Porsche Experience Center, Hapeville Depot), queued `ring3_s56_airport` as Job #5 (`640` total cells, `--dry-run` PASS) |
+| `78bb73c` | 2026-12-21 | Night Batch Cutoff `12:00 PM` | Extended overnight batch cutoff to `12:00 PM` noon (`14h` Task Scheduler limit, `default_cutoff: "12:00"` in `night_queue.json`, re-registered `MiniCities_NightBatch`, `--dry-run` PASS for `576` cells across 4 jobs) |
 | `1875a7e` | 2026-12-21 | `7C` `s_4_5` Prep & Queued | User-prepped Ring 1 **`s_4_5` Tyler Perry Studios / Lakewood** (`40,956` bldgs, `76.0%` h, max `91.4 m`, `237` rail, `2869²` DEM, `3826²` NAIP, `5458×5739` `p95` DSM `100%` cov, `4,157` tiles, max nDSM `51.83 m` from `B2+B3+Central_5`), added `8` verified landmarks (`92` total: Center Parc Stadium, Chosewood Park, Pittsburgh Yards, Perkerson Park, Atlanta Metro State College, Lakewood Amphitheatre, Oakland City MARTA, Tyler Perry Studios), queued `ring1_s45_south_atlanta` as Job #4 (`576` total cells, completes full `3×3` core block, `--dry-run` PASS) |
 | `1fae849` | 2026-12-21 | `7C` `s_2_5` Prep & Queued | User-prepped Ring 1 **`s_2_5` Grove Park / Bankhead** (`29,971` bldgs, `74.2%` h, `319` rail, `2866²` DEM, `3822²` NAIP, `5458×5733` `p95` DSM `100%` cov, `4,785` tiles, max nDSM `44.18 m` from `B2+B3+Central_5`), added `8` verified landmarks (`84` total: Grove Park, Proctor Creek Greenway, Bankhead Seafood, Center Hill Park, Lincoln Cemetery, Anderson Park, Hamilton E. Holmes MARTA, C.T. Martin Rec Center), queued `ring1_s25_grove_park` as Job #3 in `night_queue.json` (`512` total cells, `--dry-run` PASS) |
 | `4f7ccba` | 2026-12-21 | `7C` `s_2_3` Prep & Queued | User-prepped Ring 2 **`s_2_3` Buckhead** (`27,179` bldgs, `78.2%` h, max `144.0 m`, `127` rail, `2871²` DEM, `3829²` NAIP, `5457×5743` `p95` DSM `100%` cov, `4,621` tiles, max nDSM `125.48 m` from `B2+B3+Central_5`), added `8` verified Buckhead landmarks (`76` total: Lenox Square, Phipps Plaza, 3344 Peachtree, Atlanta History Center, Buckhead Theatre, Cathedral of St. Philip, Lindbergh Center, Lenox Park), queued `ring2_s23_buckhead` as Job #2 in `night_queue.json` (`448` total cells, `--dry-run` PASS) |
@@ -109,9 +112,3 @@
 | `5b7407b` | 2026-12-13 | `2B.3` Polish | Moved Atmosphere `Live` tab first, labeled `Traffic Sim (not live)` (`?v=2.7`) |
 | `af764f4` | 2026-12-13 | `2B.3` | Live Aircraft (`adsb.lol` + ground shadows) & NWS Weather / Daylight overlays (`?v=2.6`) |
 | `4ed17aa` | 2026-12-13 | `2B.2` Polish | Renamed `Live Traffic` → `Traffic Sim`, removed simulated/static road buses so only live MARTA buses show (`?v=2.5`) |
-| `5ec39c2` | 2026-12-13 | `2B.2` | Live MARTA buses/streetcar/rail overlay with Route Number pills, line badges & `Underground` tag (`?v=2.4`) |
-| `797e953` | 2026-12-13 | Road Geometry | Flat bridge caps, `-0.18 m` ramp touchdown sink, terrain triangle sync/refinement, flat tunnel portals (`16/16` `ligne_claire` re-bake, `?v=2.3`) |
-| `474219b` | 2026-12-13 | `2B.1` | Unified `/api/*` live feeds proxy (`web/live_feeds.py`, `serve_local.py`) & `web/geo.js` (`0.0067 px` error) |
-| `ca7a54f` | 2026-12-13 | `2A.3` | Uniform tier speeds (`24 / 16 / 11.5 m/s`) & same-lane headway spacing (`?v=2.1`) |
-| `0087a73` | 2026-12-13 | `2A.3` | 3D road-graph transitions (`331` lanes, `367` edges) & hidden-only spawn/despawn (`?v=2.0`) |
-| `b60e2a5` | 2026-12-13 | `2A.3` | Added local downtown streets (`local_roads`) & ~2.2× speed (`?v=1.9`) |

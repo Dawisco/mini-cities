@@ -832,5 +832,77 @@
     "lat": 33.7036,
     "z_offset_m": 18.0,
     "description": "330-acre major film production campus on historic Fort McPherson grounds, featuring 12 named soundstages and a full-scale White House replica."
+  },
+  {
+    "id": "hartsfield-jackson-domestic-terminal",
+    "name": "Hartsfield-Jackson Domestic Terminal",
+    "category": "landmark",
+    "lon": -84.4447,
+    "lat": 33.6408,
+    "z_offset_m": 26.0,
+    "description": "Main domestic passenger terminal at the world's busiest airport, anchoring Concourses T through D."
+  },
+  {
+    "id": "airport-marta-station",
+    "name": "Airport MARTA Station",
+    "category": "landmark",
+    "lon": -84.4462,
+    "lat": 33.6409,
+    "z_offset_m": 14.0,
+    "description": "Southern terminus of MARTA's Red and Gold rail lines integrated directly into the Domestic Terminal."
+  },
+  {
+    "id": "atlanta-air-traffic-control-tower",
+    "name": "ATL Air Traffic Control Tower",
+    "category": "landmark",
+    "lon": -84.4217,
+    "lat": 33.6417,
+    "z_offset_m": 121.0,
+    "description": "398-foot FAA control tower at Hartsfield-Jackson, the tallest air traffic control tower in North America."
+  },
+  {
+    "id": "maynard-jackson-intl-terminal",
+    "name": "Maynard H. Jackson Jr. International Terminal",
+    "category": "landmark",
+    "lon": -84.4184,
+    "lat": 33.6403,
+    "z_offset_m": 22.0,
+    "description": "Eastern international gateway and Concourse F complex serving nonstop flights across five continents."
+  },
+  {
+    "id": "delta-flight-museum",
+    "name": "Delta Flight Museum",
+    "category": "landmark",
+    "lon": -84.4223,
+    "lat": 33.6562,
+    "z_offset_m": 22.0,
+    "description": "Aviation museum housed in historic 1940s hangars next to Delta World Headquarters, home to the Spirit of Delta 767 and a retired Boeing 747-400."
+  },
+  {
+    "id": "renaissance-concourse-hotel",
+    "name": "Renaissance Concourse Atlanta Airport Hotel",
+    "category": "landmark",
+    "lon": -84.4272,
+    "lat": 33.6538,
+    "z_offset_m": 44.0,
+    "description": "Signature curved airport-front hotel overlooking the north runways and beloved by Atlanta plane-spotters."
+  },
+  {
+    "id": "porsche-experience-center",
+    "name": "Porsche Experience Center Atlanta",
+    "category": "landmark",
+    "lon": -84.3988,
+    "lat": 33.6521,
+    "z_offset_m": 16.0,
+    "description": "Porsche Cars North America headquarters, 1.6-mile driver development track, and heritage gallery overlooking the airport."
+  },
+  {
+    "id": "hapeville-depot-museum",
+    "name": "Hapeville Depot Museum & Jess Lucas Park",
+    "category": "landmark",
+    "lon": -84.4096,
+    "lat": 33.6589,
+    "z_offset_m": 10.0,
+    "description": "Restored 1890 Central of Georgia train depot, arts district anchor, and historic downtown green in Hapeville."
   }
 ]

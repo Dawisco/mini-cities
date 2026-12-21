@@ -460,7 +460,9 @@
     window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__miniCitiesWeatherState = getState;
+    if (window.MiniCitiesGeo && typeof window.MiniCitiesGeo.isDebugEnabled === "function" && window.MiniCitiesGeo.isDebugEnabled()) {
+      window.__miniCitiesWeatherState = getState;
+    }
 
     syncCanvasSize();
     seedParticles();

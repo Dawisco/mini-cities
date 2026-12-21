@@ -50,6 +50,6 @@ Tracks all remaining items from the pre-7A codebase audit (all standalone High-s
 ## 3. Low-Severity / Cleanup Items *(Whenever Convenient)*
 
 - [x] Delete retired `rendering/styles/normal/` and `chunky/` presets *(done in `7A.1` when retiring `Basic`)*.
-- [ ] Deduplicate shared helpers (`_clean_str`, `_densify_line`, 3× DEM samplers, magic camera constants) and split monoliths (`render_city.py`, `export_scene.py`).
-- [ ] ~~Clamp `?at=` URL coords to `[0, canvas_px]`;~~ *(done in `?v=4.4`)* hide debug globals (`window.__miniCitiesTrafficStats`) behind a flag.
-- [ ] Add `immutable, max-age=31536000` tile cache headers once deployed; record `ETag`/`Last-Modified`/package version in provenance; declare `numpy`/`pyarrow` directly in `requirements.in`.
+- [x] Deduplicate shared helpers (`_clean_str`, `_densify_line`, 3× DEM samplers, magic camera constants) and split monoliths (`render_city.py`, `export_scene.py`). *(Done: `rendering/common/geo_utils.py`, `rendering/common/dem.py`, `camera.py` constants; `export_scene.py` split into 5 modules — uncovered & fixed latent `gx0`/`gy0` closure bug shifting tree terrain Z by 5.81 m avg; `render_city.py` split into 4 modules.)*
+- [x] ~~Clamp `?at=` URL coords to `[0, canvas_px]`;~~ *(done in `?v=4.4`)* hide debug globals (`window.__miniCities*`) behind a flag. *(Done in `?v=4.6`: `MiniCitiesGeo.isDebugEnabled()` checks `?debug=1`/`true` or `localStorage.minicities_debug=1`.)*
+- [x] Add `immutable, max-age=31536000` tile cache headers once deployed; record `ETag`/`Last-Modified`/package version in provenance; declare `numpy`/`pyarrow` directly in `requirements.in`. *(Done: non-overlapping `web/_headers` + `web/serve_local.py` immutable headers for versioned tile assets, `get_provenance_versions()` + `stream_download`/`download_arcgis_image_tiled` `meta_out` in `engine/io_utils.py` & acquisition scripts, `numpy>=2.0` + `pyarrow>=18.0` in `requirements.in`.)*

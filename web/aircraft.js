@@ -788,7 +788,9 @@
     map.on("click", onMapClick);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__miniCitiesAircraftStats = getStats;
+    if (window.MiniCitiesGeo && typeof window.MiniCitiesGeo.isDebugEnabled === "function" && window.MiniCitiesGeo.isDebugEnabled()) {
+      window.__miniCitiesAircraftStats = getStats;
+    }
 
     layoutDirty = true;
     if (isEnabled && !document.hidden) {

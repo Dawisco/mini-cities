@@ -70,7 +70,9 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy", CSP_HEADER)
-        req_path = urlsplit(self.path).path
+        split_url = urlsplit(self.path)
+        req_path = split_url.path
+        req_query = split_url.query
         if req_path.startswith("/api/"):
             origin = (self.headers.get("Origin") or "").strip()
             if origin and origin in self.allowed_origins:
@@ -78,7 +80,15 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
                 self.send_header("Vary", "Origin")
             self.send_header("Cache-Control", "no-store")
         elif req_path.startswith("/tiles/"):
-            self.send_header("Cache-Control", "public, max-age=300")
+            parts = [p for p in req_path.split("/") if p]
+            is_versioned_asset = "v=" in req_query and (
+                any(seg in {"ligne_claire", "_depth", "traffic", "places"} for seg in parts[2:])
+                or (len(parts) >= 3 and parts[-1] == "minimap.png")
+            )
+            if is_versioned_asset:
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            else:
+                self.send_header("Cache-Control", "public, max-age=300")
         else:
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()

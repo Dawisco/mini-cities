@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
+import platform
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +20,29 @@ from urllib3.util.retry import Retry
 
 _SESSION_LOCAL = threading.local()
 _RETRY_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_DEFAULT_PROVENANCE_PACKAGES = (
+    "overturemaps",
+    "geopandas",
+    "pyarrow",
+    "rasterio",
+    "shapely",
+    "pyproj",
+    "laspy",
+    "numpy",
+)
+
+
+def get_provenance_versions(
+    packages: tuple[str, ...] = _DEFAULT_PROVENANCE_PACKAGES,
+) -> dict[str, str]:
+    """Return Python version plus installed versions for provenance logging."""
+    versions: dict[str, str] = {"python": platform.python_version()}
+    for pkg in packages:
+        try:
+            versions[pkg] = importlib.metadata.version(pkg)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return versions
 
 
 def get_http_session() -> requests.Session:
@@ -181,6 +206,7 @@ def stream_download(
     validator: Callable[[Path], Any] | None = None,
     attempts: int = 3,
     backoff_base_s: float = 1.0,
+    meta_out: dict[str, Any] | None = None,
 ) -> tuple[Path, str]:
     """Stream `url` to a unique temp file with retries, validate, and replace `dest`.
 
@@ -222,6 +248,16 @@ def stream_download(
                     raise RuntimeError(
                         f"Download too small from {url}: {written} bytes (< {min_bytes})"
                     )
+
+                if meta_out is not None:
+                    etag = (resp.headers.get("ETag") or "").strip()
+                    last_mod = (resp.headers.get("Last-Modified") or "").strip()
+                    if etag:
+                        meta_out["http_etag"] = etag
+                    if last_mod:
+                        meta_out["http_last_modified"] = last_mod
+                    if ctype:
+                        meta_out["http_content_type"] = ctype
 
                 content_encoding = (resp.headers.get("Content-Encoding") or "").strip().lower()
                 raw_len = resp.headers.get("Content-Length")
@@ -268,6 +304,7 @@ def download_arcgis_image_tiled(
     timeout: tuple[float, float] = (15.0, 120.0),
     validator: Callable[[Path], Any] | None = None,
     attempts: int = 3,
+    meta_out: dict[str, Any] | None = None,
 ) -> tuple[Path, str]:
     """Download an ArcGIS ImageServer GeoTIFF, tiling into <=max_tile_px sub-requests when large."""
     import numpy as np
@@ -296,6 +333,7 @@ def download_arcgis_image_tiled(
             reject_html_json=True,
             validator=validator,
             attempts=attempts,
+            meta_out=meta_out,
         )
 
     nx = max(1, math.ceil(width_px / max_tile_px))
@@ -323,6 +361,8 @@ def download_arcgis_image_tiled(
             }
             sub_jobs.append((c0, c1, r0, r1, sub_tmp, sub_params))
 
+    meta_lock = threading.Lock()
+
     def _fetch_sub(job: tuple[int, int, int, int, Path, dict[str, str]]):
         c0, c1, r0, r1, sub_tmp, sub_params = job
 
@@ -333,6 +373,7 @@ def download_arcgis_image_tiled(
                         f"Sub-tile size mismatch: got {s.width}x{s.height}, expected {c1 - c0}x{r1 - r0}"
                     )
 
+        sub_meta: dict[str, Any] = {}
         stream_download(
             url,
             sub_tmp,
@@ -341,7 +382,13 @@ def download_arcgis_image_tiled(
             reject_html_json=True,
             validator=_check_sub,
             attempts=attempts,
+            meta_out=sub_meta if meta_out is not None else None,
         )
+        if meta_out is not None and sub_meta:
+            with meta_lock:
+                for k in ("http_etag", "http_last_modified", "http_content_type"):
+                    if k not in meta_out and k in sub_meta:
+                        meta_out[k] = sub_meta[k]
         return job
 
     tmp_merged = dest.with_name(f".{dest.name}.merged.{os.getpid()}.tmp.tif")

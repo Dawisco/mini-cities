@@ -1345,7 +1345,9 @@
       }
     };
 
-    window.__miniCitiesBuildingsStats = () => api.getStats();
+    if (window.MiniCitiesGeo && typeof window.MiniCitiesGeo.isDebugEnabled === "function" && window.MiniCitiesGeo.isDebugEnabled()) {
+      window.__miniCitiesBuildingsStats = () => api.getStats();
+    }
     return api;
   }
 

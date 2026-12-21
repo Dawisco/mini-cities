@@ -15,10 +15,18 @@ import bpy
 from mathutils import Matrix, Vector
 
 RENDERER_DIR = Path(__file__).resolve().parent
-if str(RENDERER_DIR) not in sys.path:
-    sys.path.insert(0, str(RENDERER_DIR))
+REPO_ROOT = RENDERER_DIR.parent.parent
+for _p in (RENDERER_DIR, REPO_ROOT):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from render_city import _clear_scene, _load_style_module
+from rendering.common.camera import (
+    ISO_CLIP_END_M,
+    ISO_CLIP_START_M,
+    ISO_STANDOFF_XY_M,
+    ISO_STANDOFF_Z_M,
+)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -225,15 +233,15 @@ def main() -> None:
 
         cam_data = bpy.data.cameras.new("SpriteIsoCam")
         cam_data.type = "ORTHO"
-        cam_data.clip_start = 10.0
-        cam_data.clip_end = 8000.0
+        cam_data.clip_start = ISO_CLIP_START_M
+        cam_data.clip_end = ISO_CLIP_END_M
         cam_data.ortho_scale = float(args.ortho_scale)
         cam_obj = bpy.data.objects.new("SpriteIsoCam", cam_data)
         scene.collection.objects.link(cam_obj)
         scene.camera = cam_obj
 
         target = Vector((0.0, 0.0, 1.0))
-        cam_pos = target + Vector((-1600.0, -1600.0, math.hypot(1600.0, 1600.0)))
+        cam_pos = target + Vector((-ISO_STANDOFF_XY_M, -ISO_STANDOFF_XY_M, ISO_STANDOFF_Z_M))
         cam_obj.location = cam_pos
         cam_obj.rotation_euler = (target - cam_pos).to_track_quat("-Z", "Y").to_euler()
         bpy.context.view_layer.update()

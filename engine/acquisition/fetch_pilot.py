@@ -19,6 +19,8 @@ from engine.io_utils import (
     bbox_fingerprint,
     cache_matches,
     download_arcgis_image_tiled,
+    get_provenance_versions,
+    read_cache_manifest,
     stream_download,
     write_cache_manifest,
 )
@@ -68,6 +70,7 @@ def fetch_overture_type(
         "bbox_hash": bbox_fingerprint(buffered_bbox),
     }
 
+    pkg_versions = get_provenance_versions(("overturemaps", "geopandas", "pyarrow"))
     if not force_download and cache_matches(
         out_path,
         expected_cache,
@@ -76,6 +79,8 @@ def fetch_overture_type(
     ):
         gdf = gpd.read_parquet(out_path)
         count = len(gdf)
+        manifest = read_cache_manifest(out_path) or {}
+        pkg_versions = manifest.get("package_versions") or pkg_versions
         print(f"  [cached] Overture {overture_type} ({release}): {count} features -> {out_path.name}")
     else:
         t0 = time.perf_counter()
@@ -104,6 +109,7 @@ def fetch_overture_type(
                 **expected_cache,
                 "bbox_buffered": list(buffered_bbox),
                 "feature_count": count,
+                "package_versions": pkg_versions,
             },
         )
         dt = time.perf_counter() - t0
@@ -122,6 +128,7 @@ def fetch_overture_type(
         "local_path": str(out_path.relative_to(resolve_path("."))).replace("\\", "/"),
         "size_bytes": out_path.stat().st_size,
         "feature_count": count,
+        "package_versions": pkg_versions,
     }
 
 
@@ -180,6 +187,8 @@ def fetch_usgs_dem(
     }
 
     sha256_hex: str | None = None
+    http_meta: dict[str, str] = {}
+    pkg_versions = get_provenance_versions(("rasterio", "pyproj", "numpy"))
     expected_cache = {
         "project_id": project_id,
         "crs_metric": crs_metric,
@@ -194,6 +203,12 @@ def fetch_usgs_dem(
     ):
         with rasterio.open(out_path) as src:
             dims = f"{src.width}x{src.height}"
+        manifest = read_cache_manifest(out_path) or {}
+        sha256_hex = manifest.get("sha256")
+        pkg_versions = manifest.get("package_versions") or pkg_versions
+        for k in ("http_etag", "http_last_modified"):
+            if manifest.get(k):
+                http_meta[k] = manifest[k]
         print(f"  [cached] USGS 3DEP DEM: {dims} px -> {out_path.name}")
     else:
         t0 = time.perf_counter()
@@ -221,20 +236,23 @@ def fetch_usgs_dem(
                 timeout=(15.0, 120.0),
                 validator=_validate_dem,
                 attempts=3,
+                meta_out=http_meta,
             )
             dims = dims_box[-1]
         except Exception as exc:
             raise RuntimeError(f"USGS 3DEP download failed: {exc}") from exc
 
-        write_cache_manifest(
-            out_path,
-            {
-                **expected_cache,
-                "bbox_buffered": list(buffered_bbox),
-                "dimensions_px": dims,
-                "sha256": sha256_hex,
-            },
-        )
+        manifest_meta = {
+            **expected_cache,
+            "bbox_buffered": list(buffered_bbox),
+            "dimensions_px": dims,
+            "sha256": sha256_hex,
+            "package_versions": pkg_versions,
+        }
+        for k in ("http_etag", "http_last_modified"):
+            if http_meta.get(k):
+                manifest_meta[k] = http_meta[k]
+        write_cache_manifest(out_path, manifest_meta)
         dt = time.perf_counter() - t0
         print(f"  [downloaded] USGS 3DEP DEM ({dims} px) in {dt:.1f}s")
 
@@ -251,9 +269,13 @@ def fetch_usgs_dem(
         "local_path": str(out_path.relative_to(resolve_path("."))).replace("\\", "/"),
         "size_bytes": out_path.stat().st_size,
         "dimensions_px": dims,
+        "package_versions": pkg_versions,
     }
     if sha256_hex is not None:
         rec["sha256"] = sha256_hex
+    for k in ("http_etag", "http_last_modified"):
+        if http_meta.get(k):
+            rec[k] = http_meta[k]
     return rec
 
 

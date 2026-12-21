@@ -1138,7 +1138,9 @@
     map.on("click", onMapClick);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__miniCitiesTransitStats = getStats;
+    if (window.MiniCitiesGeo && typeof window.MiniCitiesGeo.isDebugEnabled === "function" && window.MiniCitiesGeo.isDebugEnabled()) {
+      window.__miniCitiesTransitStats = getStats;
+    }
 
     const v = encodeURIComponent(
       window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"

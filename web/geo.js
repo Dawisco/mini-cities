@@ -151,6 +151,24 @@
     };
   }
 
+  function isDebugEnabled() {
+    try {
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search || "");
+        const flag = (params.get("debug") || "").trim().toLowerCase();
+        if (flag === "1" || flag === "true") {
+          return true;
+        }
+        if (window.localStorage && window.localStorage.getItem("minicities_debug") === "1") {
+          return true;
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
   function getAssetVersion() {
     if (typeof document !== "undefined") {
       const meta = document.querySelector('meta[name="minicities-asset-version"]');
@@ -159,7 +177,7 @@
         return content.trim();
       }
     }
-    return "4.1";
+    return "4.6";
   }
 
   window.MiniCitiesGeo = {
@@ -167,6 +185,7 @@
     wgs84ToUtm,
     bearingDegToWorldRad,
     createProjector,
+    isDebugEnabled,
     getAssetVersion
   };
 })();

@@ -29,6 +29,8 @@ from engine.io_utils import (
     bbox_fingerprint,
     cache_matches,
     download_arcgis_image_tiled,
+    get_http_session,
+    get_provenance_versions,
     http_get_json,
     read_cache_manifest,
     stream_download,
@@ -66,6 +68,8 @@ def fetch_usgs_naip(
         "bbox_hash": bbox_fingerprint(buffered_bbox),
     }
 
+    http_meta: dict[str, str] = {}
+    pkg_versions = get_provenance_versions(("rasterio", "pyproj", "numpy"))
     if not force_download and cache_matches(
         out_path,
         expected_cache,
@@ -78,6 +82,11 @@ def fetch_usgs_naip(
             bands = src.count
         if bands < 4:
             raise RuntimeError(f"Cached NAIP GeoTIFF has {bands} bands (< 4): {out_path}")
+        manifest = read_cache_manifest(out_path) or {}
+        pkg_versions = manifest.get("package_versions") or pkg_versions
+        for k in ("http_etag", "http_last_modified"):
+            if manifest.get(k):
+                http_meta[k] = manifest[k]
         print(f"  [cached] USDA NAIP Imagery: {dims} px, {bands} bands -> {out_path.name}")
     else:
         t0 = time.perf_counter()
@@ -150,6 +159,7 @@ def fetch_usgs_naip(
                     workers=2,
                     timeout=(15.0, 120.0),
                     validator=_validate_naip,
+                    meta_out=http_meta,
                 )
                 dims, bands = info_box[-1]
                 used_url = naip_url
@@ -160,15 +170,17 @@ def fetch_usgs_naip(
                     time.sleep(2)
         else:
             raise RuntimeError(f"USGS NAIP download failed after fallback: {last_err}") from last_err
-        write_cache_manifest(
-            out_path,
-            {
-                **expected_cache,
-                "bbox_buffered": list(buffered_bbox),
-                "dimensions_px": dims,
-                "bands": bands,
-            },
-        )
+        manifest_meta = {
+            **expected_cache,
+            "bbox_buffered": list(buffered_bbox),
+            "dimensions_px": dims,
+            "bands": bands,
+            "package_versions": pkg_versions,
+        }
+        for k in ("http_etag", "http_last_modified"):
+            if http_meta.get(k):
+                manifest_meta[k] = http_meta[k]
+        write_cache_manifest(out_path, manifest_meta)
         print(f"  [downloaded] USDA NAIP Imagery ({dims} px, {bands} bands) in {time.perf_counter() - t0:.1f}s")
 
     rec = {
@@ -185,7 +197,11 @@ def fetch_usgs_naip(
         "size_bytes": out_path.stat().st_size,
         "dimensions_px": dims,
         "bands": bands,
+        "package_versions": pkg_versions,
     }
+    for k in ("http_etag", "http_last_modified"):
+        if http_meta.get(k):
+            rec[k] = http_meta[k]
     return out_path, rec
 
 
@@ -242,18 +258,37 @@ def _cached_ept_json(
     url: str,
     cache_path: Path | None,
     timeout: tuple[float, float] = (15.0, 25.0),
+    meta_out: dict[str, str] | None = None,
 ) -> dict:
     """Return parsed EPT JSON, reading/persisting locally when `cache_path` is provided."""
     if cache_path is not None and cache_path.exists():
         try:
             data = json.loads(cache_path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                if meta_out is not None:
+                    cached_meta = read_cache_manifest(cache_path) or {}
+                    for k in ("http_etag", "http_last_modified"):
+                        if cached_meta.get(k):
+                            meta_out[k] = cached_meta[k]
                 return data
         except Exception:
             cache_path.unlink(missing_ok=True)
-    data = http_get_json(url, timeout=timeout)
+    resp = get_http_session().get(url, timeout=timeout)
+    resp.raise_for_status()
+    data = resp.json()
+    http_meta: dict[str, str] = {}
+    etag = (resp.headers.get("ETag") or "").strip()
+    last_mod = (resp.headers.get("Last-Modified") or "").strip()
+    if etag:
+        http_meta["http_etag"] = etag
+    if last_mod:
+        http_meta["http_last_modified"] = last_mod
+    if meta_out is not None:
+        meta_out.update(http_meta)
     if cache_path is not None:
         atomic_write_json(cache_path, data, compact=True)
+        if http_meta:
+            write_cache_manifest(cache_path, http_meta)
     return data
 
 
@@ -262,12 +297,14 @@ def _collect_ept_nodes(
     buffered_bbox: tuple[float, float, float, float],
     max_depth: int = 10,
     cache_dir: Path | None = None,
+    meta_out: dict[str, str] | None = None,
 ) -> tuple[list[tuple[str, int]], CRS]:
     """Walk AWS EPT hierarchy (cached locally) and return intersecting (node_key, point_count)."""
     ept_meta = _cached_ept_json(
         f"{ept_base_url}/ept.json",
         (cache_dir / "ept.json") if cache_dir is not None else None,
         timeout=(15.0, 20.0),
+        meta_out=meta_out,
     )
     bounds = ept_meta["bounds"]
     root_w = float(bounds[3] - bounds[0])
@@ -468,6 +505,8 @@ def fetch_usgs_lidar_dsm(
     else:
         expected_cache["ept_base_urls"] = [u for u, _ in sources]
 
+    pkg_versions = get_provenance_versions(("laspy", "lazrs", "rasterio", "pyproj", "numpy"))
+    ept_http_meta: dict[str, str] = {}
     if not force_download and cache_matches(
         out_dsm_path,
         expected_cache,
@@ -477,6 +516,10 @@ def fetch_usgs_lidar_dsm(
         with rasterio.open(out_dsm_path) as dsm_src:
             width, height = dsm_src.width, dsm_src.height
         manifest = read_cache_manifest(out_dsm_path) or {}
+        pkg_versions = manifest.get("package_versions") or pkg_versions
+        for k in ("http_etag", "http_last_modified"):
+            if manifest.get(k):
+                ept_http_meta[k] = manifest[k]
         print(f"  [cached] LiDAR DSM: {width}x{height} px -> {out_dsm_path.name}")
         cached_urls = (
             f"{sources[0][0]}/ept.json"
@@ -499,7 +542,11 @@ def fetch_usgs_lidar_dsm(
             "tile_count": manifest.get("tile_count"),
             "coverage_pct": manifest.get("coverage_pct"),
             "max_ndsm_m": manifest.get("max_ndsm_m"),
+            "package_versions": pkg_versions,
         }
+        for k in ("http_etag", "http_last_modified"):
+            if ept_http_meta.get(k):
+                rec[k] = ept_http_meta[k]
         return out_dsm_path, rec
 
     active_sources: list[tuple[str, CRS, list[Path], int]] = []
@@ -511,6 +558,7 @@ def fetch_usgs_lidar_dsm(
             buffered_bbox,
             max_depth=10,
             cache_dir=src_cache_dir / "_ept_meta",
+            meta_out=ept_http_meta if not ept_http_meta else None,
         )
         if not nodes:
             print(f"  [ept] {src_name}: 0 intersecting chunks (skipped)")
@@ -720,17 +768,19 @@ def fetch_usgs_lidar_dsm(
         f"(dem_median={dem_median:.1f}m) | p99.99(DSM-DEM)={max_ndsm:.1f}m"
     )
 
-    write_cache_manifest(
-        out_dsm_path,
-        {
-            **expected_cache,
-            "bbox_buffered": list(buffered_bbox),
-            "dimensions_px": f"{width}x{height}",
-            "tile_count": total_nodes,
-            "coverage_pct": round(coverage_pct, 2),
-            "max_ndsm_m": round(max_ndsm, 2),
-        },
-    )
+    manifest_meta = {
+        **expected_cache,
+        "bbox_buffered": list(buffered_bbox),
+        "dimensions_px": f"{width}x{height}",
+        "tile_count": total_nodes,
+        "coverage_pct": round(coverage_pct, 2),
+        "max_ndsm_m": round(max_ndsm, 2),
+        "package_versions": pkg_versions,
+    }
+    for k in ("http_etag", "http_last_modified"):
+        if ept_http_meta.get(k):
+            manifest_meta[k] = ept_http_meta[k]
+    write_cache_manifest(out_dsm_path, manifest_meta)
     rec = {
         "dataset_id": f"{project_id}_usgs_3dep_lidar_dsm",
         "project_id": project_id,
@@ -747,7 +797,11 @@ def fetch_usgs_lidar_dsm(
         "tile_count": total_nodes,
         "coverage_pct": round(coverage_pct, 2),
         "max_ndsm_m": round(max_ndsm, 2),
+        "package_versions": pkg_versions,
     }
+    for k in ("http_etag", "http_last_modified"):
+        if ept_http_meta.get(k):
+            rec[k] = ept_http_meta[k]
     return out_dsm_path, rec
 
 

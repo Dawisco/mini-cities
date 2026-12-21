@@ -25,6 +25,14 @@ if str(REPO_ROOT) not in sys.path:
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
 from engine.sectors import parse_sector_id, resolve_sector_config
+from rendering.common.dem import (
+    combine_dem_samplers as _combine_dem_samplers,
+    load_dem_sampler as _load_dem_sampler,
+)
+from rendering.common.geo_utils import (
+    clean_str as _clean_str,
+    densify_line_arrays as _densify_line,
+)
 
 IMPORTANT_CLASSES = {
     "civic",
@@ -87,18 +95,6 @@ _ABBREV_RULES = [
 ]
 
 
-def _clean_str(val) -> str | None:
-    """Return stripped string or None for null/NaN/empty placeholder values."""
-    if val is None:
-        return None
-    if isinstance(val, float) and np.isnan(val):
-        return None
-    s = str(val).strip()
-    if not s or s.lower() in ("nan", "none", "null", "n/a", "<na>"):
-        return None
-    return s
-
-
 def _canonical_road_name(raw_name: str) -> str:
     """Normalize minor Overture spelling variants (e.g. Junior vs Jr.) for grouping."""
     name = re.sub(r"\s+", " ", raw_name.strip())
@@ -118,95 +114,6 @@ def _compact_road_label(name: str) -> str:
 def _slugify(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return f"road-{slug}" if slug else "road-unnamed"
-
-
-def _load_dem_sampler(
-    dem_path: Path,
-    crs_metric: str,
-    z_min_override: float | None = None,
-    z_mean_override: float | None = None,
-):
-    """Load DEM matching export_scene.py smoothing and return sample_z_rel(xs, ys)."""
-    with rasterio.open(dem_path) as dem_src:
-        dem_arr = dem_src.read(1).astype(np.float64)
-        dem_nodata = dem_src.nodata
-        valid_mask = (
-            np.isfinite(dem_arr)
-            if dem_nodata is None
-            else (np.isfinite(dem_arr) & (dem_arr != dem_nodata))
-        )
-        z_min_m = float(z_min_override) if z_min_override is not None else (float(dem_arr[valid_mask].min()) if valid_mask.any() else 0.0)
-        z_mean_rel = float(z_mean_override) if z_mean_override is not None else (float(dem_arr[valid_mask].mean() - z_min_m) if valid_mask.any() else 10.0)
-        dem_clean = np.where(valid_mask, dem_arr - z_min_m, z_mean_rel)
-        for _ in range(2):
-            p = np.pad(dem_clean, 1, mode="edge")
-            dem_clean = (
-                p[:-2, :-2] + p[:-2, 1:-1] + p[:-2, 2:]
-                + p[1:-1, :-2] + p[1:-1, 1:-1] + p[1:-1, 2:]
-                + p[2:, :-2] + p[2:, 1:-1] + p[2:, 2:]
-            ) / 9.0
-        dem_crs = str(dem_src.crs)
-        dem_bounds = dem_src.bounds
-        dem_inv = ~dem_src.transform
-        dem_h, dem_w = dem_clean.shape
-
-    to_dem = Transformer.from_crs(crs_metric, dem_crs, always_xy=True)
-    if dem_crs == crs_metric:
-        bounds_metric = (float(dem_bounds.left), float(dem_bounds.bottom), float(dem_bounds.right), float(dem_bounds.top))
-    else:
-        to_metric_b = Transformer.from_crs(dem_crs, crs_metric, always_xy=True)
-        bx_vals, by_vals = to_metric_b.transform(
-            [dem_bounds.left, dem_bounds.right, dem_bounds.left, dem_bounds.right],
-            [dem_bounds.bottom, dem_bounds.bottom, dem_bounds.top, dem_bounds.top],
-        )
-        bounds_metric = (float(min(bx_vals)), float(min(by_vals)), float(max(bx_vals)), float(max(by_vals)))
-
-    def sample_z_rel(world_xs: np.ndarray, world_ys: np.ndarray) -> np.ndarray:
-        if len(world_xs) == 0:
-            return np.array([], dtype=float)
-        dxs, dys = to_dem.transform(world_xs, world_ys)
-        cols, rows = dem_inv * (np.asarray(dxs), np.asarray(dys))
-        c0 = np.clip(np.floor(cols).astype(int), 0, dem_w - 2)
-        r0 = np.clip(np.floor(rows).astype(int), 0, dem_h - 2)
-        fc = np.clip(cols - c0, 0.0, 1.0)
-        fr = np.clip(rows - r0, 0.0, 1.0)
-        v00 = dem_clean[r0, c0]
-        v10 = dem_clean[r0, c0 + 1]
-        v01 = dem_clean[r0 + 1, c0]
-        v11 = dem_clean[r0 + 1, c0 + 1]
-        return (1.0 - fr) * ((1.0 - fc) * v00 + fc * v10) + fr * ((1.0 - fc) * v01 + fc * v11)
-
-    sample_z_rel.bounds_metric = bounds_metric
-    return sample_z_rel
-
-
-def _combine_dem_samplers(samplers_list: list):
-    """Sample each metric point from the first sector DEM whose bounds contain it."""
-    if not samplers_list:
-        raise ValueError("_combine_dem_samplers requires at least one sampler")
-    if len(samplers_list) == 1:
-        return samplers_list[0]
-
-    def sample_z_rel(world_xs: np.ndarray, world_ys: np.ndarray) -> np.ndarray:
-        xs = np.asarray(world_xs, dtype=float)
-        ys = np.asarray(world_ys, dtype=float)
-        if len(xs) == 0:
-            return np.array([], dtype=float)
-        out = np.empty(len(xs), dtype=float)
-        unassigned = np.ones(len(xs), dtype=bool)
-        for s in samplers_list:
-            if not unassigned.any():
-                break
-            x0, y0, x1, y1 = s.bounds_metric
-            mask = unassigned & (xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1)
-            if mask.any():
-                out[mask] = s(xs[mask], ys[mask])
-                unassigned[mask] = False
-        if unassigned.any():
-            out[unassigned] = samplers_list[0](xs[unassigned], ys[unassigned])
-        return out
-
-    return sample_z_rel
 
 
 def _project_xyz(x_rel: np.ndarray, y_rel: np.ndarray, z_rel: np.ndarray, proj: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -253,17 +160,6 @@ def _extract_lines(geom) -> list[LineString]:
             out.extend(_extract_lines(g))
         return out
     return []
-
-
-def _densify_line(line: LineString, step_m: float = 15.0) -> tuple[np.ndarray, np.ndarray]:
-    length = line.length
-    if length <= step_m or length == 0.0:
-        coords = list(line.coords)
-    else:
-        n_steps = max(2, int(np.ceil(length / step_m)) + 1)
-        coords = [(pt.x, pt.y) for pt in (line.interpolate(d) for d in np.linspace(0.0, length, n_steps))]
-    arr = np.asarray(coords, dtype=float)
-    return arr[:, 0], arr[:, 1]
 
 
 def update_city_overlays(

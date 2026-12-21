@@ -19,6 +19,7 @@ import re
 import sys
 import zipfile
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine.io_utils import atomic_write_json, stream_download
+from engine.io_utils import (
+    atomic_write_json,
+    get_provenance_versions,
+    stream_download,
+    write_cache_manifest,
+)
 DEFAULT_CACHE_ZIP = PROJECT_ROOT / "data" / "original" / "marta_gtfs" / "google_transit.zip"
 ROUTES_OUT = PROJECT_ROOT / "web" / "data" / "marta_routes.json"
 SHAPES_OUT = PROJECT_ROOT / "web" / "data" / "marta_shapes.json"
@@ -277,14 +283,27 @@ def _download_gtfs(dest: Path, refresh: bool) -> Path:
             return dest
         except Exception:
             dest.unlink(missing_ok=True)
-    stream_download(
+    http_meta: dict[str, Any] = {}
+    _, sha256_hex = stream_download(
         GTFS_URL,
         dest,
         headers={"User-Agent": "MiniCitiesMap/1.0 (GTFS sync)"},
         timeout=(15.0, 45.0),
         min_bytes=1024,
         validator=_validate_zip,
+        meta_out=http_meta,
     )
+    manifest: dict[str, Any] = {
+        "url": GTFS_URL,
+        "sha256": sha256_hex,
+        "size_bytes": dest.stat().st_size,
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "package_versions": get_provenance_versions(("requests",)),
+    }
+    for k in ("http_etag", "http_last_modified", "http_content_type"):
+        if http_meta.get(k):
+            manifest[k] = http_meta[k]
+    write_cache_manifest(dest, manifest)
     return dest
 
 

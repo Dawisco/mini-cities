@@ -584,7 +584,9 @@
     map.on("resize", onMoveOrResize);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    window.__miniCitiesTrafficStats = getStats;
+    if (window.MiniCitiesGeo && typeof window.MiniCitiesGeo.isDebugEnabled === "function" && window.MiniCitiesGeo.isDebugEnabled()) {
+      window.__miniCitiesTrafficStats = getStats;
+    }
 
     const v = encodeURIComponent(
       window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"

@@ -9,3 +9,30 @@
   Access-Control-Allow-Origin: https://minicities.pages.dev
   Vary: Origin
   Cache-Control: no-store
+
+/tiles/cities.json
+  Cache-Control: public, max-age=300
+
+/tiles/*/city_meta.json
+  Cache-Control: public, max-age=300
+
+/tiles/*/places.json
+  Cache-Control: public, max-age=300
+
+/tiles/*/traffic_manifest.json
+  Cache-Control: public, max-age=300
+
+/tiles/*/ligne_claire/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tiles/*/_depth/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tiles/*/traffic/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tiles/*/places/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/tiles/*/minimap.png
+  Cache-Control: public, max-age=31536000, immutable

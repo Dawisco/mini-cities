@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
 from rendering.common.blender_runner import run_blender_script
+from rendering.common.dem import load_multi_dem_lonlat_sampler
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
@@ -54,42 +55,8 @@ def _prepare_landmarks_rel(
     z_min_m = scene_data["z_min_m"]
     z_mean_rel = scene_data["z_mean_rel_m"]
 
-    dem_paths = [Path(dem_path)] if isinstance(dem_path, (str, Path)) else [Path(p) for p in dem_path]
-    if not dem_paths:
-        raise ValueError("_prepare_landmarks_rel requires at least one DEM path")
-
     to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
-    dem_entries = []
-    for dp in dem_paths:
-        with rasterio.open(dp) as dem_src:
-            dem_arr = dem_src.read(1)
-            dem_nodata = dem_src.nodata
-            to_dem = Transformer.from_crs("EPSG:4326", str(dem_src.crs), always_xy=True)
-            dem_entries.append((dem_arr, dem_nodata, dem_src.bounds, ~dem_src.transform, to_dem))
-
-    def _sample_z_ground(lon: float, lat: float) -> float:
-        for dem_arr, dem_nodata, bounds, dem_inv, to_dem in dem_entries:
-            dx, dy = to_dem.transform(lon, lat)
-            if not (bounds.left <= dx <= bounds.right and bounds.bottom <= dy <= bounds.top):
-                continue
-            h, w = dem_arr.shape
-            col, row = dem_inv * (dx, dy)
-            ci = min(w - 1, max(0, int(round(col))))
-            ri = min(h - 1, max(0, int(round(row))))
-            val = float(dem_arr[ri, ci])
-            if (dem_nodata is None or val != dem_nodata) and math.isfinite(val):
-                return val - z_min_m
-        # Fallback: edge-clamp the first DEM if no DEM strictly covers the point
-        dem_arr, dem_nodata, _bounds, dem_inv, to_dem = dem_entries[0]
-        dx, dy = to_dem.transform(lon, lat)
-        h, w = dem_arr.shape
-        col, row = dem_inv * (dx, dy)
-        ci = min(w - 1, max(0, int(round(col))))
-        ri = min(h - 1, max(0, int(round(row))))
-        val = float(dem_arr[ri, ci])
-        if (dem_nodata is not None and val == dem_nodata) or not math.isfinite(val):
-            return z_mean_rel
-        return val - z_min_m
+    _sample_z_ground = load_multi_dem_lonlat_sampler(dem_path, z_min_m, z_mean_rel)
 
     prepared = []
     for lm in raw_lms:

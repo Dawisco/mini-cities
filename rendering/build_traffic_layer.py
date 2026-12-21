@@ -32,11 +32,14 @@ from rendering.build_city_chunks import (
     _project_from_basis,
 )
 from rendering.common.blender_runner import run_blender_script
-from rendering.common.camera import SINGLE_PASS_DEPTH_MAX_SPAN_M, compute_camera_depth_m
+from rendering.common.camera import (
+    DEPTH_MAX_M,
+    DEPTH_MIN_M,
+    SINGLE_PASS_DEPTH_MAX_SPAN_M,
+    compute_camera_depth_m,
+)
 from rendering.geometry.export_scene import export_scene
 
-DEPTH_MIN_M = 800.0
-DEPTH_MAX_M = 5800.0
 DEPTH_BIAS_M = 2.8
 
 

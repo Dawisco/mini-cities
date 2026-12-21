@@ -1,7 +1,7 @@
 param(
     [string]$StartTime = "23:00",
-    [string]$Cutoff = "10:00",
-    [int]$MaxHours = 12,
+    [string]$Cutoff = "12:00",
+    [int]$MaxHours = 14,
     [string]$TaskName = "MiniCities_NightBatch",
     [switch]$Unregister
 )

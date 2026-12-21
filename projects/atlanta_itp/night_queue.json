@@ -5,7 +5,7 @@
   "workers": 3,
   "timeout_s": 900,
   "batch_size": 6,
-  "default_cutoff": "10:00",
+  "default_cutoff": "12:00",
   "require_ac_power": true,
   "jobs": [
     {

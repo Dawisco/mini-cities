@@ -760,5 +760,77 @@
     "lat": 33.7541,
     "z_offset_m": 12.0,
     "description": "Major Adamsville civic recreation complex and indoor natatorium along Martin Luther King Jr. Drive."
+  },
+  {
+    "id": "center-parc-stadium",
+    "name": "Center Parc Stadium",
+    "category": "landmark",
+    "lon": -84.3894,
+    "lat": 33.7354,
+    "z_offset_m": 34.0,
+    "description": "Historic 1996 Centennial Olympic Stadium and former Turner Field in Summerhill, now home to Georgia State Panthers football."
+  },
+  {
+    "id": "chosewood-park",
+    "name": "Chosewood Park",
+    "category": "park",
+    "lon": -84.3734,
+    "lat": 33.7191,
+    "z_offset_m": 2.0,
+    "description": "15-acre wooded Southside neighborhood park along the Atlanta BeltLine Southside Trail."
+  },
+  {
+    "id": "pittsburgh-yards",
+    "name": "Pittsburgh Yards",
+    "category": "landmark",
+    "lon": -84.3995,
+    "lat": 33.7215,
+    "z_offset_m": 10.0,
+    "description": "31-acre Southside entrepreneurship, coworking, and community hub anchored directly on the Atlanta BeltLine Southside Trail."
+  },
+  {
+    "id": "perkerson-park",
+    "name": "Perkerson Park",
+    "category": "park",
+    "lon": -84.4129,
+    "lat": 33.7121,
+    "z_offset_m": 2.0,
+    "description": "50-acre Southwest Atlanta park featuring wooded creek trails, a championship disc golf course, splash pad, and athletic fields."
+  },
+  {
+    "id": "atlanta-metropolitan-state-college",
+    "name": "Atlanta Metropolitan State College",
+    "category": "landmark",
+    "lon": -84.4054,
+    "lat": 33.7099,
+    "z_offset_m": 14.0,
+    "description": "Public University System of Georgia campus along Metropolitan Parkway adjacent to Perkerson Park."
+  },
+  {
+    "id": "lakewood-amphitheatre",
+    "name": "Cellairis Amphitheatre at Lakewood",
+    "category": "landmark",
+    "lon": -84.3960,
+    "lat": 33.7041,
+    "z_offset_m": 14.0,
+    "description": "Iconic 19,000-seat outdoor concert amphitheater in Lakewood Heights beside historic Lakewood Fairgrounds and EUE/Screen Gems Studios."
+  },
+  {
+    "id": "oakland-city-marta",
+    "name": "Oakland City MARTA Station",
+    "category": "landmark",
+    "lon": -84.4263,
+    "lat": 33.7172,
+    "z_offset_m": 12.0,
+    "description": "MARTA Red/Gold Line transit station linking Oakland City, Lee + White, and the BeltLine Westside Trail."
+  },
+  {
+    "id": "tyler-perry-studios",
+    "name": "Tyler Perry Studios (Fort McPherson)",
+    "category": "landmark",
+    "lon": -84.4341,
+    "lat": 33.7036,
+    "z_offset_m": 18.0,
+    "description": "330-acre major film production campus on historic Fort McPherson grounds, featuring 12 named soundstages and a full-scale White House replica."
   }
 ]

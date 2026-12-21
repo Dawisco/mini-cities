@@ -34,6 +34,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_5"]
+    },
+    {
+      "id": "ring1_s45_south_atlanta",
+      "description": "Render Ring 1 Sector s_4_5 (Tyler Perry Studios / Fort McPherson / Center Parc Stadium / Perkerson Park / Lakewood), auto-stitch & build s_4_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_5"]
     }
   ]
 }

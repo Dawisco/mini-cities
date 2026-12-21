@@ -104,7 +104,7 @@
 ---
 
 ## Milestone 8 *(Priority 4)* — Public Cloudflare Launch *(Can run anytime after 7B)*
-- [ ] **8A — Production Deployment**: All-in-One **Cloudflare Worker + Static Assets** (`wrangler.jsonc`, `worker/index.js`, `web/` with `.assetsignore`, `_headers`, `robots.txt`), **Cloudflare R2** (`minicities-tiles` at `tiles.minicities.net`) serving **PMTiles v3** (`rendering/pack_pmtiles.py` + `rendering/publish_r2.py`), custom domain **`minicities.net`**, and full-ITP live `/api/*` proxy *(code & local PMTiles QA complete at `?v=4.7`; awaiting Cloudflare Dashboard setup + first R2 upload)*.
+- [x] **8A — Production Deployment**: Live at **`https://minicities.net`** (`www` 301 redirect) via All-in-One **Cloudflare Worker + Static Assets** (`wrangler.jsonc`, `worker/index.js`, `web/` with `.assetsignore`, `_headers`, `robots.txt`), **Cloudflare R2** (`minicities-tiles` at **`https://tiles.minicities.net`**) serving **PMTiles v3** (`rendering/pack_pmtiles.py` + `rendering/publish_r2.py`), and full-ITP live `/api/*` proxy (`MARTA_API_KEY` secret + `adsb.fi` primary / `adsb.lol` fallback + NWS weather, `?v=4.8`).
 
 ---
 

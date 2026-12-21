@@ -25,10 +25,10 @@ from live_feeds import handle_api_request  # noqa: E402
 
 CSP_HEADER = (
     "default-src 'self'; "
-    "script-src 'self' https://unpkg.com; "
+    "script-src 'self' https://unpkg.com https://static.cloudflareinsights.com; "
     "style-src 'self' https://unpkg.com 'unsafe-inline'; "
     "img-src 'self' https://tiles.minicities.net data: blob:; "
-    "connect-src 'self' https://tiles.minicities.net; "
+    "connect-src 'self' https://tiles.minicities.net https://cloudflareinsights.com; "
     "font-src 'self'; "
     "object-src 'none'; "
     "base-uri 'self'; "

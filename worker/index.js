@@ -32,7 +32,7 @@ const CITIES = {
 const TTL = {
   transit: 15,
   rail: 10,
-  aircraft: 8,
+  aircraft: 10,
   weather: 300,
   nwsPoints: 86400,
 };
@@ -895,7 +895,7 @@ async function handleTransit(ctx, env, cityId, scope) {
   return [200, payload];
 }
 
-async function handleAircraft(ctx, cityId, rawRadiusNm) {
+async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
   const city = CITIES[cityId];
   if (!city) {
     return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
@@ -911,6 +911,20 @@ async function handleAircraft(ctx, cityId, rawRadiusNm) {
   }
   const radInt = Math.round(Math.max(1, Math.min(25, rad)));
   const [lat0, lon0] = city.center;
+  const adsbHeaders = {
+    "User-Agent": (env && env.NWS_USER_AGENT ? String(env.NWS_USER_AGENT) : DEFAULT_NWS_UA).trim(),
+    Accept: "application/json",
+  };
+  const providers = [
+    {
+      source: "adsb.fi",
+      url: `https://opendata.adsb.fi/api/v3/lat/${lat0.toFixed(4)}/lon/${lon0.toFixed(4)}/dist/${radInt}`,
+    },
+    {
+      source: "adsb.lol",
+      url: `https://api.adsb.lol/v2/point/${lat0.toFixed(4)}/${lon0.toFixed(4)}/${radInt}`,
+    },
+  ];
 
   const res = await cachedFetch(
     ctx,
@@ -918,8 +932,22 @@ async function handleAircraft(ctx, cityId, rawRadiusNm) {
     TTL.aircraft,
     MAX_STALE.aircraft,
     async () => {
-      const url = `https://api.adsb.lol/v2/point/${lat0.toFixed(4)}/${lon0.toFixed(4)}/${radInt}`;
-      const raw = await fetchJson(url, { Accept: "application/json" }, 8000);
+      let raw = null;
+      let usedSource = "adsb.fi";
+      let lastErr = null;
+      for (const prov of providers) {
+        try {
+          raw = await fetchJson(prov.url, adsbHeaders, 8000);
+          usedSource = prov.source;
+          break;
+        } catch (err) {
+          lastErr = err;
+          logError(`aircraft:${prov.source}`, err);
+        }
+      }
+      if (!raw) {
+        throw lastErr || new Error("Upstream aircraft providers unavailable");
+      }
       const acList = [];
       for (const ac of raw.ac || []) {
         if (!ac || typeof ac !== "object") continue;
@@ -936,7 +964,7 @@ async function handleAircraft(ctx, cityId, rawRadiusNm) {
         const gsKt = toFiniteFloat(ac.gs);
         const speedMps = gsKt !== null ? Number((gsKt * 0.514444).toFixed(2)) : null;
         const trackDeg = toFiniteFloat(ac.track);
-        const baroRateFpm = toFiniteFloat(ac.baro_rate);
+        const baroRateFpm = toFiniteFloat(ac.baro_rate ?? ac.geom_rate);
         const callsign = String(ac.flight || ac.r || ac.hex || "").trim();
 
         acList.push({
@@ -957,7 +985,7 @@ async function handleAircraft(ctx, cityId, rawRadiusNm) {
           baro_rate_fpm: baroRateFpm !== null ? Math.round(baroRateFpm) : null,
         });
       }
-      return { aircraft: acList };
+      return { source: usedSource, aircraft: acList };
     }
   );
 
@@ -965,7 +993,7 @@ async function handleAircraft(ctx, cityId, rawRadiusNm) {
   const payload = {
     ok: true,
     city: cityId,
-    source: "adsb.lol",
+    source: res.payload.source || "adsb.fi",
     fetched_at: Math.floor(res.fetchedAt),
     cached: res.cached,
     stale: res.stale,
@@ -1180,7 +1208,7 @@ export default {
       }
       if (path === "/api/aircraft") {
         const rawRad = url.searchParams.get("radius_nm");
-        const [status, payload] = await handleAircraft(ctx, cityId, rawRad);
+        const [status, payload] = await handleAircraft(ctx, env, cityId, rawRad);
         return jsonResponse(request, env, status, payload);
       }
       if (path === "/api/weather") {

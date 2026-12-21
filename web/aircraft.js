@@ -591,7 +591,7 @@
         name: callsign,
         category: airframeLabel,
         metaLine: metaParts.join(" · "),
-        description: `${descParts.join(" · ")}. Live ADS-B telemetry via adsb.lol.`,
+        description: `${descParts.join(" · ")}. Live ADS-B telemetry.`,
         px: groundProj.px,
         py: groundProj.py
       };

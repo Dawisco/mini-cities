@@ -38,7 +38,7 @@ CITIES: dict[str, dict[str, Any]] = {
 TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
 RAIL_TTL_S = 10.0
-AIRCRAFT_TTL_S = 8.0
+AIRCRAFT_TTL_S = 10.0
 AIRCRAFT_MAX_STALE_S = 120.0
 WEATHER_TTL_S = 300.0
 WEATHER_MAX_STALE_S = 3600.0
@@ -1007,8 +1007,28 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
     lat0, lon0 = city["center"]
 
     def _fetch() -> dict[str, Any]:
-        url = f"https://api.adsb.lol/v2/point/{lat0:.4f}/{lon0:.4f}/{rad_int}"
-        raw = _http_get_json(url, headers={"Accept": "application/json"}, timeout_s=8.0)
+        adsb_headers = {
+            "User-Agent": city["nws_user_agent"],
+            "Accept": "application/json",
+        }
+        providers = (
+            ("adsb.fi", f"https://opendata.adsb.fi/api/v3/lat/{lat0:.4f}/lon/{lon0:.4f}/dist/{rad_int}"),
+            ("adsb.lol", f"https://api.adsb.lol/v2/point/{lat0:.4f}/{lon0:.4f}/{rad_int}"),
+        )
+        raw: Any = None
+        used_source = "adsb.fi"
+        last_exc: Exception | None = None
+        for source_name, url in providers:
+            try:
+                raw = _http_get_json(url, headers=adsb_headers, timeout_s=8.0)
+                used_source = source_name
+                break
+            except Exception as exc:
+                last_exc = exc
+                _log_proxy_error(f"aircraft:{source_name}", exc)
+        if raw is None:
+            raise last_exc or RuntimeError("Upstream aircraft providers unavailable")
+
         ac_list: list[dict[str, Any]] = []
         for ac in raw.get("ac") or []:
             if not isinstance(ac, dict):
@@ -1031,7 +1051,7 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
             gs_kt = _to_float(ac.get("gs"))
             speed_mps = round(gs_kt * 0.514444, 2) if gs_kt is not None else None
             track_deg = _to_float(ac.get("track"))
-            baro_rate_fpm = _to_float(ac.get("baro_rate"))
+            baro_rate_fpm = _to_float(ac.get("baro_rate") if ac.get("baro_rate") is not None else ac.get("geom_rate"))
             callsign = str(ac.get("flight") or ac.get("r") or ac.get("hex") or "").strip()
 
             ac_list.append(
@@ -1053,7 +1073,7 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
                     "baro_rate_fpm": int(round(baro_rate_fpm)) if baro_rate_fpm is not None else None,
                 }
             )
-        return {"aircraft": ac_list}
+        return {"source": used_source, "aircraft": ac_list}
 
     data, cached, stale, fetched_at, warning = _cached_fetch(
         f"aircraft:{city_id}:{rad_int}", AIRCRAFT_TTL_S, AIRCRAFT_MAX_STALE_S, _fetch
@@ -1062,7 +1082,7 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
     payload: dict[str, Any] = {
         "ok": True,
         "city": city_id,
-        "source": "adsb.lol",
+        "source": data.get("source") or "adsb.fi",
         "fetched_at": int(fetched_at),
         "cached": cached,
         "stale": stale,

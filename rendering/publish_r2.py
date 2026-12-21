@@ -199,6 +199,18 @@ class _ProgressPrinter:
                 )
 
 
+def _normalize_account_id(raw: str) -> str:
+    """Accept either a bare Cloudflare account ID or a full *.r2.cloudflarestorage.com URL."""
+    val = raw.strip()
+    if "://" in val:
+        val = val.split("://", 1)[1]
+    val = val.split("/", 1)[0].strip()
+    suffix = ".r2.cloudflarestorage.com"
+    if val.lower().endswith(suffix):
+        val = val[: -len(suffix)]
+    return val.strip()
+
+
 def _upload_items(
     items: list[UploadItem],
     bucket: str,
@@ -215,6 +227,7 @@ def _upload_items(
     from botocore.config import Config
     from botocore.exceptions import ClientError
 
+    account_id = _normalize_account_id(account_id)
     endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
     s3 = boto3.client(
         "s3",

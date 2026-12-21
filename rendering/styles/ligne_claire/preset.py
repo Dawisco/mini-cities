@@ -250,30 +250,55 @@ def _make_cel_plaza_mat(name: str) -> bpy.types.Material:
 
 def _make_cel_ground_mat(
     name: str,
-    grass_a: str = "#64A856",
-    grass_b: str = "#72B55E",
-    concrete_a: str = "#A4ABB1",
-    concrete_b: str = "#969DA4",
-    ao_strength: float = 0.22,
-    ao_distance: float = 14.0,
+    yard_a: str = "#7C9666",
+    yard_b: str = "#88A170",
+    wood_a: str = "#527A4E",
+    wood_b: str = "#5E8758",
+    concrete_a: str = "#8C8D92",
+    concrete_b: str = "#7E8086",
+    earth_hex: str = "#A89882",
+    ao_strength: float = 0.12,
+    ao_distance: float = 8.0,
 ) -> bpy.types.Material:
-    """Grass-default terrain material layering warm urban concrete over NAIP impervious areas."""
+    """Multi-zone terrain material: muted sage yards, deep woodland understory, warm stone aprons, and earth accent."""
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
 
     tc = nt.nodes.new("ShaderNodeTexCoord")
+    macro_noise = nt.nodes.new("ShaderNodeTexNoise")
+    macro_noise.inputs["Scale"].default_value = 0.012
+    macro_noise.inputs["Detail"].default_value = 2.0
+    nt.links.new(tc.outputs["Object"], macro_noise.inputs["Vector"])
+
     noise = nt.nodes.new("ShaderNodeTexNoise")
     noise.inputs["Scale"].default_value = 0.06
     noise.inputs["Detail"].default_value = 3.0
     nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
 
-    grass_mix = nt.nodes.new("ShaderNodeMix")
-    grass_mix.data_type = "RGBA"
-    grass_mix.inputs[6].default_value = _hex_to_rgba(grass_a)
-    grass_mix.inputs[7].default_value = _hex_to_rgba(grass_b)
-    nt.links.new(noise.outputs["Fac"], grass_mix.inputs["Factor"])
+    yard_fac = nt.nodes.new("ShaderNodeMath")
+    yard_fac.operation = "MULTIPLY_ADD"
+    yard_fac.use_clamp = True
+    yard_fac.inputs[1].default_value = 0.55
+    nt.links.new(macro_noise.outputs["Fac"], yard_fac.inputs[0])
+    noise_scaled = nt.nodes.new("ShaderNodeMath")
+    noise_scaled.operation = "MULTIPLY"
+    noise_scaled.inputs[1].default_value = 0.45
+    nt.links.new(noise.outputs["Fac"], noise_scaled.inputs[0])
+    nt.links.new(noise_scaled.outputs["Value"], yard_fac.inputs[2])
+
+    yard_mix = nt.nodes.new("ShaderNodeMix")
+    yard_mix.data_type = "RGBA"
+    yard_mix.inputs[6].default_value = _hex_to_rgba(yard_a)
+    yard_mix.inputs[7].default_value = _hex_to_rgba(yard_b)
+    nt.links.new(yard_fac.outputs["Value"], yard_mix.inputs["Factor"])
+
+    wood_mix = nt.nodes.new("ShaderNodeMix")
+    wood_mix.data_type = "RGBA"
+    wood_mix.inputs[6].default_value = _hex_to_rgba(wood_a)
+    wood_mix.inputs[7].default_value = _hex_to_rgba(wood_b)
+    nt.links.new(noise.outputs["Fac"], wood_mix.inputs["Factor"])
 
     conc_mix = nt.nodes.new("ShaderNodeMix")
     conc_mix.data_type = "RGBA"
@@ -283,41 +308,86 @@ def _make_cel_ground_mat(
 
     attr = nt.nodes.new("ShaderNodeAttribute")
     attr.attribute_name = "TerrainCover"
+    sep = nt.nodes.new("ShaderNodeSeparateColor")
+    nt.links.new(attr.outputs["Color"], sep.inputs["Color"])
 
     edge_noise = nt.nodes.new("ShaderNodeTexNoise")
     edge_noise.inputs["Scale"].default_value = 0.035
     edge_noise.inputs["Detail"].default_value = 2.5
     nt.links.new(tc.outputs["Object"], edge_noise.inputs["Vector"])
 
-    jitter = nt.nodes.new("ShaderNodeMapRange")
-    jitter.clamp = True
-    jitter.inputs["From Min"].default_value = 0.0
-    jitter.inputs["From Max"].default_value = 1.0
-    jitter.inputs["To Min"].default_value = -0.08
-    jitter.inputs["To Max"].default_value = 0.08
-    nt.links.new(edge_noise.outputs["Fac"], jitter.inputs["Value"])
+    # Woodland understory (G channel) over base yard sage
+    wood_jitter = nt.nodes.new("ShaderNodeMapRange")
+    wood_jitter.clamp = True
+    wood_jitter.inputs["From Min"].default_value = 0.0
+    wood_jitter.inputs["From Max"].default_value = 1.0
+    wood_jitter.inputs["To Min"].default_value = -0.06
+    wood_jitter.inputs["To Max"].default_value = 0.06
+    nt.links.new(edge_noise.outputs["Fac"], wood_jitter.inputs["Value"])
 
-    add_j = nt.nodes.new("ShaderNodeMath")
-    add_j.operation = "ADD"
-    nt.links.new(attr.outputs["Factor"], add_j.inputs[0])
-    nt.links.new(jitter.outputs["Result"], add_j.inputs[1])
+    wood_add = nt.nodes.new("ShaderNodeMath")
+    wood_add.operation = "ADD"
+    nt.links.new(sep.outputs["Green"], wood_add.inputs[0])
+    nt.links.new(wood_jitter.outputs["Result"], wood_add.inputs[1])
 
-    ramp = nt.nodes.new("ShaderNodeMapRange")
-    ramp.interpolation_type = "SMOOTHSTEP"
-    ramp.clamp = True
-    ramp.inputs["From Min"].default_value = 0.42
-    ramp.inputs["From Max"].default_value = 0.58
-    ramp.inputs["To Min"].default_value = 0.0
-    ramp.inputs["To Max"].default_value = 1.0
-    nt.links.new(add_j.outputs["Value"], ramp.inputs["Value"])
+    wood_ramp = nt.nodes.new("ShaderNodeMapRange")
+    wood_ramp.interpolation_type = "SMOOTHSTEP"
+    wood_ramp.clamp = True
+    wood_ramp.inputs["From Min"].default_value = 0.28
+    wood_ramp.inputs["From Max"].default_value = 0.72
+    wood_ramp.inputs["To Min"].default_value = 0.0
+    wood_ramp.inputs["To Max"].default_value = 1.0
+    nt.links.new(wood_add.outputs["Value"], wood_ramp.inputs["Value"])
+
+    veg_mix = nt.nodes.new("ShaderNodeMix")
+    veg_mix.data_type = "RGBA"
+    nt.links.new(wood_ramp.outputs["Result"], veg_mix.inputs["Factor"])
+    nt.links.new(yard_mix.outputs[2], veg_mix.inputs[6])
+    nt.links.new(wood_mix.outputs[2], veg_mix.inputs[7])
+
+    # Warm limestone-gravel urban/commercial apron (R channel)
+    imp_jitter = nt.nodes.new("ShaderNodeMapRange")
+    imp_jitter.clamp = True
+    imp_jitter.inputs["From Min"].default_value = 0.0
+    imp_jitter.inputs["From Max"].default_value = 1.0
+    imp_jitter.inputs["To Min"].default_value = -0.07
+    imp_jitter.inputs["To Max"].default_value = 0.07
+    nt.links.new(edge_noise.outputs["Fac"], imp_jitter.inputs["Value"])
+
+    imp_add = nt.nodes.new("ShaderNodeMath")
+    imp_add.operation = "ADD"
+    nt.links.new(sep.outputs["Red"], imp_add.inputs[0])
+    nt.links.new(imp_jitter.outputs["Result"], imp_add.inputs[1])
+
+    imp_ramp = nt.nodes.new("ShaderNodeMapRange")
+    imp_ramp.interpolation_type = "SMOOTHSTEP"
+    imp_ramp.clamp = True
+    imp_ramp.inputs["From Min"].default_value = 0.38
+    imp_ramp.inputs["From Max"].default_value = 0.62
+    imp_ramp.inputs["To Min"].default_value = 0.0
+    imp_ramp.inputs["To Max"].default_value = 1.0
+    nt.links.new(imp_add.outputs["Value"], imp_ramp.inputs["Value"])
 
     cover_mix = nt.nodes.new("ShaderNodeMix")
     cover_mix.data_type = "RGBA"
-    nt.links.new(ramp.outputs["Result"], cover_mix.inputs["Factor"])
-    nt.links.new(grass_mix.outputs[2], cover_mix.inputs[6])
+    nt.links.new(imp_ramp.outputs["Result"], cover_mix.inputs["Factor"])
+    nt.links.new(veg_mix.outputs[2], cover_mix.inputs[6])
     nt.links.new(conc_mix.outputs[2], cover_mix.inputs[7])
 
-    _attach_cel_shade(nt, cover_mix.outputs[2], grain_strength=0.07, ao_strength=ao_strength, ao_distance=ao_distance)
+    # Subtle warm ochre/sandstone gravel accent (B channel * 0.25)
+    earth_fac = nt.nodes.new("ShaderNodeMath")
+    earth_fac.operation = "MULTIPLY"
+    earth_fac.use_clamp = True
+    earth_fac.inputs[1].default_value = 0.25
+    nt.links.new(sep.outputs["Blue"], earth_fac.inputs[0])
+
+    earth_mix = nt.nodes.new("ShaderNodeMix")
+    earth_mix.data_type = "RGBA"
+    nt.links.new(earth_fac.outputs["Value"], earth_mix.inputs["Factor"])
+    nt.links.new(cover_mix.outputs[2], earth_mix.inputs[6])
+    earth_mix.inputs[7].default_value = _hex_to_rgba(earth_hex)
+
+    _attach_cel_shade(nt, earth_mix.outputs[2], grain_strength=0.07, ao_strength=ao_strength, ao_distance=ao_distance)
     return mat
 
 
@@ -551,16 +621,20 @@ def _make_cel_park_mat(name: str, hex_a: str, hex_b: str) -> bpy.types.Material:
     noise.inputs["Detail"].default_value = 2.0
     nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
 
-    gt = nt.nodes.new("ShaderNodeMath")
-    gt.operation = "GREATER_THAN"
-    gt.inputs[1].default_value = 0.52
-    nt.links.new(noise.outputs["Fac"], gt.inputs[0])
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.interpolation_type = "SMOOTHSTEP"
+    ramp.clamp = True
+    ramp.inputs["From Min"].default_value = 0.30
+    ramp.inputs["From Max"].default_value = 0.70
+    ramp.inputs["To Min"].default_value = 0.0
+    ramp.inputs["To Max"].default_value = 1.0
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Value"])
 
     mix_col = nt.nodes.new("ShaderNodeMix")
     mix_col.data_type = "RGBA"
     mix_col.inputs[6].default_value = _hex_to_rgba(hex_a)
     mix_col.inputs[7].default_value = _hex_to_rgba(hex_b)
-    nt.links.new(gt.outputs["Value"], mix_col.inputs["Factor"])
+    nt.links.new(ramp.outputs["Result"], mix_col.inputs["Factor"])
 
     _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06)
     return mat
@@ -634,8 +708,9 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "lamp_glow": _make_pure_emit_mat("lc_lamp_glow", "#FFD47A", strength=2.0),
         "landmark_white": _make_cel_mat("lc_lm_white", "#FAF4E8"),
         "landmark_accent": _make_cel_mat("lc_lm_accent", "#3B7EB8"),
-        "ground": _make_cel_ground_mat("lc_ground", ao_strength=0.22, ao_distance=14.0),
-        "park": _make_cel_park_mat("lc_park", "#4C9A4B", "#62B052"),
+        "ground": _make_cel_ground_mat("lc_ground", ao_strength=0.12, ao_distance=8.0),
+        "park": _make_cel_park_mat("lc_park", "#54AE50", "#64BC58"),
+        "preserve": _make_cel_park_mat("lc_preserve", "#467F50", "#558F5C"),
         "plaza": _make_cel_plaza_mat("lc_plaza"),
         "water": _make_cel_roof_mat("lc_water", "#2E90B2", "#47B6D4"),
         "sidewalk": _make_cel_roof_mat("lc_sidewalk", "#C9CFD5", "#BCC3CA", ao_strength=0.24, ao_distance=12.0),

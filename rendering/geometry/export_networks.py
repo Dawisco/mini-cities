@@ -642,9 +642,19 @@ def export_networks(
         is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
         plazas_gdf = parks_land_gdf[is_plaza_mask]
         green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+        gp_sub = green_parks_gdf["subtype"].astype(str).str.lower() if "subtype" in green_parks_gdf.columns else ""
+        gp_cls = green_parks_gdf["class"].astype(str).str.lower() if "class" in green_parks_gdf.columns else ""
+        is_preserve_mask = (
+            gp_sub.isin(["cemetery", "forest", "protected", "shrub"])
+            | gp_cls.isin(["cemetery", "grave_yard", "forest", "national_park", "wood", "nature_reserve"])
+        )
+        preserves_gdf = green_parks_gdf[is_preserve_mask]
+        manicured_parks_gdf = green_parks_gdf[~is_preserve_mask]
     else:
         plazas_gdf = parks_land_gdf
         green_parks_gdf = parks_land_gdf
+        preserves_gdf = parks_land_gdf
+        manicured_parks_gdf = parks_land_gdf
 
     plaza_sub_parts = []
     if water_polys_raw:
@@ -666,7 +676,9 @@ def export_networks(
     if rail_poly is not None:
         sub_parts.append(rail_poly.buffer(0.15, quad_segs=2))
     park_subtract = unary_union(sub_parts) if sub_parts else None
-    parks_out, park_polys_raw = _export_flat_polys(green_parks_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
+    parks_out, manicured_polys_raw = _export_flat_polys(manicured_parks_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
+    preserves_out, preserve_polys_raw = _export_flat_polys(preserves_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
+    park_polys_raw = manicured_polys_raw + preserve_polys_raw
 
     all_visible_road_geoms = surface_road_geoms + [ln for lns in elev_road_lw.values() for ln, _ in lns]
     bldg_base_union = unary_union(building_polys_for_trees) if building_polys_for_trees else None
@@ -974,6 +986,7 @@ def export_networks(
         "rail_lines": rail_lines_out,
         "bridge_piers": bridge_piers_out,
         "parks": parks_out,
+        "preserves": preserves_out,
         "plazas": plazas_out,
         "plaza_props": plaza_props_out,
         "parking_lots_tris": parking_lots_tris,

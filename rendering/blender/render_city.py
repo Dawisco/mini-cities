@@ -171,6 +171,7 @@ def build_full_scene(
     ground_mat = mats.get("sand", mats["ground"]) if scene_data.get("biome") == "coastal" else mats["ground"]
     _build_terrain(scene_data["terrain_grid"], ground_mat)
     _build_batched_polys("Parks", scene_data.get("parks", []), scene_data["terrain_grid"], 0.16, mats["park"])
+    _build_batched_polys("Preserves", scene_data.get("preserves", []), scene_data["terrain_grid"], 0.15, mats.get("preserve", mats["park"]))
     _build_batched_polys("Plazas", scene_data.get("plazas", []), scene_data["terrain_grid"], 0.40, mats.get("plaza", mats["sidewalk"]))
     _build_batched_polys("Water", scene_data.get("water", []), scene_data["terrain_grid"], 0.45, mats["water"])
     _build_tris_mesh("Parking_Lots", scene_data.get("parking_lots_tris", []), 0.50, mats.get("parking_lot", mats["road_local"]))

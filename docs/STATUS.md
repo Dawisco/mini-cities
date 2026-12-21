@@ -3,8 +3,8 @@
 
 - **Last Updated:** 2026-12-21
 - **Active Priority:** Priority 3 (Milestone 7 — Atlanta ITP Master Grid & Expansion)
-- **Active Item:** Milestone `7C`: **6-sector map live** (`s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`; `384/4,096` cells, `32,775` JPGs, `68` landmarks, `4,668` live lanes); overnight batch complete & queue cleared.
-- **Last Clean Commit:** `639888e` (queued `s_3_5` as Job #5; 6-sector wrap-up next)
+- **Active Item:** Milestone `7C`: **6-sector map live** (`384/4,096` cells, `32,775` JPGs, `68` landmarks, `4,668` live lanes); **Option C multi-zone palette v3.1** queued in `MiniCities_NightBatch` (`384/384` rerender + auto-stitch).
+- **Last Clean Commit:** `b18a83c` (6-sector wrap-up, `68` landmarks; Option C palette + `384`-cell rerender queued next)
 
 ---
 
@@ -49,10 +49,10 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Queue Cleared (`night_queue.json` `"jobs": []`):** All 5 `MiniCities_NightBatch` jobs finished (`328/328` cells, `0` errors, `23:00 → 02:07:57`), 6-sector renders visually verified, and `places.json` refreshed with `68` landmarks (`max_err=0.005 px`) without re-slicing JPGs.
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `10:00`):** `palette_v3_6sectors_rerender` queued (`384/384` active cells across `s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `mode: "rerender"`, `auto_stitch: true`, `rebuild_traffic: false`, `~3.5 hrs`) with Option C multi-zone ground & smoothstep parks/preserves; depth/traffic unaffected.
 2. **Choose Next Track:**
    - **Option A — Milestone `8A` (Deploy):** Cloudflare Pages + R2 + Worker `/api/*` + bookmarked `PMTiles` setup.
-   - **Option B — Milestone `7C` (Expand):** Prep next sectors (`s_2_3` Buckhead, `s_2_5`, `s_4_5`, etc.) and queue the next overnight batch.
+   - **Option B — Milestone `7C` (Expand):** Prep next sectors (`s_2_3` Buckhead, `s_2_5`, `s_4_5`, etc.) and queue after the palette rerender.
 3. **Hardening Backlog:** **100% complete** (`docs/HARDENING_BACKLOG.md` — High, Medium & Low items all checked off as of `?v=4.6`).
 
 ---
@@ -60,7 +60,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| *(this)* | 2026-12-21 | `7C` 6-Sector Live | All 5 overnight jobs done (`328/328` cells, `0` errors; `384/4,096` total, `32,775` JPGs, `553.73 MB`, `4,668` live lanes, visually verified); added `8` verified `s_3_5` landmarks (`68` total: Spelman, Morehouse, CAU, Washington Park, Wren's Nest, Lee + White, Westview Cemetery, John A. White Park), refreshed `places.json` without re-slicing (`max_err=0.005 px`, `2,464` sharded / `2,632` clean bldgs, `128` sharded / `161` roads, `21` nbhds), cleared `night_queue.json` |
+| *(this)* | 2026-12-21 | `7C` Multi-Zone Palette | Added Option C multi-zone `TerrainCover` (`FLOAT_COLOR` R=slate-stone `#8C8D92/#7E8086`, G=woodland `#527A4E/#5E8758`, B=warm earth `#A89882`, base yard `#7C9666/#88A170`, ground AO `0.12`/`8m`, `warm_earth` masked off paved aprons) + split `parks` (`SMOOTHSTEP 0.30..0.70`, `#54AE50/#64BC58`) vs. `preserves` (`#467F50/#558F5C`); 4-cell preview QA done (`palette_test` removed); queued `palette_v3_6sectors_rerender` (`384/384` cells + auto-stitch, `--dry-run` PASS) |
+| `b18a83c` | 2026-12-21 | `7C` 6-Sector Live | All 5 overnight jobs done (`328/328` cells, `0` errors; `384/4,096` total, `32,775` JPGs, `553.73 MB`, `4,668` live lanes, visually verified); added `8` verified `s_3_5` landmarks (`68` total: Spelman, Morehouse, CAU, Washington Park, Wren's Nest, Lee + White, Westview Cemetery, John A. White Park), refreshed `places.json` without re-slicing (`max_err=0.005 px`, `2,464` sharded / `2,632` clean bldgs, `128` sharded / `161` roads, `21` nbhds), cleared `night_queue.json` |
 | `639888e` | 2026-12-20 | `7C` `s_3_5` Queued | User-prepped Ring 1 **`s_3_5` South Atlanta** (`39,359` bldgs, `76.8%` h, `175` rail, `2868²` DEM, `3824²` NAIP, `5458×5736` `p95` DSM `99.94%` raw / `100%` fill, `226.2M` pts from `B2+B3+Central_5`), appended `ring1_s35_south_atlanta` (`64/64` cells + stitch + traffic) as Job #5 in `night_queue.json` (`--dry-run` PASS, `328` total cells; landmarks deferred to post-render QA) |
 | `ca0ecad` | 2026-12-20 | Low Backlog Done (`?v=4.6`) | Cleared final 3 Low-severity backlog items: added `rendering/common/geo_utils.py` & `dem.py` + unified `camera.py` constants; split `export_scene.py` (`2,555→5` modules; uncovered & fixed latent `gx0`/`gy0` closure bug shifting tree Z by `5.81 m` avg, bit-for-bit clean) & `render_city.py` (`2,672→4` modules, Blender smoke test OK); gated 5 `window.__miniCities*` globals behind `isDebugEnabled()` (`?debug=1`), added immutable tile `Cache-Control` headers (`web/_headers` + `serve_local.py`), added `ETag`/`Last-Modified`/package-version provenance (`engine/io_utils.py` + acquisition scripts) & `numpy`/`pyarrow` in `requirements.in`; bumped `?v=4.6` |
 | `a4b7270` | 2026-12-20 | Night Batch Cutoff `10:00 AM` | Extended overnight batch cutoff to `10:00 AM` (`12h` Task Scheduler limit, `default_cutoff: "10:00"` in `night_queue.json`, `--dry-run` PASS for `264` cells across 4 jobs) |

@@ -171,7 +171,12 @@ def export_scene(
     dsm_path = resolve_path(dsm_rel) if dsm_rel else None
 
     guide_query_bbox = (
-        (bminx - 32.0, bminy - 32.0, bmaxx + 32.0, bmaxy + 32.0)
+        (
+            min(bminx, float(gx_world[0])) - 32.0,
+            min(bminy, float(gy_world[0])) - 32.0,
+            max(bmaxx, float(gx_world[-1])) + 32.0,
+            max(bmaxy, float(gy_world[-1])) + 32.0,
+        )
         if clip_bbox_metric is not None
         else None
     )
@@ -200,7 +205,7 @@ def export_scene(
             if n_src.count >= 4:
                 if naip_query_bbox is not None:
                     win_bands, win_tf = _read_raster_window(
-                        n_src, naip_query_bbox, crs_metric, [1, 2, 3, 4], pad_px=16, min_size=1
+                        n_src, naip_query_bbox, crs_metric, [1, 2, 3, 4], pad_px=20, min_size=1
                     )
                     if win_bands is not None:
                         naip_bands = win_bands.astype(np.float32)
@@ -213,10 +218,34 @@ def export_scene(
                     naip_h, naip_w = n_src.height, n_src.width
                     to_naip = Transformer.from_crs(crs_metric, str(n_src.crs), always_xy=True)
 
-    # Derive grass-default imperviousness mask (0 = grass/yard/wooded, 1 = concrete/urban apron) from smoothed NAIP NDVI
+    dsm_arr = None
+    dsm_nodata = -9999.0
+    dsm_inv = None
+    dsm_w = dsm_h = 0
+    to_dsm = None
+    if not traffic_only and dsm_path is not None and dsm_path.exists():
+        with rasterio.open(dsm_path) as ds_src:
+            dsm_nodata = ds_src.nodata if ds_src.nodata is not None else -9999.0
+            if guide_query_bbox is not None:
+                win_dsm, win_tf = _read_raster_window(
+                    ds_src, guide_query_bbox, crs_metric, 1, pad_px=20, min_size=1
+                )
+                if win_dsm is not None:
+                    dsm_arr = win_dsm.astype(np.float64)
+                    dsm_inv = ~win_tf
+                    dsm_h, dsm_w = dsm_arr.shape
+                    to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+            else:
+                dsm_arr = ds_src.read(1).astype(np.float64)
+                dsm_inv = ~ds_src.transform
+                dsm_h, dsm_w = ds_src.height, ds_src.width
+                to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+
+    # Derive multi-zone TerrainCover channels (R = impervious apron, G = woodland understory, B = warm earth/gravel)
     if naip_bands is not None and to_naip is not None:
         ndvi_grid = (naip_bands[3] - naip_bands[0]) / (naip_bands[3] + naip_bands[0] + 1e-5)
-        veg_smooth = _box_blur_2d(_box_blur_2d(np.clip(ndvi_grid, 0.0, 0.50), radius=4), radius=4)
+        veg_smooth = _box_blur_2d(_box_blur_2d(np.clip(ndvi_grid, -0.12, 0.45), radius=3), radius=3)
+        rg_smooth = _box_blur_2d(naip_bands[0] - naip_bands[1], radius=3)
         nxs_g, nys_g = to_naip.transform(gxx.ravel(), gyy.ravel())
         cols_g, rows_g = naip_inv * (np.asarray(nxs_g), np.asarray(nys_g))
         c0_g = np.clip(np.floor(cols_g).astype(int), 0, max(0, naip_w - 2))
@@ -229,31 +258,53 @@ def export_scene(
             (1.0 - fr_g) * ((1.0 - fc_g) * veg_smooth[r0_g, c0_g] + fc_g * veg_smooth[r0_g, c1_g])
             + fr_g * ((1.0 - fc_g) * veg_smooth[r1_g, c0_g] + fc_g * veg_smooth[r1_g, c1_g])
         )
-        imp_grid = np.clip((0.085 - veg_vals) / (0.085 - 0.035), 0.0, 1.0).reshape(ny_g, nx_g)
-        terrain_grid["impervious_rows"] = [[round(float(v), 2) for v in row] for row in imp_grid]
+        rg_vals = (
+            (1.0 - fr_g) * ((1.0 - fc_g) * rg_smooth[r0_g, c0_g] + fc_g * rg_smooth[r0_g, c1_g])
+            + fr_g * ((1.0 - fc_g) * rg_smooth[r1_g, c0_g] + fc_g * rg_smooth[r1_g, c1_g])
+        )
+        imp_flat = np.clip((0.145 - veg_vals) / (0.145 - 0.055), 0.0, 1.0)
+        veg_hi = np.clip((veg_vals - 0.20) / (0.34 - 0.20), 0.0, 1.0)
 
-    dsm_arr = None
-    dsm_nodata = -9999.0
-    dsm_inv = None
-    dsm_w = dsm_h = 0
-    to_dsm = None
-    if not traffic_only and dsm_path is not None and dsm_path.exists():
-        with rasterio.open(dsm_path) as ds_src:
-            dsm_nodata = ds_src.nodata if ds_src.nodata is not None else -9999.0
-            if guide_query_bbox is not None:
-                win_dsm, win_tf = _read_raster_window(
-                    ds_src, guide_query_bbox, crs_metric, 1, pad_px=4, min_size=1
-                )
-                if win_dsm is not None:
-                    dsm_arr = win_dsm.astype(np.float64)
-                    dsm_inv = ~win_tf
-                    dsm_h, dsm_w = dsm_arr.shape
-                    to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
-            else:
-                dsm_arr = ds_src.read(1).astype(np.float64)
-                dsm_inv = ~ds_src.transform
-                dsm_h, dsm_w = ds_src.height, ds_src.width
-                to_dsm = Transformer.from_crs(crs_metric, str(ds_src.crs), always_xy=True)
+        if dsm_arr is not None and to_dsm is not None:
+            dsm_ok_mask = np.isfinite(dsm_arr) & (dsm_arr != dsm_nodata)
+            fill_val = float(np.median(dsm_arr[dsm_ok_mask])) if np.any(dsm_ok_mask) else 0.0
+            dsm_clean = np.where(dsm_ok_mask, dsm_arr, fill_val)
+            dsm_smooth = _box_blur_2d(_box_blur_2d(dsm_clean, radius=3), radius=3)
+            dxs_g, dys_g = to_dsm.transform(gxx.ravel(), gyy.ravel())
+            dc_g, dr_g = dsm_inv * (np.asarray(dxs_g), np.asarray(dys_g))
+            dc0 = np.clip(np.floor(dc_g).astype(int), 0, max(0, dsm_w - 2))
+            dr0 = np.clip(np.floor(dr_g).astype(int), 0, max(0, dsm_h - 2))
+            dfc = np.clip(dc_g - dc0, 0.0, 1.0)
+            dfr = np.clip(dr_g - dr0, 0.0, 1.0)
+            dc1 = np.minimum(dc0 + 1, dsm_w - 1)
+            dr1 = np.minimum(dr0 + 1, dsm_h - 1)
+            dsm_sampled = (
+                (1.0 - dfr) * ((1.0 - dfc) * dsm_smooth[dr0, dc0] + dfc * dsm_smooth[dr0, dc1])
+                + dfr * ((1.0 - dfc) * dsm_smooth[dr1, dc0] + dfc * dsm_smooth[dr1, dc1])
+            )
+            dsm_valid = (
+                dsm_ok_mask[dr0, dc0]
+                & dsm_ok_mask[dr0, dc1]
+                & dsm_ok_mask[dr1, dc0]
+                & dsm_ok_mask[dr1, dc1]
+            )
+            chm_vals = np.clip(dsm_sampled - (gz.ravel() + z_min_m), 0.0, 35.0)
+            canopy_hi = np.where(dsm_valid, np.clip((chm_vals - 3.5) / (10.5 - 3.5), 0.0, 1.0), veg_hi)
+            wood_flat = np.clip(0.50 * veg_hi + 0.50 * canopy_hi, 0.0, 1.0) * (1.0 - imp_flat)
+        else:
+            wood_flat = veg_hi * (1.0 - imp_flat)
+
+        earth_flat = (
+            np.clip((rg_vals - 4.0) / 22.0, 0.0, 1.0)
+            * np.clip((0.16 - veg_vals) / 0.10, 0.0, 1.0)
+            * (1.0 - imp_flat)
+        )
+        imp_grid = imp_flat.reshape(ny_g, nx_g)
+        wood_grid = wood_flat.reshape(ny_g, nx_g)
+        earth_grid = earth_flat.reshape(ny_g, nx_g)
+        terrain_grid["impervious_rows"] = [[round(float(v), 2) for v in row] for row in imp_grid]
+        terrain_grid["woodland_rows"] = [[round(float(v), 2) for v in row] for row in wood_grid]
+        terrain_grid["warm_earth_rows"] = [[round(float(v), 2) for v in row] for row in earth_grid]
 
     def _sample_naip_rgbnir(world_xs: np.ndarray, world_ys: np.ndarray):
         if naip_bands is None or len(world_xs) == 0:
@@ -423,6 +474,7 @@ def export_scene(
     rail_lines_out = net_res["rail_lines"]
     bridge_piers_out = net_res["bridge_piers"]
     parks_out = net_res["parks"]
+    preserves_out = net_res["preserves"]
     plazas_out = net_res["plazas"]
     plaza_props_out = net_res["plaza_props"]
     parking_lots_tris = net_res["parking_lots_tris"]
@@ -459,6 +511,7 @@ def export_scene(
         "rail_lines": rail_lines_out,
         "bridge_piers": bridge_piers_out,
         "parks": parks_out,
+        "preserves": preserves_out,
         "plazas": plazas_out,
         "plaza_props": plaza_props_out,
         "parking_lots_tris": parking_lots_tris,

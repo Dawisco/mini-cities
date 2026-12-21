@@ -188,13 +188,19 @@ def _build_terrain(grid: dict, mat: bpy.types.Material) -> bpy.types.Object:
     bm.free()
 
     imp_rows = grid.get("impervious_rows")
-    attr = mesh.color_attributes.new(name="TerrainCover", type="BYTE_COLOR", domain="POINT")
+    wood_rows = grid.get("woodland_rows")
+    earth_rows = grid.get("warm_earth_rows")
+    attr = mesh.color_attributes.new(name="TerrainCover", type="FLOAT_COLOR", domain="POINT")
     for iy in range(ny):
         imp_r = imp_rows[iy] if imp_rows is not None else None
+        wood_r = wood_rows[iy] if wood_rows is not None else None
+        earth_r = earth_rows[iy] if earth_rows is not None else None
         row_off = iy * nx
         for ix in range(nx):
             v_imp = float(imp_r[ix]) if imp_r is not None else 0.0
-            attr.data[row_off + ix].color = (v_imp, v_imp, v_imp, 1.0)
+            v_wood = float(wood_r[ix]) if wood_r is not None else 0.0
+            v_earth = float(earth_r[ix]) if earth_r is not None else 0.0
+            attr.data[row_off + ix].color = (v_imp, v_wood, v_earth, 1.0)
 
     mesh.materials.append(mat)
     obj = bpy.data.objects.new("Terrain", mesh)

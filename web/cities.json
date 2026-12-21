@@ -6,9 +6,10 @@
       "id": "atlanta",
       "name": "Atlanta",
       "title": "Mini Cities: Atlanta",
-      "areaLabel": "Downtown & Midtown Atlanta",
+      "areaLabel": "Atlanta Inside the Perimeter",
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
+      "prodBaseUrl": "https://tiles.minicities.net/atlanta",
       "centerLatLon": [33.7705, -84.3885]
     },
     {

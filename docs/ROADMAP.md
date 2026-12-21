@@ -104,8 +104,7 @@
 ---
 
 ## Milestone 8 *(Priority 4)* — Public Cloudflare Launch *(Can run anytime after 7B)*
-- [ ] **8A — Production Deployment**: Push repo to GitHub, deploy static `web/` to **Cloudflare Pages**, upload baked `ligne_claire` tile pyramid to **Cloudflare R2** (`~4.5–5.5 GB` full ITP, fits inside R2's 10 GB free tier), connect custom domain, and deploy Cloudflare Pages Function / Worker proxy for live `/api/*` feeds.
-  - *Bookmarked:* Evaluate **Protomaps (`PMTiles`)** to pack the baked `ligne_claire` JPEG tile pyramid into a single `.pmtiles` archive on Cloudflare R2 (served via HTTP Range requests + Leaflet `pmtiles` plugin instead of uploading 200k+ loose tile files).
+- [ ] **8A — Production Deployment**: All-in-One **Cloudflare Worker + Static Assets** (`wrangler.jsonc`, `worker/index.js`, `web/` with `.assetsignore`, `_headers`, `robots.txt`), **Cloudflare R2** (`minicities-tiles` at `tiles.minicities.net`) serving **PMTiles v3** (`rendering/pack_pmtiles.py` + `rendering/publish_r2.py`), custom domain **`minicities.net`**, and full-ITP live `/api/*` proxy *(code & local PMTiles QA complete at `?v=4.7`; awaiting Cloudflare Dashboard setup + first R2 upload)*.
 
 ---
 

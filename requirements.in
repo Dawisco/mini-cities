@@ -12,3 +12,5 @@ pillow>=10.0
 matplotlib>=3.8
 PyYAML>=6.0
 laspy[lazrs]>=2.5
+pmtiles>=3.3
+boto3>=1.35

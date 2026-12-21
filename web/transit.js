@@ -31,6 +31,9 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.decoding = "async";
+      if (/^https?:\/\//i.test(url)) {
+        img.crossOrigin = "anonymous";
+      }
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
       img.src = url;
@@ -112,6 +115,42 @@
       .replace(/\bCnn\b/g, "CNN");
   }
 
+  function getRenderedSectorBoxes(cityMeta, padPx) {
+    const pad = Number.isFinite(padPx) ? padPx : 0;
+    if (
+      cityMeta &&
+      Array.isArray(cityMeta.rendered_sectors) &&
+      cityMeta.rendered_sectors.length > 0 &&
+      Number(cityMeta.sector_cells) > 0 &&
+      Number(cityMeta.cell_px) > 0
+    ) {
+      const sectorPx = Number(cityMeta.sector_cells) * Number(cityMeta.cell_px);
+      const boxes = [];
+      for (let i = 0; i < cityMeta.rendered_sectors.length; i++) {
+        const m = /^s_(\d+)_(\d+)$/.exec(String(cityMeta.rendered_sectors[i]));
+        if (!m) continue;
+        const sx = Number(m[1]);
+        const sy = Number(m[2]);
+        boxes.push([sx * sectorPx - pad, sy * sectorPx - pad, (sx + 1) * sectorPx + pad, (sy + 1) * sectorPx + pad]);
+      }
+      if (boxes.length) return boxes;
+    }
+    if (cityMeta && Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+      const b = cityMeta.rendered_bounds_px;
+      return [[b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]];
+    }
+    const c = (cityMeta && cityMeta.canvas_px) || 0;
+    return [[0 - pad, 0 - pad, c + pad, c + pad]];
+  }
+
+  function pointInAnyBox(px, py, boxes) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3]) return true;
+    }
+    return false;
+  }
+
   function create(options) {
     const {
       map,
@@ -130,6 +169,9 @@
       if (typeof onUnavailable === "function") onUnavailable();
       return null;
     }
+
+    const renderedSectorBoxes = getRenderedSectorBoxes(cityMeta, 160);
+    const clipBoxes = getRenderedSectorBoxes(cityMeta, 0);
 
     let destroyed = false;
     let isEnabled = Boolean(enabled);
@@ -831,10 +873,17 @@
       const coreW = Math.max(2.6, Math.min(4.8, 3.6 * Math.sqrt(scaleZ * 2)));
 
       ctx.save();
-      // Clip route ribbon cleanly to the rendered map square bounds
-      const mapSpanPx = cityMeta.canvas_px * scaleZ;
+      // Clip route ribbon cleanly to the rendered sector bounds
       ctx.beginPath();
-      ctx.rect(originPt.x, originPt.y, mapSpanPx, mapSpanPx);
+      for (let i = 0; i < clipBoxes.length; i++) {
+        const cb = clipBoxes[i];
+        ctx.rect(
+          originPt.x + cb[0] * scaleZ,
+          originPt.y + cb[1] * scaleZ,
+          (cb[2] - cb[0]) * scaleZ,
+          (cb[3] - cb[1]) * scaleZ
+        );
+      }
       ctx.clip();
 
       ctx.lineJoin = "round";
@@ -903,6 +952,9 @@
       tracked.forEach((entry) => {
         const pos = getInterpolatedLatLon(entry, nowMs);
         const proj = projector.projectLatLon(pos.lat, pos.lon);
+        if (!pointInAnyBox(proj.px, proj.py, renderedSectorBoxes)) {
+          return;
+        }
         const sx = originPt.x + proj.px * scaleZ;
         const sy = originPt.y + proj.py * scaleZ;
         if (sx < -cullMargin || sx > viewW + cullMargin || sy < -cullMargin || sy > viewH + cullMargin) {
@@ -910,12 +962,15 @@
         }
 
         let occluded = false;
-        if (entry.kind !== "rail" && depthArray) {
+        const hasDepth = Boolean(depthArray || (sharedAssets && typeof sharedAssets.sampleDepth === "function"));
+        if (entry.kind !== "rail" && hasDepth) {
           const dVal = sampleDepth(proj.px, proj.py);
-          const cmpD = projector.camDepthForMeta
-            ? projector.camDepthForMeta(proj.camD, proj.py, depthMeta)
-            : proj.camD;
-          occluded = cmpD > dVal + DEPTH_BIAS_GPS_M;
+          if (Number.isFinite(dVal)) {
+            const cmpD = projector.camDepthForMeta
+              ? projector.camDepthForMeta(proj.camD, proj.py, depthMeta)
+              : proj.camD;
+            occluded = cmpD > dVal + DEPTH_BIAS_GPS_M;
+          }
         }
 
         const worldRad = projector.bearingDegToWorldRad(

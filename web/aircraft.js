@@ -99,13 +99,49 @@
     return `${Math.round(ft)} ft`;
   }
 
+  function getRenderedSectorBoxes(cityMeta, padPx) {
+    const pad = Number.isFinite(padPx) ? padPx : 0;
+    if (
+      cityMeta &&
+      Array.isArray(cityMeta.rendered_sectors) &&
+      cityMeta.rendered_sectors.length > 0 &&
+      Number(cityMeta.sector_cells) > 0 &&
+      Number(cityMeta.cell_px) > 0
+    ) {
+      const sectorPx = Number(cityMeta.sector_cells) * Number(cityMeta.cell_px);
+      const boxes = [];
+      for (let i = 0; i < cityMeta.rendered_sectors.length; i++) {
+        const m = /^s_(\d+)_(\d+)$/.exec(String(cityMeta.rendered_sectors[i]));
+        if (!m) continue;
+        const sx = Number(m[1]);
+        const sy = Number(m[2]);
+        boxes.push([sx * sectorPx - pad, sy * sectorPx - pad, (sx + 1) * sectorPx + pad, (sy + 1) * sectorPx + pad]);
+      }
+      if (boxes.length) return boxes;
+    }
+    if (cityMeta && Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+      const b = cityMeta.rendered_bounds_px;
+      return [[b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]];
+    }
+    const c = (cityMeta && cityMeta.canvas_px) || 0;
+    return [[0 - pad, 0 - pad, c + pad, c + pad]];
+  }
+
+  function pointInAnyBox(px, py, boxes) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3]) return true;
+    }
+    return false;
+  }
+
   function create(options) {
     const {
       map,
       cityMeta,
       projector,
       cityId = "atlanta",
-      radiusNm = 8,
+      radiusNm = 15,
       enabled = true,
       onUpdate = null,
       onSelect = null,
@@ -116,6 +152,8 @@
       if (typeof onUnavailable === "function") onUnavailable();
       return null;
     }
+
+    const renderedSectorBoxes = getRenderedSectorBoxes(cityMeta, 600);
 
     let destroyed = false;
     let isEnabled = Boolean(enabled);
@@ -585,16 +623,8 @@
         const groundProj = projector.projectLatLon(st.lat, st.lon, { zAboveMeanM: 0 });
         const airProj = projector.projectLatLon(st.lat, st.lon, { zAboveMeanM: visAltM });
 
-        const inGround =
-          groundProj.px >= -CANVAS_HALO_PX &&
-          groundProj.px <= canvasPx + CANVAS_HALO_PX &&
-          groundProj.py >= -CANVAS_HALO_PX &&
-          groundProj.py <= canvasPx + CANVAS_HALO_PX;
-        const inAir =
-          airProj.px >= -CANVAS_HALO_PX &&
-          airProj.px <= canvasPx + CANVAS_HALO_PX &&
-          airProj.py >= -CANVAS_HALO_PX &&
-          airProj.py <= canvasPx + CANVAS_HALO_PX;
+        const inGround = pointInAnyBox(groundProj.px, groundProj.py, renderedSectorBoxes);
+        const inAir = pointInAnyBox(airProj.px, airProj.py, renderedSectorBoxes);
 
         if (!inGround && !inAir) return;
 

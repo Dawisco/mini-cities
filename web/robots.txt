@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+# AI training preference: opt out across participating AI providers
+# (IETF AIPREF shared token: Google, Bing, OpenAI, Anthropic)
+User-agent: __usage_ai-training
+Disallow: /

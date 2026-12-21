@@ -27,8 +27,8 @@ CSP_HEADER = (
     "default-src 'self'; "
     "script-src 'self' https://unpkg.com; "
     "style-src 'self' https://unpkg.com 'unsafe-inline'; "
-    "img-src 'self' data: blob:; "
-    "connect-src 'self'; "
+    "img-src 'self' https://tiles.minicities.net data: blob:; "
+    "connect-src 'self' https://tiles.minicities.net; "
     "font-src 'self'; "
     "object-src 'none'; "
     "base-uri 'self'; "
@@ -58,6 +58,7 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
         ".png": "image/png",
         ".svg": "image/svg+xml",
         ".webp": "image/webp",
+        ".pmtiles": "application/vnd.pmtiles",
     }
 
     def list_directory(self, path: str):
@@ -81,9 +82,13 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         elif req_path.startswith("/tiles/"):
             parts = [p for p in req_path.split("/") if p]
-            is_versioned_asset = "v=" in req_query and (
-                any(seg in {"ligne_claire", "_depth", "traffic", "places"} for seg in parts[2:])
-                or (len(parts) >= 3 and parts[-1] == "minimap.png")
+            is_pmtiles = req_path.endswith(".pmtiles")
+            is_versioned_asset = is_pmtiles or (
+                "v=" in req_query
+                and (
+                    any(seg in {"ligne_claire", "_depth", "traffic", "places"} for seg in parts[2:])
+                    or (len(parts) >= 3 and parts[-1] == "minimap.png")
+                )
             )
             if is_versioned_asset:
                 self.send_header("Cache-Control", "public, max-age=31536000, immutable")
@@ -119,8 +124,102 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
         return str(candidate)
 
     def guess_type(self, path: str) -> str:
+        ext = Path(path).suffix.lower()
+        if ext in self.extensions_map:
+            return self.extensions_map[ext]
         mime, _ = mimetypes.guess_type(path)
         return mime or "application/octet-stream"
+
+    def _parse_single_range(self, range_header: str, file_size: int) -> tuple[int, int] | None:
+        if not range_header or not range_header.startswith("bytes="):
+            return None
+        spec = range_header[6:].strip()
+        if "," in spec or "-" not in spec:
+            return None
+        start_s, end_s = spec.split("-", 1)
+        start_s = start_s.strip()
+        end_s = end_s.strip()
+        try:
+            if start_s == "":
+                # Suffix byte range: bytes=-N
+                suffix_len = int(end_s)
+                if suffix_len <= 0:
+                    return None
+                start = max(0, file_size - suffix_len)
+                end = file_size - 1
+            else:
+                start = int(start_s)
+                end = file_size - 1 if end_s == "" else min(int(end_s), file_size - 1)
+        except ValueError:
+            return None
+        if start < 0 or start >= file_size or end < start:
+            return None
+        return start, end
+
+    def _serve_file_with_range(self, target: Path, send_body: bool) -> None:
+        if not target.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+            return
+        file_size = target.stat().st_size
+        ctype = self.guess_type(str(target))
+        range_hdr = self.headers.get("Range")
+        byte_range = self._parse_single_range(range_hdr, file_size) if range_hdr else None
+
+        if range_hdr and byte_range is None:
+            self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+            self.send_header("Content-Range", f"bytes */{file_size}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if byte_range is not None:
+            start, end = byte_range
+            length = end - start + 1
+            self.send_response(HTTPStatus.PARTIAL_CONTENT)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if send_body:
+                with target.open("rb") as fh:
+                    fh.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = fh.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            return
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if send_body:
+            with target.open("rb") as fh:
+                while True:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+
+    def do_HEAD(self) -> None:
+        split = urlsplit(self.path)
+        if split.path == "/api" or split.path.startswith("/api/"):
+            self.send_error(HTTPStatus.METHOD_NOT_ALLOWED, "Method not allowed")
+            return
+        target = Path(self.translate_path(self.path))
+        if target.name == "__forbidden__":
+            self.send_error(HTTPStatus.FORBIDDEN, "Access denied")
+            return
+        if target.is_dir():
+            self.send_error(HTTPStatus.FORBIDDEN, "Directory listing disabled")
+            return
+        self._serve_file_with_range(target, send_body=False)
 
     def do_GET(self) -> None:
         split = urlsplit(self.path)
@@ -138,7 +237,10 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
         if target.name == "__forbidden__":
             self.send_error(HTTPStatus.FORBIDDEN, "Access denied")
             return
-        super().do_GET()
+        if target.is_dir():
+            self.send_error(HTTPStatus.FORBIDDEN, "Directory listing disabled")
+            return
+        self._serve_file_with_range(target, send_body=True)
 
     def log_message(self, format: str, *args: object) -> None:
         # Suppress normal noise while keeping non-200 issues visible in daemon log.

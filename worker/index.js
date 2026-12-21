@@ -1,0 +1,1205 @@
+/**
+ * Mini Cities — All-in-One Cloudflare Worker + Static Assets API proxy.
+ *
+ * Mirrors web/live_feeds.py for production:
+ *   GET /api/health
+ *   GET /api/transit?city=atlanta&scope=bbox
+ *   GET /api/aircraft?city=atlanta&radius_nm=15
+ *   GET /api/weather?city=atlanta
+ *
+ * All non-/api/* requests are served directly from Cloudflare Static Assets (./web).
+ * Heavy map assets (PMTiles, depth maps, traffic/places shards) live on R2 (tiles.minicities.net).
+ */
+
+import martaRoutes from "../web/data/marta_routes.json";
+import martaShapes from "../web/data/marta_shapes.json";
+
+const CITIES = {
+  atlanta: {
+    center: [33.7565, -84.393],
+    // Full Atlanta ITP (I-285 + buffer) matching projects/atlanta_itp/itp.yaml
+    bbox: [33.614, -84.51, 33.925, -84.236],
+    defaultAircraftRadiusNm: 15,
+    martaGtfsRtVehiclesUrl:
+      "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
+    martaGtfsRtTripUpdatesUrl:
+      "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
+    martaRailUrl:
+      "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+  },
+};
+
+const TTL = {
+  transit: 15,
+  rail: 10,
+  aircraft: 8,
+  weather: 300,
+  nwsPoints: 86400,
+};
+
+const MAX_STALE = {
+  transit: 300,
+  rail: 300,
+  aircraft: 120,
+  weather: 3600,
+  nwsPoints: 86400 * 7,
+};
+
+const DEFAULT_NWS_UA = "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)";
+const DEFAULT_SITE_ORIGIN = "https://minicities.net";
+const CACHE_BASE = "https://cache.minicities.internal";
+
+const textDecoder = new TextDecoder("utf-8", { fatal: false });
+
+function sanitizeErrorText(text) {
+  return String(text || "")
+    .replace(/(https?:\/\/[^\s?]+)\?[^\s"'<>]+/g, "$1?[redacted]")
+    .replace(/(api[_-]?key|token|secret|password)\s*=\s*[^\s&"',;]+/gi, "$1=[redacted]");
+}
+
+function logError(context, err) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      context,
+      errorType: err && err.name ? err.name : "Error",
+      message: sanitizeErrorText(err && err.message ? err.message : String(err)),
+    })
+  );
+}
+
+function toFiniteFloat(val) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim() !== "") {
+    const num = Number(val);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
+
+function buildApiHeaders(request, env, contentType = "application/json; charset=utf-8") {
+  const allowedOrigin = (env && env.SITE_ORIGIN ? String(env.SITE_ORIGIN) : DEFAULT_SITE_ORIGIN).trim();
+  const reqOrigin = (request.headers.get("Origin") || "").trim();
+  const headers = new Headers({
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  });
+  if (reqOrigin && reqOrigin === allowedOrigin) {
+    headers.set("Access-Control-Allow-Origin", allowedOrigin);
+    headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type");
+  }
+  return headers;
+}
+
+function jsonResponse(request, env, status, payload) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: buildApiHeaders(request, env),
+  });
+}
+
+async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
+  const cache = caches.default;
+  const syntheticReq = new Request(`${CACHE_BASE}/${encodeURIComponent(cacheKey)}`, {
+    method: "GET",
+  });
+  const nowSec = Date.now() / 1000;
+
+  let staleEntry = null;
+  try {
+    const hit = await cache.match(syntheticReq);
+    if (hit) {
+      const entry = await hit.json();
+      if (entry && typeof entry.fetchedAt === "number" && entry.payload) {
+        const age = nowSec - entry.fetchedAt;
+        if (age < ttlSec) {
+          return {
+            payload: entry.payload,
+            cached: true,
+            stale: false,
+            fetchedAt: entry.fetchedAt,
+            warning: null,
+          };
+        }
+        if (age <= maxStaleSec) {
+          staleEntry = entry;
+        }
+      }
+    }
+  } catch (err) {
+    logError(`cache.match(${cacheKey})`, err);
+  }
+
+  try {
+    const fresh = await fetcher();
+    const fetchedAt = Date.now() / 1000;
+    const envelope = JSON.stringify({ fetchedAt, payload: fresh });
+    const cacheResp = new Response(envelope, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${Math.max(ttlSec, Math.floor(maxStaleSec))}`,
+      },
+    });
+    ctx.waitUntil(
+      cache.put(syntheticReq, cacheResp).catch((err) => {
+        logError(`cache.put(${cacheKey})`, err);
+      })
+    );
+    return {
+      payload: fresh,
+      cached: false,
+      stale: false,
+      fetchedAt,
+      warning: null,
+    };
+  } catch (err) {
+    logError(`cachedFetch(${cacheKey})`, err);
+    if (staleEntry) {
+      return {
+        payload: staleEntry.payload,
+        cached: true,
+        stale: true,
+        fetchedAt: staleEntry.fetchedAt,
+        warning: "Upstream feed temporarily unavailable; showing cached data",
+      };
+    }
+    throw err;
+  }
+}
+
+async function fetchBytes(url, headers = {}, timeoutMs = 8000) {
+  const resp = await fetch(url, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!resp.ok) {
+    throw new Error(`Upstream HTTP ${resp.status} for ${sanitizeErrorText(url)}`);
+  }
+  const ab = await resp.arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+async function fetchJson(url, headers = {}, timeoutMs = 8000) {
+  const resp = await fetch(url, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!resp.ok) {
+    throw new Error(`Upstream HTTP ${resp.status} for ${sanitizeErrorText(url)}`);
+  }
+  return resp.json();
+}
+
+/* ---------------- Zero-dependency Protobuf wire decoder ---------------- */
+
+function readVarint(buf, pos) {
+  let val = 0n;
+  let shift = 0n;
+  const n = buf.length;
+  while (pos < n) {
+    const b = buf[pos++];
+    val |= BigInt(b & 0x7f) << shift;
+    if ((b & 0x80) === 0) {
+      return [Number(val), pos];
+    }
+    shift += 7n;
+    if (shift > 70n) {
+      throw new Error("Malformed protobuf varint");
+    }
+  }
+  throw new Error("Truncated protobuf varint");
+}
+
+function iterFields(buf) {
+  let pos = 0;
+  const n = buf.length;
+  const fields = [];
+  while (pos < n) {
+    const [tag, nextPos] = readVarint(buf, pos);
+    pos = nextPos;
+    const fieldNum = tag >>> 3;
+    const wireType = tag & 0x07;
+    if (wireType === 0) {
+      const [val, p2] = readVarint(buf, pos);
+      pos = p2;
+      fields.push([fieldNum, wireType, val]);
+    } else if (wireType === 1) {
+      if (pos + 8 > n) throw new Error("Truncated 64-bit protobuf field");
+      fields.push([fieldNum, wireType, buf.subarray(pos, pos + 8)]);
+      pos += 8;
+    } else if (wireType === 2) {
+      const [len, p2] = readVarint(buf, pos);
+      pos = p2;
+      if (pos + len > n) throw new Error("Truncated length-delimited protobuf field");
+      fields.push([fieldNum, wireType, buf.subarray(pos, pos + len)]);
+      pos += len;
+    } else if (wireType === 5) {
+      if (pos + 4 > n) throw new Error("Truncated 32-bit protobuf field");
+      fields.push([fieldNum, wireType, buf.subarray(pos, pos + 4)]);
+      pos += 4;
+    } else {
+      throw new Error(`Unsupported protobuf wire type ${wireType}`);
+    }
+  }
+  return fields;
+}
+
+function decodeUtf8(raw) {
+  return textDecoder.decode(raw).trim();
+}
+
+function decodeF32(raw) {
+  if (raw.length !== 4) return null;
+  const dv = new DataView(raw.buffer, raw.byteOffset, 4);
+  const val = dv.getFloat32(0, true);
+  return Number.isFinite(val) ? val : null;
+}
+
+function decodeI32(val) {
+  const v32 = Number(val) >>> 0;
+  return v32 >= 0x80000000 ? v32 - 0x100000000 : v32;
+}
+
+function decodeGtfsRtTripUpdates(rawBytes) {
+  const byTrip = Object.create(null);
+  const byVehicle = Object.create(null);
+  const nowTs = Math.floor(Date.now() / 1000);
+
+  for (const [fn, wt, val] of iterFields(rawBytes)) {
+    if (fn !== 2 || wt !== 2) continue;
+    let tuBytes = null;
+    for (const [eFn, eWt, eVal] of iterFields(val)) {
+      if (eFn === 3 && eWt === 2) tuBytes = eVal;
+    }
+    if (!tuBytes) continue;
+
+    let tripId = "";
+    let vehicleId = "";
+    let tripDelay = null;
+    const stopUpdates = [];
+
+    for (const [tFn, tWt, tVal] of iterFields(tuBytes)) {
+      if (tFn === 1 && tWt === 2) {
+        for (const [tdFn, tdWt, tdVal] of iterFields(tVal)) {
+          if (tdFn === 1 && tdWt === 2) tripId = decodeUtf8(tdVal);
+        }
+      } else if (tFn === 2 && tWt === 2) {
+        let stopSeq = null;
+        let stopId = "";
+        let evDelay = null;
+        let evTime = null;
+        for (const [stFn, stWt, stVal] of iterFields(tVal)) {
+          if (stFn === 1 && stWt === 0) {
+            stopSeq = stVal;
+          } else if (stFn === 4 && stWt === 2) {
+            stopId = decodeUtf8(stVal);
+          } else if ((stFn === 2 || stFn === 3) && stWt === 2) {
+            let dTmp = null;
+            let tTmp = null;
+            for (const [evFn, evWt, evVal] of iterFields(stVal)) {
+              if (evFn === 1 && evWt === 0) dTmp = decodeI32(evVal);
+              else if (evFn === 2 && evWt === 0) tTmp = evVal;
+            }
+            if (evDelay === null && dTmp !== null) evDelay = dTmp;
+            if (evTime === null && tTmp !== null) evTime = tTmp;
+          }
+        }
+        if (stopId || evDelay !== null || evTime !== null) {
+          stopUpdates.push([stopSeq, stopId, evDelay, evTime]);
+        }
+      } else if (tFn === 3 && tWt === 2) {
+        for (const [vFn, vWt, vVal] of iterFields(tVal)) {
+          if (vFn === 1 && vWt === 2) vehicleId = decodeUtf8(vVal);
+        }
+      } else if (tFn === 5 && tWt === 0) {
+        tripDelay = decodeI32(tVal);
+      }
+    }
+
+    let chosen = null;
+    for (const su of stopUpdates) {
+      if (su[3] !== null && su[3] >= nowTs - 30) {
+        chosen = su;
+        break;
+      }
+    }
+    if (!chosen && stopUpdates.length > 0) chosen = stopUpdates[0];
+
+    let nextStopId = "";
+    let nextStopTime = null;
+    let nextDelay = tripDelay;
+    if (chosen) {
+      nextStopId = chosen[1];
+      if (nextDelay === null && chosen[2] !== null) nextDelay = chosen[2];
+      nextStopTime = chosen[3];
+    }
+    if (nextDelay !== null && Math.abs(nextDelay) > 10800) {
+      nextDelay = null;
+    }
+
+    const rec = {
+      delay_sec: nextDelay,
+      next_stop_id: nextStopId || null,
+      next_stop_time: nextStopTime,
+    };
+    if (tripId) byTrip[tripId] = rec;
+    if (vehicleId) byVehicle[vehicleId] = rec;
+  }
+
+  return { by_trip: byTrip, by_vehicle: byVehicle };
+}
+
+function decodeGtfsRtVehicles(rawBytes) {
+  let feedTs = null;
+  const vehicles = [];
+
+  for (const [fn, wt, val] of iterFields(rawBytes)) {
+    if (fn === 1 && wt === 2) {
+      for (const [hFn, hWt, hVal] of iterFields(val)) {
+        if (hFn === 3 && hWt === 0) feedTs = hVal;
+      }
+    } else if (fn === 2 && wt === 2) {
+      let entityId = "";
+      let vpBytes = null;
+      for (const [eFn, eWt, eVal] of iterFields(val)) {
+        if (eFn === 1 && eWt === 2) entityId = decodeUtf8(eVal);
+        else if (eFn === 4 && eWt === 2) vpBytes = eVal;
+      }
+      if (!vpBytes) continue;
+
+      let tripId = "";
+      let routeId = "";
+      let directionId = null;
+      let lat = null;
+      let lon = null;
+      let bearingDeg = null;
+      let speedMps = null;
+      let vpTs = null;
+      let vehicleId = "";
+      let label = "";
+      let occupancyStatus = null;
+
+      for (const [vFn, vWt, vVal] of iterFields(vpBytes)) {
+        if (vFn === 1 && vWt === 2) {
+          for (const [tFn, tWt, tVal] of iterFields(vVal)) {
+            if (tFn === 1 && tWt === 2) tripId = decodeUtf8(tVal);
+            else if (tFn === 5 && tWt === 2) routeId = decodeUtf8(tVal);
+            else if (tFn === 6 && tWt === 0) directionId = tVal;
+          }
+        } else if (vFn === 2 && vWt === 2) {
+          for (const [pFn, pWt, pVal] of iterFields(vVal)) {
+            if (pFn === 1 && pWt === 5) lat = decodeF32(pVal);
+            else if (pFn === 2 && pWt === 5) lon = decodeF32(pVal);
+            else if (pFn === 3 && pWt === 5) bearingDeg = decodeF32(pVal);
+            else if (pFn === 5 && pWt === 5) speedMps = decodeF32(pVal);
+          }
+        } else if (vFn === 5 && vWt === 0) {
+          vpTs = vVal;
+        } else if (vFn === 8 && vWt === 2) {
+          for (const [dFn, dWt, dVal] of iterFields(vVal)) {
+            if (dFn === 1 && dWt === 2) vehicleId = decodeUtf8(dVal);
+            else if (dFn === 2 && dWt === 2) label = decodeUtf8(dVal);
+          }
+        } else if (vFn === 9 && vWt === 0) {
+          occupancyStatus = vVal;
+        }
+      }
+
+      if (lat === null || lon === null) continue;
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+
+      const modeHint = `${routeId} ${label}`.toLowerCase();
+      const mode = modeHint.includes("streetcar") ? "streetcar" : "bus";
+      vehicles.push({
+        id: entityId || vehicleId || tripId,
+        vehicle_id: vehicleId,
+        label: label || vehicleId,
+        route_id: routeId,
+        trip_id: tripId,
+        direction_id: directionId,
+        mode,
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        bearing_deg: bearingDeg !== null ? Number(bearingDeg.toFixed(1)) : null,
+        speed_mps: speedMps !== null ? Number(speedMps.toFixed(2)) : null,
+        timestamp: vpTs || feedTs,
+        occupancy_status: occupancyStatus,
+      });
+    }
+  }
+
+  return { feed_timestamp: feedTs, all_vehicles: vehicles };
+}
+
+function formatScheduleStatus(delaySec) {
+  if (delaySec === null || delaySec === undefined) return null;
+  if (delaySec >= -60 && delaySec <= 90) return "On time";
+  const mins = Math.max(1, Math.round(Math.abs(delaySec) / 60));
+  return delaySec > 0 ? `+${mins} min late` : `${mins} min early`;
+}
+
+/* ---------------- MARTA Rail helpers & polyline snapping ---------------- */
+
+function parseRailDelaySeconds(delayRaw) {
+  const txt = String(delayRaw || "").trim().toUpperCase();
+  if (!txt) return null;
+  const m = /^(-?)T(-?\d+)S$/.exec(txt);
+  if (m) {
+    return (m[1] === "-" ? -1 : 1) * parseInt(m[2], 10);
+  }
+  const n = parseInt(txt, 10);
+  return Number.isFinite(n) && String(n) === txt ? n : null;
+}
+
+function parseWaitingSeconds(waitingTime, waitingSecondsRaw = "") {
+  if (waitingSecondsRaw) {
+    const f = Number(waitingSecondsRaw);
+    if (Number.isFinite(f)) return Math.max(0, Math.floor(f));
+  }
+  const txt = String(waitingTime || "").trim().toLowerCase();
+  if (!txt || txt.includes("arriving") || txt.includes("boarding")) return 0;
+  const m = /(\d+)/.exec(txt);
+  if (!m) return 90;
+  const val = parseInt(m[1], 10);
+  if (txt.includes("sec")) return val;
+  if (txt.includes("min") || val <= 30) return val * 60;
+  return val;
+}
+
+function compassBearingDeg(lat1, lon1, lat2, lon2) {
+  const dlat = lat2 - lat1;
+  const dlon = (lon2 - lon1) * Math.cos((((lat1 + lat2) * 0.5) * Math.PI) / 180);
+  if (Math.abs(dlat) < 1e-9 && Math.abs(dlon) < 1e-9) return 0;
+  return ((Math.atan2(dlon, dlat) * 180) / Math.PI + 360) % 360;
+}
+
+function polyCumLengthsM(poly) {
+  const cum = [0];
+  for (let i = 1; i < poly.length; i++) {
+    const [lat1, lon1] = poly[i - 1];
+    const [lat2, lon2] = poly[i];
+    const cosLat = Math.cos((((lat1 + lat2) * 0.5) * Math.PI) / 180);
+    const dy = (lat2 - lat1) * 111320;
+    const dx = (lon2 - lon1) * 111320 * cosLat;
+    cum.push(cum[cum.length - 1] + Math.hypot(dx, dy));
+  }
+  return cum;
+}
+
+function projectPointToPolyS(poly, cum, lat, lon) {
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  let bestD2 = Infinity;
+  let bestS = 0;
+  for (let i = 0; i < poly.length - 1; i++) {
+    const ax = poly[i][1] * cosLat;
+    const ay = poly[i][0];
+    const bx = poly[i + 1][1] * cosLat;
+    const by = poly[i + 1][0];
+    const px = lon * cosLat;
+    const py = lat;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const seg2 = dx * dx + dy * dy;
+    const t = seg2 <= 1e-18 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / seg2));
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const d2 = (px - cx) ** 2 + (py - cy) ** 2;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestS = cum[i] + t * (cum[i + 1] - cum[i]);
+    }
+  }
+  return bestS;
+}
+
+function samplePolyAtS(poly, cum, s, reverseTangent) {
+  const total = cum[cum.length - 1];
+  const sc = Math.max(0, Math.min(total, s));
+  let idx = 0;
+  for (let i = 0; i < cum.length - 1; i++) {
+    if (sc <= cum[i + 1] || i === cum.length - 2) {
+      idx = i;
+      break;
+    }
+  }
+  const segLen = cum[idx + 1] - cum[idx];
+  const t = segLen <= 1e-9 ? 0 : (sc - cum[idx]) / segLen;
+  const [lat1, lon1] = poly[idx];
+  const [lat2, lon2] = poly[idx + 1];
+  const lat = lat1 + (lat2 - lat1) * t;
+  const lon = lon1 + (lon2 - lon1) * t;
+  const bearing = reverseTangent
+    ? compassBearingDeg(lat2, lon2, lat1, lon1)
+    : compassBearingDeg(lat1, lon1, lat2, lon2);
+  return [lat, lon, bearing];
+}
+
+function longestPoly(polys) {
+  if (!Array.isArray(polys) || polys.length === 0) return [];
+  let best = polys[0];
+  for (let i = 1; i < polys.length; i++) {
+    if (polys[i].length > best.length) best = polys[i];
+  }
+  return best;
+}
+
+function interpolateAlongRailShape(railShapes, lineUp, lat1, lon1, lat2, lon2, frac) {
+  const poly = longestPoly(railShapes[lineUp]);
+  if (!poly || poly.length < 2) return null;
+  const cum = polyCumLengthsM(poly);
+  const s1 = projectPointToPolyS(poly, cum, lat1, lon1);
+  const s2 = projectPointToPolyS(poly, cum, lat2, lon2);
+  const s = s1 + (s2 - s1) * frac;
+  return samplePolyAtS(poly, cum, s, s2 < s1);
+}
+
+async function fetchMartaRail(railUrl, apiKey) {
+  const sep = railUrl.includes("?") ? "&" : "?";
+  const url = `${railUrl}${sep}apiKey=${encodeURIComponent(apiKey)}`;
+  const data = await fetchJson(
+    url,
+    { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
+    6000
+  );
+  if (!Array.isArray(data)) return [];
+  const arrivals = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    arrivals.push({
+      train_id: String(row.TRAIN_ID || "").trim(),
+      is_realtime: String(row.IS_REALTIME || "").trim().toLowerCase(),
+      line: String(row.LINE || "").trim(),
+      direction: String(row.DIRECTION || "").trim(),
+      station: String(row.STATION || "").trim(),
+      destination: String(row.DESTINATION || "").trim(),
+      waiting_time: String(row.WAITING_TIME || "").trim(),
+      waiting_seconds_raw: String(row.WAITING_SECONDS || "").trim(),
+      delay_raw: String(row.DELAY || "").trim(),
+      lat_raw: String(row.LATITUDE || "").trim(),
+      lon_raw: String(row.LONGITUDE || "").trim(),
+      next_arr: String(row.NEXT_ARR || "").trim(),
+      event_time: String(row.EVENT_TIME || "").trim(),
+    });
+  }
+  return arrivals;
+}
+
+function interpolateRailTrains(railArrivals) {
+  const corridors = (martaRoutes && martaRoutes.rail_corridors) || {};
+  const railShapes = (martaShapes && martaShapes.rail) || {};
+  const lineColors = (martaRoutes && martaRoutes.line_colors) || {
+    RED: "#CE242B",
+    GOLD: "#D4A723",
+    BLUE: "#0075B2",
+    GREEN: "#009D4B",
+  };
+
+  const corridorIndex = [];
+  for (const cdata of Object.values(corridors)) {
+    const linesSet = new Set((cdata.lines || []).map((ln) => String(ln).toUpperCase()));
+    const stMap = new Map();
+    const stations = cdata.stations || [];
+    for (let idx = 0; idx < stations.length; idx++) {
+      const st = stations[idx];
+      stMap.set(String(st.name).toUpperCase().trim(), idx);
+      for (const al of st.aliases || []) {
+        stMap.set(String(al).toUpperCase().trim(), idx);
+      }
+    }
+    corridorIndex.push([cdata, linesSet, stMap]);
+  }
+
+  const bestByTrain = new Map();
+  for (const row of railArrivals) {
+    const lineUp = String(row.line || "").toUpperCase().trim();
+    const dirUp = String(row.direction || "").toUpperCase().trim().slice(0, 1);
+    const stUp = String(row.station || "").toUpperCase().trim();
+    const trainId = String(row.train_id || "").trim();
+    const isRt = String(row.is_realtime || "true").toLowerCase();
+    if (!trainId || isRt === "false" || !lineUp || !stUp) continue;
+
+    let matchedC = null;
+    let matchedIdx = -1;
+    for (const [cdata, linesSet, stMap] of corridorIndex) {
+      if (linesSet.has(lineUp) && stMap.has(stUp)) {
+        matchedC = cdata;
+        matchedIdx = stMap.get(stUp);
+        break;
+      }
+    }
+    if (!matchedC) continue;
+
+    const waitS = parseWaitingSeconds(row.waiting_time, row.waiting_seconds_raw);
+    const key = `${trainId}|${lineUp}|${dirUp}`;
+    const prev = bestByTrain.get(key);
+    if (!prev || waitS < prev.waitS) {
+      bestByTrain.set(key, { trainId, lineUp, dirUp, waitS, row, cdata: matchedC, targetIdx: matchedIdx });
+    }
+  }
+
+  const trains = [];
+  const segTravelS = 110;
+  for (const { trainId, lineUp, dirUp, waitS, row, cdata, targetIdx } of bestByTrain.values()) {
+    const stations = cdata.stations || [];
+    const segUg = cdata.segment_underground || [];
+    if (stations.length === 0) continue;
+
+    const fwd = String(cdata.forward_dir || "").toUpperCase();
+    const rev = String(cdata.reverse_dir || "").toUpperCase();
+    const prevIdx =
+      dirUp === fwd
+        ? Math.max(0, targetIdx - 1)
+        : dirUp === rev
+        ? Math.min(stations.length - 1, targetIdx + 1)
+        : targetIdx;
+
+    const stPrev = stations[prevIdx];
+    const stTarg = stations[targetIdx];
+    const frac = Math.max(0, Math.min(1, 1 - waitS / segTravelS));
+
+    const gpsLat = toFiniteFloat(row.lat_raw);
+    const gpsLon = toFiniteFloat(row.lon_raw);
+    const hasLiveGps =
+      gpsLat !== null &&
+      gpsLon !== null &&
+      gpsLat >= 33.4 &&
+      gpsLat <= 34.2 &&
+      gpsLon >= -84.8 &&
+      gpsLon <= -84.0;
+
+    const bestPoly = longestPoly(railShapes[lineUp]);
+    let lat;
+    let lon;
+    let bearingDeg;
+
+    if (hasLiveGps && bestPoly.length >= 2) {
+      const cum = polyCumLengthsM(bestPoly);
+      const sGps = projectPointToPolyS(bestPoly, cum, gpsLat, gpsLon);
+      const aI = dirUp !== rev ? Math.max(0, targetIdx - 1) : Math.min(stations.length - 1, targetIdx + 1);
+      let bI = targetIdx;
+      if (aI === bI) {
+        bI = dirUp !== rev ? Math.min(stations.length - 1, targetIdx + 1) : Math.max(0, targetIdx - 1);
+      }
+      const sA = projectPointToPolyS(bestPoly, cum, Number(stations[aI].lat), Number(stations[aI].lon));
+      const sB = projectPointToPolyS(bestPoly, cum, Number(stations[bI].lat), Number(stations[bI].lon));
+      [lat, lon, bearingDeg] = samplePolyAtS(bestPoly, cum, sGps, sB < sA);
+    } else if (prevIdx !== targetIdx) {
+      const latA = Number(stPrev.lat);
+      const lonA = Number(stPrev.lon);
+      const latB = Number(stTarg.lat);
+      const lonB = Number(stTarg.lon);
+      const snapped = interpolateAlongRailShape(railShapes, lineUp, latA, lonA, latB, lonB, frac);
+      if (snapped) {
+        [lat, lon, bearingDeg] = snapped;
+      } else {
+        lat = latA + (latB - latA) * frac;
+        lon = lonA + (lonB - lonA) * frac;
+        bearingDeg = compassBearingDeg(latA, lonA, latB, lonB);
+      }
+    } else {
+      let aI = Math.max(0, targetIdx - 1);
+      let bI = Math.min(stations.length - 1, targetIdx + 1);
+      if (dirUp === rev) [aI, bI] = [bI, aI];
+      const snapped = interpolateAlongRailShape(
+        railShapes,
+        lineUp,
+        Number(stations[aI].lat),
+        Number(stations[aI].lon),
+        Number(stations[bI].lat),
+        Number(stations[bI].lon),
+        targetIdx === bI ? 1 : 0
+      );
+      if (snapped) {
+        [lat, lon, bearingDeg] = snapped;
+      } else {
+        lat = Number(stTarg.lat);
+        lon = Number(stTarg.lon);
+        bearingDeg = compassBearingDeg(
+          Number(stations[aI].lat),
+          Number(stations[aI].lon),
+          Number(stations[bI].lat),
+          Number(stations[bI].lon)
+        );
+      }
+    }
+
+    let bestStI = targetIdx;
+    let bestStD2 = Infinity;
+    for (let sIdx = 0; sIdx < stations.length; sIdx++) {
+      const stCand = stations[sIdx];
+      const d2 = (lat - Number(stCand.lat)) ** 2 + (lon - Number(stCand.lon)) ** 2;
+      if (d2 < bestStD2) {
+        bestStD2 = d2;
+        bestStI = sIdx;
+      }
+    }
+    let isUnderground;
+    if (bestStD2 <= 0.0012 ** 2) {
+      isUnderground = Boolean(stations[bestStI].underground);
+    } else {
+      const segI = Math.min(
+        Math.max(0, bestStI - (dirUp === fwd ? 1 : 0)),
+        Math.max(0, segUg.length - 1)
+      );
+      isUnderground = segI < segUg.length ? Boolean(segUg[segI]) : Boolean(stTarg.underground);
+    }
+
+    const delaySec = parseRailDelaySeconds(row.delay_raw);
+    trains.push({
+      id: `rail_${trainId}`,
+      train_id: trainId,
+      mode: "rail",
+      line: lineUp,
+      line_color: lineColors[lineUp] || "#38BDF8",
+      direction: dirUp,
+      station: String(stTarg.name),
+      destination: String(row.destination || "").trim(),
+      waiting_time: String(row.waiting_time || "").trim() || "Arriving",
+      waiting_seconds: waitS,
+      delay_sec: delaySec,
+      schedule_status: formatScheduleStatus(delaySec),
+      has_live_gps: hasLiveGps,
+      underground: isUnderground,
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      bearing_deg: Number(bearingDeg.toFixed(1)),
+      speed_mps: waitS <= 8 ? 0 : 6.5,
+      event_time: String(row.event_time || "").trim(),
+    });
+  }
+
+  return trains;
+}
+
+/* ---------------- Endpoint handlers ---------------- */
+
+async function handleTransit(ctx, env, cityId, scope) {
+  const city = CITIES[cityId];
+  if (!city) {
+    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+  }
+  if (scope !== "bbox") {
+    return [400, { ok: false, error: "Invalid scope; only 'bbox' is allowed" }];
+  }
+
+  const vehiclesPromise = cachedFetch(
+    ctx,
+    `transit:${cityId}`,
+    TTL.transit,
+    MAX_STALE.transit,
+    async () => {
+      const rawPb = await fetchBytes(city.martaGtfsRtVehiclesUrl, {}, 8000);
+      return decodeGtfsRtVehicles(rawPb);
+    }
+  );
+
+  const tripUpdatesPromise = city.martaGtfsRtTripUpdatesUrl
+    ? cachedFetch(ctx, `tripupdates:${cityId}`, TTL.transit, MAX_STALE.transit, async () => {
+        const rawTu = await fetchBytes(city.martaGtfsRtTripUpdatesUrl, {}, 8000);
+        return decodeGtfsRtTripUpdates(rawTu);
+      }).catch(() => null)
+    : Promise.resolve(null);
+
+  const apiKey = env && env.MARTA_API_KEY ? String(env.MARTA_API_KEY).trim() : "";
+  const railConfigured = Boolean(apiKey);
+  const railPromise = railConfigured
+    ? cachedFetch(ctx, `rail:${cityId}`, TTL.rail, MAX_STALE.rail, async () => {
+        const arrivals = await fetchMartaRail(city.martaRailUrl, apiKey);
+        return { arrivals };
+      }).catch((err) => {
+        logError(`martaRail(${cityId})`, err);
+        return { error: true };
+      })
+    : Promise.resolve(null);
+
+  const [vRes, tuRes, railRes] = await Promise.all([vehiclesPromise, tripUpdatesPromise, railPromise]);
+  let warning = vRes.warning;
+
+  const routesMap = (martaRoutes && martaRoutes.routes) || {};
+  const stopsMap = (martaRoutes && martaRoutes.stops) || {};
+  const tuByTrip = (tuRes && tuRes.payload && tuRes.payload.by_trip) || {};
+  const tuByVehicle = (tuRes && tuRes.payload && tuRes.payload.by_vehicle) || {};
+
+  const [minLat, minLon, maxLat, maxLon] = city.bbox;
+  const nowTs = Math.floor(Date.now() / 1000);
+  const allVehicles = vRes.payload.all_vehicles || [];
+
+  const inArea = [];
+  for (const v of allVehicles) {
+    if (v.lat < minLat || v.lat > maxLat || v.lon < minLon || v.lon > maxLon) continue;
+    const rid = String(v.route_id || "");
+    const rmeta = routesMap[rid] || {};
+    const tu = tuByTrip[v.trip_id] || tuByVehicle[v.vehicle_id] || {};
+    const delaySec = tu.delay_sec ?? null;
+    const nextStopId = tu.next_stop_id || null;
+    const nextStopName = nextStopId ? stopsMap[nextStopId] || null : null;
+    const nextStopTime = tu.next_stop_time;
+    let nextStopEtaMin = null;
+    if (typeof nextStopTime === "number" && nextStopTime >= nowTs - 60 && nextStopTime <= nowTs + 5400) {
+      nextStopEtaMin = Math.max(0, Math.round((nextStopTime - nowTs) / 60));
+    }
+    inArea.push({
+      ...v,
+      route_short_name: rmeta.short_name || rid || "BUS",
+      route_long_name: rmeta.long_name || "",
+      route_color: rmeta.color || (v.mode === "streetcar" ? "#F59E0B" : "#38BDF8"),
+      mode: rmeta.mode || v.mode || "bus",
+      delay_sec: delaySec,
+      schedule_status: formatScheduleStatus(delaySec),
+      next_stop_id: nextStopId,
+      next_stop_name: nextStopName,
+      next_stop_eta_min: nextStopEtaMin,
+    });
+  }
+
+  let railStatus = "unconfigured";
+  let railArrivals = [];
+  if (railConfigured) {
+    if (railRes && !railRes.error && railRes.payload) {
+      railArrivals = railRes.payload.arrivals || [];
+      railStatus = railArrivals.length > 0 ? "active" : "active_empty";
+    } else {
+      railStatus = "pending_or_error";
+      warning = warning || "Live rail feed temporarily unavailable";
+    }
+  }
+
+  const trains = railArrivals.length > 0 ? interpolateRailTrains(railArrivals) : [];
+  const payload = {
+    ok: true,
+    city: cityId,
+    source: "MARTA GTFS-RT",
+    fetched_at: Math.floor(vRes.fetchedAt),
+    feed_timestamp: vRes.payload.feed_timestamp ?? null,
+    cached: vRes.cached,
+    stale: vRes.stale,
+    scope,
+    total_metro_count: allVehicles.length,
+    in_area_count: inArea.length,
+    rail_configured: railConfigured,
+    rail_status: railStatus,
+    rail_demo: false,
+    vehicles: inArea,
+    rail_arrivals: railArrivals,
+    trains,
+  };
+  if (warning) payload.warning = warning;
+  return [200, payload];
+}
+
+async function handleAircraft(ctx, cityId, rawRadiusNm) {
+  const city = CITIES[cityId];
+  if (!city) {
+    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+  }
+
+  let rad = city.defaultAircraftRadiusNm;
+  if (rawRadiusNm !== null && rawRadiusNm !== undefined && rawRadiusNm !== "") {
+    const parsed = Number(rawRadiusNm);
+    if (!Number.isFinite(parsed)) {
+      return [400, { ok: false, error: "Invalid request parameters" }];
+    }
+    rad = parsed;
+  }
+  const radInt = Math.round(Math.max(1, Math.min(25, rad)));
+  const [lat0, lon0] = city.center;
+
+  const res = await cachedFetch(
+    ctx,
+    `aircraft:${cityId}:${radInt}`,
+    TTL.aircraft,
+    MAX_STALE.aircraft,
+    async () => {
+      const url = `https://api.adsb.lol/v2/point/${lat0.toFixed(4)}/${lon0.toFixed(4)}/${radInt}`;
+      const raw = await fetchJson(url, { Accept: "application/json" }, 8000);
+      const acList = [];
+      for (const ac of raw.ac || []) {
+        if (!ac || typeof ac !== "object") continue;
+        const lat = toFiniteFloat(ac.lat);
+        const lon = toFiniteFloat(ac.lon);
+        if (lat === null || lon === null) continue;
+
+        const onGround = ac.alt_baro === "ground";
+        const altBaroFt = onGround ? 0 : toFiniteFloat(ac.alt_baro);
+        const altGeomFt = toFiniteFloat(ac.alt_geom);
+        const altM = onGround
+          ? 0
+          : Number(((altGeomFt !== null ? altGeomFt : altBaroFt || 0) * 0.3048).toFixed(1));
+        const gsKt = toFiniteFloat(ac.gs);
+        const speedMps = gsKt !== null ? Number((gsKt * 0.514444).toFixed(2)) : null;
+        const trackDeg = toFiniteFloat(ac.track);
+        const baroRateFpm = toFiniteFloat(ac.baro_rate);
+        const callsign = String(ac.flight || ac.r || ac.hex || "").trim();
+
+        acList.push({
+          hex: String(ac.hex || "").trim(),
+          callsign,
+          registration: String(ac.r || "").trim(),
+          type: String(ac.t || "").trim(),
+          category: String(ac.category || "").trim(),
+          lat: Number(lat.toFixed(6)),
+          lon: Number(lon.toFixed(6)),
+          on_ground: onGround,
+          alt_baro_ft: altBaroFt !== null ? Math.round(altBaroFt) : null,
+          alt_geom_ft: altGeomFt !== null ? Math.round(altGeomFt) : null,
+          alt_m: altM,
+          gs_kt: gsKt !== null ? Number(gsKt.toFixed(1)) : null,
+          speed_mps: speedMps,
+          track_deg: trackDeg !== null ? Number(trackDeg.toFixed(1)) : null,
+          baro_rate_fpm: baroRateFpm !== null ? Math.round(baroRateFpm) : null,
+        });
+      }
+      return { aircraft: acList };
+    }
+  );
+
+  const acOut = res.payload.aircraft || [];
+  const payload = {
+    ok: true,
+    city: cityId,
+    source: "adsb.lol",
+    fetched_at: Math.floor(res.fetchedAt),
+    cached: res.cached,
+    stale: res.stale,
+    radius_nm: radInt,
+    count: acOut.length,
+    aircraft: acOut,
+  };
+  if (res.warning) payload.warning = res.warning;
+  return [200, payload];
+}
+
+function classifyWeatherCategory(text) {
+  const t = String(text || "").toLowerCase();
+  if (["thunder", "storm", "lightning"].some((k) => t.includes(k))) return "storm";
+  if (["snow", "sleet", "ice", "freezing", "flurr"].some((k) => t.includes(k))) return "snow";
+  if (["rain", "shower", "drizzle", "sprinkle"].some((k) => t.includes(k))) return "rain";
+  if (["fog", "mist", "haze", "smoke"].some((k) => t.includes(k))) return "fog";
+  if (["overcast", "mostly cloudy", "cloudy"].some((k) => t.includes(k))) return "cloudy";
+  if (["partly", "mostly clear", "mostly sunny", "few clouds", "scattered"].some((k) => t.includes(k))) {
+    return "partly_cloudy";
+  }
+  return "clear";
+}
+
+function parseWindMphStr(windStr) {
+  if (!windStr) return null;
+  const nums = String(windStr).match(/\d+(?:\.\d+)?/g);
+  if (!nums || nums.length === 0) return null;
+  const avg = nums.reduce((acc, s) => acc + Number(s), 0) / nums.length;
+  return Number(avg.toFixed(1));
+}
+
+async function handleWeather(ctx, env, cityId) {
+  const city = CITIES[cityId];
+  if (!city) {
+    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+  }
+
+  const [lat0, lon0] = city.center;
+  const nwsHeaders = {
+    "User-Agent": (env && env.NWS_USER_AGENT ? String(env.NWS_USER_AGENT) : DEFAULT_NWS_UA).trim(),
+    Accept: "application/geo+json",
+  };
+
+  const ptsRes = await cachedFetch(
+    ctx,
+    `nws_points:${cityId}`,
+    TTL.nwsPoints,
+    MAX_STALE.nwsPoints,
+    async () => {
+      const pts = await fetchJson(
+        `https://api.weather.gov/points/${lat0.toFixed(4)},${lon0.toFixed(4)}`,
+        nwsHeaders,
+        8000
+      );
+      const props = pts.properties || {};
+      const stations = [];
+      if (props.observationStations) {
+        const stJson = await fetchJson(props.observationStations, nwsHeaders, 8000);
+        for (const feat of (stJson.features || []).slice(0, 3)) {
+          const sp = feat.properties || {};
+          const sid = String(sp.stationIdentifier || "").trim();
+          if (sid) {
+            stations.push({ id: sid, name: String(sp.name || sid).trim() });
+          }
+        }
+      }
+      return {
+        forecast_hourly_url: props.forecastHourly || null,
+        stations,
+      };
+    }
+  );
+
+  const ptsMeta = ptsRes.payload;
+  const wRes = await cachedFetch(ctx, `weather:${cityId}`, TTL.weather, MAX_STALE.weather, async () => {
+    let hourlyPeriod = {};
+    if (ptsMeta.forecast_hourly_url) {
+      const fhJson = await fetchJson(ptsMeta.forecast_hourly_url, nwsHeaders, 8000);
+      const periods = (fhJson.properties && fhJson.properties.periods) || [];
+      if (periods.length > 0) hourlyPeriod = periods[0];
+    }
+
+    let chosenStation = null;
+    let chosenObs = null;
+    let fallbackStation = null;
+    let fallbackObs = null;
+
+    for (const st of ptsMeta.stations || []) {
+      try {
+        const obsJson = await fetchJson(
+          `https://api.weather.gov/stations/${encodeURIComponent(st.id)}/observations/latest`,
+          nwsHeaders,
+          6000
+        );
+        const oprops = obsJson.properties || {};
+        const tempVal = toFiniteFloat(oprops.temperature && oprops.temperature.value);
+        const desc = String(oprops.textDescription || "").trim();
+        if (tempVal !== null && desc) {
+          chosenStation = st;
+          chosenObs = oprops;
+          break;
+        }
+        if (tempVal !== null && !fallbackObs) {
+          fallbackStation = st;
+          fallbackObs = oprops;
+        }
+      } catch (_) {
+        // Try next station
+      }
+    }
+
+    if (!chosenObs && fallbackObs) {
+      chosenStation = fallbackStation;
+      chosenObs = fallbackObs;
+    }
+
+    let tempC = null;
+    let tempF = null;
+    const obsTempC = toFiniteFloat(chosenObs && chosenObs.temperature && chosenObs.temperature.value);
+    if (obsTempC !== null) {
+      tempC = Number(obsTempC.toFixed(1));
+      tempF = Number(((obsTempC * 9) / 5 + 32).toFixed(1));
+    } else {
+      const ht = toFiniteFloat(hourlyPeriod.temperature);
+      const hUnit = String(hourlyPeriod.temperatureUnit || "F").toUpperCase();
+      if (ht !== null && hUnit === "C") {
+        tempC = Number(ht.toFixed(1));
+        tempF = Number(((ht * 9) / 5 + 32).toFixed(1));
+      } else if (ht !== null) {
+        tempF = Number(ht.toFixed(1));
+        tempC = Number((((ht - 32) * 5) / 9).toFixed(1));
+      }
+    }
+
+    const obsDesc = String((chosenObs && chosenObs.textDescription) || "").trim();
+    const hourlyDesc = String(hourlyPeriod.shortForecast || "").trim();
+    const condition = obsDesc || hourlyDesc || "Clear";
+    const category = classifyWeatherCategory(condition);
+
+    const obsWindKmh = toFiniteFloat(chosenObs && chosenObs.windSpeed && chosenObs.windSpeed.value);
+    const windMph =
+      obsWindKmh !== null ? Number((obsWindKmh * 0.621371).toFixed(1)) : parseWindMphStr(hourlyPeriod.windSpeed);
+
+    const obsWindDeg = toFiniteFloat(chosenObs && chosenObs.windDirection && chosenObs.windDirection.value);
+    const windDir = obsWindDeg !== null ? Math.round(obsWindDeg) : hourlyPeriod.windDirection || null;
+
+    const precipProb = toFiniteFloat(
+      hourlyPeriod.probabilityOfPrecipitation && hourlyPeriod.probabilityOfPrecipitation.value
+    );
+    const isDaytime = hourlyPeriod.isDaytime;
+    const observedAt = (chosenObs && chosenObs.timestamp) || hourlyPeriod.startTime || null;
+
+    return {
+      station: chosenStation ? chosenStation.id : null,
+      station_name: chosenStation ? chosenStation.name : null,
+      condition,
+      category,
+      temp_f: tempF,
+      temp_c: tempC,
+      wind_mph: windMph,
+      wind_dir: windDir,
+      precip_prob: precipProb !== null ? Math.round(precipProb) : null,
+      is_daytime: typeof isDaytime === "boolean" ? isDaytime : null,
+      observed_at: observedAt,
+    };
+  });
+
+  const payload = {
+    ok: true,
+    city: cityId,
+    source: "NOAA / National Weather Service",
+    fetched_at: Math.floor(wRes.fetchedAt),
+    cached: wRes.cached,
+    stale: wRes.stale,
+    ...wRes.payload,
+  };
+  if (wRes.warning) payload.warning = wRes.warning;
+  return [200, payload];
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (!path.startsWith("/api/") && path !== "/api") {
+      return env.ASSETS.fetch(request);
+    }
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: buildApiHeaders(request, env) });
+    }
+    if (request.method !== "GET") {
+      return jsonResponse(request, env, 405, { ok: false, error: "Method not allowed" });
+    }
+
+    const cityId = (url.searchParams.get("city") || "atlanta").trim().toLowerCase();
+
+    try {
+      if (path === "/api/health") {
+        return jsonResponse(request, env, 200, {
+          ok: true,
+          endpoints: ["/api/health", "/api/transit", "/api/aircraft", "/api/weather"],
+          cities: Object.keys(CITIES).sort(),
+        });
+      }
+      if (path === "/api/transit") {
+        const scope = (url.searchParams.get("scope") || "bbox").trim().toLowerCase();
+        const [status, payload] = await handleTransit(ctx, env, cityId, scope);
+        return jsonResponse(request, env, status, payload);
+      }
+      if (path === "/api/aircraft") {
+        const rawRad = url.searchParams.get("radius_nm");
+        const [status, payload] = await handleAircraft(ctx, cityId, rawRad);
+        return jsonResponse(request, env, status, payload);
+      }
+      if (path === "/api/weather") {
+        const [status, payload] = await handleWeather(ctx, env, cityId);
+        return jsonResponse(request, env, status, payload);
+      }
+      return jsonResponse(request, env, 404, { ok: false, error: `Unknown API endpoint: ${path}` });
+    } catch (err) {
+      logError(path, err);
+      const isUpstream = err && /Upstream HTTP|TimeoutError|AbortError|fetch/i.test(`${err.name} ${err.message}`);
+      return jsonResponse(
+        request,
+        env,
+        isUpstream ? 502 : 500,
+        {
+          ok: false,
+          error: isUpstream ? "Upstream feed temporarily unavailable" : "Internal proxy error",
+        }
+      );
+    }
+  },
+};

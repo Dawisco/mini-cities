@@ -1,0 +1,27 @@
+{
+  "name": "mini-cities",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "vars": {
+    "SITE_ORIGIN": "https://minicities.net",
+    "TILES_ORIGIN": "https://tiles.minicities.net",
+    "NWS_USER_AGENT": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
+  }
+}

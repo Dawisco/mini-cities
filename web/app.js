@@ -34,6 +34,7 @@
   const state = {
     citiesConfig: null,
     activeCity: null,
+    activeBaseUrl: "",
     cityMeta: null,
     stylesData: null,
     activeStyleId: "ligne_claire",
@@ -153,6 +154,9 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.decoding = "async";
+      if (/^https?:\/\//i.test(url)) {
+        img.crossOrigin = "anonymous";
+      }
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
       img.src = url;
@@ -388,7 +392,7 @@
     const vp = getViewportPixelBounds();
     if (!vp) return;
     const [bx0, by0, bx1, by1] = vp;
-    const base = state.activeCity.baseUrl;
+    const base = state.activeBaseUrl || state.activeCity.baseUrl;
     const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
     const visibleIds = new Set();
     const now = performance.now();
@@ -652,6 +656,17 @@
     return null;
   }
 
+  function resolveTileBaseUrl(city) {
+    if (!city) return "";
+    const params = new URLSearchParams(window.location.search);
+    const host = (window.location.hostname || "").toLowerCase();
+    const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    if (isLocal || params.get("localTiles") === "1") {
+      return city.baseUrl;
+    }
+    return city.prodBaseUrl || city.baseUrl;
+  }
+
   function buildTileLayer(styleEntry) {
     const maxZ = state.cityMeta.max_zoom;
     const canvasPx = state.cityMeta.canvas_px;
@@ -661,36 +676,126 @@
       state.map.unproject([canvasPx, 0], maxZ)
     );
     const v = encodeURIComponent(state.cityMeta.tiles_version || getAssetVersion());
-    const tileUrl = `${state.activeCity.baseUrl}/${styleEntry.tilePath}?v=${v}`;
+    const base = state.activeBaseUrl || state.activeCity.baseUrl;
+    const tileUrl = `${base}/${styleEntry.tilePath}?v=${v}`;
     const emptyTileUrl =
       L.Util.emptyImageUrl ||
       "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     const allowedBoxes = getRenderedTileBoxes(state.cityMeta);
 
+    function tileInBoundsAndSectors(coords, z) {
+      if (!Number.isInteger(z) || z < 0 || z > maxZ) return false;
+      const maxTiles = Math.pow(2, z);
+      if (coords.x < 0 || coords.y < 0 || coords.x >= maxTiles || coords.y >= maxTiles) {
+        return false;
+      }
+      if (allowedBoxes) {
+        const tileSpanPx = tilePx * Math.pow(2, maxZ - z);
+        const tx0 = coords.x * tileSpanPx;
+        const ty0 = coords.y * tileSpanPx;
+        const tx1 = tx0 + tileSpanPx;
+        const ty1 = ty0 + tileSpanPx;
+        let intersects = false;
+        for (let i = 0; i < allowedBoxes.length; i += 1) {
+          const b = allowedBoxes[i];
+          if (tx1 > b[0] && tx0 < b[2] && ty1 > b[1] && ty0 < b[3]) {
+            intersects = true;
+            break;
+          }
+        }
+        if (!intersects) return false;
+      }
+      return true;
+    }
+
+    if (styleEntry.pmtilesPath && window.pmtiles && typeof window.pmtiles.PMTiles === "function") {
+      const archiveUrl = `${base}/${styleEntry.pmtilesPath}`;
+      const archive = new window.pmtiles.PMTiles(archiveUrl);
+
+      const SectorAwarePMTilesLayer = L.TileLayer.extend({
+        createTile(coords, done) {
+          const tile = document.createElement("img");
+          tile.alt = "";
+          tile.setAttribute("role", "presentation");
+          tile.decoding = "async";
+          tile._pmCanceled = false;
+
+          const z = this._getZoomForUrl();
+          if (!tileInBoundsAndSectors(coords, z)) {
+            tile.onload = () => done(null, tile);
+            tile.onerror = () => done(null, tile);
+            tile.src = emptyTileUrl;
+            return tile;
+          }
+
+          archive
+            .getZxy(z, coords.x, coords.y)
+            .then((res) => {
+              if (tile._pmCanceled) return;
+              if (!res || !res.data || res.data.byteLength === 0) {
+                tile.onload = () => done(null, tile);
+                tile.onerror = () => done(null, tile);
+                tile.src = emptyTileUrl;
+                return;
+              }
+              const blob = new Blob([res.data], { type: "image/jpeg" });
+              const objUrl = URL.createObjectURL(blob);
+              tile._pmObjUrl = objUrl;
+              const cleanup = () => {
+                if (tile._pmObjUrl) {
+                  URL.revokeObjectURL(tile._pmObjUrl);
+                  tile._pmObjUrl = null;
+                }
+              };
+              tile.onload = () => {
+                cleanup();
+                done(null, tile);
+              };
+              tile.onerror = () => {
+                cleanup();
+                tile.onload = () => done(null, tile);
+                tile.onerror = () => done(null, tile);
+                tile.src = emptyTileUrl;
+              };
+              tile.src = objUrl;
+            })
+            .catch(() => {
+              if (tile._pmCanceled) return;
+              tile.onload = () => done(null, tile);
+              tile.onerror = () => done(null, tile);
+              tile.src = emptyTileUrl;
+            });
+
+          return tile;
+        }
+      });
+
+      const layer = new SectorAwarePMTilesLayer("", {
+        tileSize: tilePx,
+        minZoom: state.cityMeta.min_zoom,
+        maxZoom: maxZ,
+        minNativeZoom: state.cityMeta.min_zoom,
+        maxNativeZoom: maxZ,
+        noWrap: true,
+        bounds,
+        errorTileUrl: emptyTileUrl
+      });
+      layer.on("tileunload", (evt) => {
+        if (evt && evt.tile) {
+          evt.tile._pmCanceled = true;
+          if (evt.tile._pmObjUrl) {
+            URL.revokeObjectURL(evt.tile._pmObjUrl);
+            evt.tile._pmObjUrl = null;
+          }
+        }
+      });
+      return layer;
+    }
+
     const SectorAwareTileLayer = L.TileLayer.extend({
       getTileUrl(coords) {
         const z = this._getZoomForUrl();
-        if (!Number.isInteger(z) || z < 0 || z > maxZ) return emptyTileUrl;
-        const maxTiles = Math.pow(2, z);
-        if (coords.x < 0 || coords.y < 0 || coords.x >= maxTiles || coords.y >= maxTiles) {
-          return emptyTileUrl;
-        }
-        if (allowedBoxes) {
-          const tileSpanPx = tilePx * Math.pow(2, maxZ - z);
-          const tx0 = coords.x * tileSpanPx;
-          const ty0 = coords.y * tileSpanPx;
-          const tx1 = tx0 + tileSpanPx;
-          const ty1 = ty0 + tileSpanPx;
-          let intersects = false;
-          for (let i = 0; i < allowedBoxes.length; i += 1) {
-            const b = allowedBoxes[i];
-            if (tx1 > b[0] && tx0 < b[2] && ty1 > b[1] && ty0 < b[3]) {
-              intersects = true;
-              break;
-            }
-          }
-          if (!intersects) return emptyTileUrl;
-        }
+        if (!tileInBoundsAndSectors(coords, z)) return emptyTileUrl;
         return L.TileLayer.prototype.getTileUrl.call(this, coords);
       }
     });
@@ -1742,7 +1847,8 @@
       throw new Error("No ready cities configured in cities.json");
     }
 
-    const base = state.activeCity.baseUrl;
+    const base = resolveTileBaseUrl(state.activeCity);
+    state.activeBaseUrl = base;
     const [cityMeta, stylesData, placesData] = await Promise.all([
       fetchJson(`${base}/city_meta.json`),
       fetchJson(`${base}/styles.json`),
@@ -1915,7 +2021,7 @@
           if (stats.railCount > 0) {
             parts.push(`${stats.railCount} rail${stats.railDemo ? " (demo)" : ""}`);
           }
-          const summary = parts.length ? parts.join(" · ") : "0 active in Downtown";
+          const summary = parts.length ? parts.join(" · ") : "0 active on map";
           const railNote = !stats.railConfigured && !stats.railDemo ? " · Rail needs API key" : "";
           const staleNote = stats.stale
             ? (typeof stats.staleAgeS === "number" ? ` · stale · ${stats.staleAgeS}s ago` : " · stale")
@@ -1944,11 +2050,11 @@
         cityMeta,
         projector: state.geoProjector,
         cityId: state.activeCity.id,
-        radiusNm: 8,
+        radiusNm: 15,
         enabled: state.showAircraft,
         onUpdate(stats) {
           if (!dom.aircraftCount) return;
-          const overTxt = `${stats.visibleCount} over Downtown`;
+          const overTxt = `${stats.visibleCount} over map`;
           const metroTxt = `${stats.metroCount} within ${stats.radiusNm} nm`;
           const staleNote = stats.stale
             ? (typeof stats.staleAgeS === "number" ? ` · stale · ${stats.staleAgeS}s ago` : " · stale")

@@ -25,13 +25,13 @@ from urllib.request import Request, urlopen
 CITIES: dict[str, dict[str, Any]] = {
     "atlanta": {
         "center": (33.7565, -84.3930),
-        # (min_lat, min_lon, max_lat, max_lon) covering Downtown + generous halo
-        "bbox": (33.7420, -84.4100, 33.7720, -84.3760),
-        "default_aircraft_radius_nm": 10,
+        # (min_lat, min_lon, max_lat, max_lon) covering full Atlanta ITP (I-285 + buffer)
+        "bbox": (33.6140, -84.5100, 33.9250, -84.2360),
+        "default_aircraft_radius_nm": 15,
         "marta_gtfs_rt_vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
         "marta_gtfs_rt_tripupdates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
         "marta_rail_url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
-        "nws_user_agent": "MiniCitiesMap/1.0 (local-dev; contact@minicities.local)",
+        "nws_user_agent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
     }
 }
 

@@ -1408,5 +1408,77 @@
     "lat": 33.8457,
     "z_offset_m": 10.0,
     "description": "Public high school anchoring the Oak Grove and Briarlake communities near Briarcliff and North Druid Hills."
+  },
+  {
+    "id": "cascade-springs-nature-preserve",
+    "name": "Cascade Springs Nature Preserve",
+    "category": "park",
+    "lon": -84.4794,
+    "lat": 33.7174,
+    "z_offset_m": 2.0,
+    "description": "135-acre old-growth forest sanctuary in Southwest Atlanta featuring mossy springs, cascading waterfalls, boardwalks, and historic Civil War earthworks."
+  },
+  {
+    "id": "alfred-tup-holmes-golf-course",
+    "name": "Alfred Tup Holmes Golf Course",
+    "category": "park",
+    "lon": -84.4637,
+    "lat": 33.7089,
+    "z_offset_m": 2.0,
+    "description": "Historic 18-hole municipal golf course in Southwest Atlanta named in honor of civil rights pioneer Dr. Hamilton Holmes's father and golf advocate."
+  },
+  {
+    "id": "adams-park",
+    "name": "Adams Park",
+    "category": "park",
+    "lon": -84.4632,
+    "lat": 33.7124,
+    "z_offset_m": 2.0,
+    "description": "Expansive 160-acre Southwest Atlanta park featuring wooded ridges, picnic pavilions, athletic fields, and a community swimming pool."
+  },
+  {
+    "id": "greenwood-cemetery",
+    "name": "Greenwood Cemetery",
+    "category": "park",
+    "lon": -84.4551,
+    "lat": 33.7258,
+    "z_offset_m": 2.0,
+    "description": "Historic 1904 garden cemetery on Cascade Avenue spanning rolling hills, mature hardwoods, and ornate stone mausoleums."
+  },
+  {
+    "id": "connally-nature-park",
+    "name": "Connally Nature Park",
+    "category": "park",
+    "lon": -84.4547,
+    "lat": 33.6925,
+    "z_offset_m": 2.0,
+    "description": "26-acre forested preserve in East Point offering tranquil walking trails, a historic creekside bridge, and dense canopy cover."
+  },
+  {
+    "id": "ben-hill-park",
+    "name": "Ben Hill Park & Rec Center",
+    "category": "park",
+    "lon": -84.5130,
+    "lat": 33.6887,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park and recreation complex anchoring Southwest Atlanta's Ben Hill community with ballfields, courts, and green space."
+  },
+  {
+    "id": "evelyn-lowery-cascade-library",
+    "name": "Evelyn G. Lowery Library at Cascade",
+    "category": "landmark",
+    "lon": -84.5067,
+    "lat": 33.7245,
+    "z_offset_m": 8.0,
+    "description": "Southwest Regional branch of the Fulton County Library System along Cascade Road honoring civil rights leader Evelyn Gibson Lowery."
+  },
+  {
+    "id": "benjamin-e-mays-high-school",
+    "name": "Benjamin E. Mays High School",
+    "category": "landmark",
+    "lon": -84.5041,
+    "lat": 33.7342,
+    "z_offset_m": 10.0,
+    "description": "Flagship Southwest Atlanta public high school named after Morehouse College president and civil rights mentor Dr. Benjamin E. Mays."
   }
 ]

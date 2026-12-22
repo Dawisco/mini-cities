@@ -34,6 +34,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_2"]
+    },
+    {
+      "id": "ring3_s36_cascade_ben_hill",
+      "description": "Render Ring 3 Sector s_3_6 (SW Atlanta / Cascade Springs / Adams Park / Alfred Tup Holmes / Ben Hill / Greenwood Cemetery), auto-stitch & build s_3_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_6"]
     }
   ]
 }

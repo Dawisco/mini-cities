@@ -52,6 +52,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_2"]
+    },
+    {
+      "id": "ring3_s26_adamsville_cascade_west",
+      "description": "Render Ring 3 Sector s_2_6 (Adamsville / Collier Heights / West Manor / Cascade West), auto-stitch & build s_2_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_6"]
     }
   ]
 }

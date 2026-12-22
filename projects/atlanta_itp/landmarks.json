@@ -1552,5 +1552,77 @@
     "lat": 33.8642,
     "z_offset_m": 2.0,
     "description": "Wooded creekside pocket park in Historic Brookhaven featuring a community garden, playground, and shaded boardwalk trails."
+  },
+  {
+    "id": "west-manor-park",
+    "name": "West Manor Park",
+    "category": "park",
+    "lon": -84.4912,
+    "lat": 33.7356,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park in Southwest Atlanta's West Manor community featuring wooded walking paths, picnic shelters, and athletic fields."
+  },
+  {
+    "id": "jean-childs-young-middle-school",
+    "name": "Jean Childs Young Middle School",
+    "category": "landmark",
+    "lon": -84.4894,
+    "lat": 33.7329,
+    "z_offset_m": 8.0,
+    "description": "Public middle school near Cascade Road honoring educator and civil rights leader Jean Childs Young."
+  },
+  {
+    "id": "west-manor-elementary-school",
+    "name": "West Manor Elementary School",
+    "category": "landmark",
+    "lon": -84.4898,
+    "lat": 33.7395,
+    "z_offset_m": 8.0,
+    "description": "Community elementary school serving the West Manor and Collier Heights neighborhoods in Southwest Atlanta."
+  },
+  {
+    "id": "cascade-golf-center",
+    "name": "Cascade Golf Center",
+    "category": "park",
+    "lon": -84.5045,
+    "lat": 33.7210,
+    "z_offset_m": 2.0,
+    "description": "Popular driving range and practice golf facility tucked along the Cascade Road corridor near I-285."
+  },
+  {
+    "id": "doctors-memorial-park",
+    "name": "The Doctor's Memorial Park",
+    "category": "park",
+    "lon": -84.5101,
+    "lat": 33.7405,
+    "z_offset_m": 2.0,
+    "description": "Green pocket park tucked within the Villages of Cascade area of Southwest Atlanta."
+  },
+  {
+    "id": "adamsville-collier-heights-library",
+    "name": "Adamsville-Collier Heights Library",
+    "category": "landmark",
+    "lon": -84.5002,
+    "lat": 33.7550,
+    "z_offset_m": 8.0,
+    "description": "Modern Fulton County library branch on Martin Luther King Jr. Drive serving Adamsville and Collier Heights."
+  },
+  {
+    "id": "fain-elementary-school",
+    "name": "Fain Elementary School",
+    "category": "landmark",
+    "lon": -84.5002,
+    "lat": 33.7581,
+    "z_offset_m": 8.0,
+    "description": "Public elementary school anchoring the Adamsville community along Fairburn Road NW."
+  },
+  {
+    "id": "atlanta-fire-station-9",
+    "name": "Atlanta Fire Rescue Station 9",
+    "category": "landmark",
+    "lon": -84.5020,
+    "lat": 33.7579,
+    "z_offset_m": 8.0,
+    "description": "Historic Westside fire station serving Adamsville and Collier Heights near I-285."
   }
 ]

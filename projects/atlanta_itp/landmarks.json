@@ -1624,5 +1624,77 @@
     "lat": 33.7579,
     "z_offset_m": 8.0,
     "description": "Historic Westside fire station serving Adamsville and Collier Heights near I-285."
+  },
+  {
+    "id": "whittier-mill-park",
+    "name": "Whittier Mill Park",
+    "category": "park",
+    "lon": -84.4853,
+    "lat": 33.8107,
+    "z_offset_m": 2.0,
+    "description": "Historic 22-acre riverfront park along the Chattahoochee River in Whittier Mill Village featuring the 1913 brick mill tower, wooded trails, and meadows."
+  },
+  {
+    "id": "riverview-landing",
+    "name": "Riverview Landing",
+    "category": "park",
+    "lon": -84.5028,
+    "lat": 33.8011,
+    "z_offset_m": 2.0,
+    "description": "Mixed-use Chattahoochee Riverfront community with public boardwalks, greenspace, and trail access along the western perimeter."
+  },
+  {
+    "id": "chattahoochee-park",
+    "name": "Chattahoochee Park",
+    "category": "park",
+    "lon": -84.4792,
+    "lat": 33.8083,
+    "z_offset_m": 2.0,
+    "description": "Historic neighborhood park adjacent to the former Chattahoochee Brick corridor near Bolton Road and the river."
+  },
+  {
+    "id": "hollywood-cemetery",
+    "name": "Hollywood Cemetery",
+    "category": "park",
+    "lon": -84.4680,
+    "lat": 33.7930,
+    "z_offset_m": 2.0,
+    "description": "Historic 19th-century garden cemetery in Northwest Atlanta shaded by mature oaks and winding drives."
+  },
+  {
+    "id": "coretta-scott-king-academy",
+    "name": "Coretta Scott King Academy",
+    "category": "landmark",
+    "lon": -84.4802,
+    "lat": 33.7890,
+    "z_offset_m": 10.0,
+    "description": "Atlanta Public Schools single-gender academy for grades 6–12 sharing a Northwest Atlanta campus with B.E.S.T. Academy."
+  },
+  {
+    "id": "northwest-library-scotts-crossing",
+    "name": "Northwest Library at Scotts Crossing",
+    "category": "landmark",
+    "lon": -84.4695,
+    "lat": 33.8052,
+    "z_offset_m": 8.0,
+    "description": "Fulton County neighborhood library branch anchoring the Scotts Crossing community along Perry Boulevard."
+  },
+  {
+    "id": "english-park",
+    "name": "English Park",
+    "category": "park",
+    "lon": -84.4947,
+    "lat": 33.7906,
+    "z_offset_m": 2.0,
+    "description": "Northwest Atlanta park featuring wooded hills, sports fields, and community recreation space off English Street."
+  },
+  {
+    "id": "collier-park",
+    "name": "Collier Park",
+    "category": "park",
+    "lon": -84.5066,
+    "lat": 33.7697,
+    "z_offset_m": 2.0,
+    "description": "Wooded neighborhood park near Collier Heights featuring tennis courts, shaded trails, and athletic fields."
   }
 ]

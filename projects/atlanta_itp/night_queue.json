@@ -61,6 +61,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_6"]
+    },
+    {
+      "id": "ring3_s15_whittier_scotts_crossing",
+      "description": "Render Ring 3 Sector s_1_5 (Whittier Mill / Riverview Landing / Scotts Crossing / Hollywood Cemetery / English Park), auto-stitch & build s_1_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_5"]
     }
   ]
 }

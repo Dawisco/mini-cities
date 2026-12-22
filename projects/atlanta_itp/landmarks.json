@@ -1192,5 +1192,77 @@
     "lat": 33.7599,
     "z_offset_m": 2.0,
     "description": "Walkable South Decatur neighborhood village anchored by tree-shaded Harmony Park, local eateries, and historic Craftsman bungalows."
+  },
+  {
+    "id": "oglethorpe-university",
+    "name": "Oglethorpe University",
+    "category": "landmark",
+    "lon": -84.3338,
+    "lat": 33.8755,
+    "z_offset_m": 12.0,
+    "description": "Historic private liberal arts university in Brookhaven featuring Collegiate Gothic granite halls and the Oglethorpe University Museum of Art."
+  },
+  {
+    "id": "town-brookhaven",
+    "name": "Town Brookhaven",
+    "category": "landmark",
+    "lon": -84.3359,
+    "lat": 33.8711,
+    "z_offset_m": 10.0,
+    "description": "Mixed-use town center along Peachtree Road adjacent to Oglethorpe University with shops, dining, and a central green."
+  },
+  {
+    "id": "brookhaven-oglethorpe-marta",
+    "name": "Brookhaven/Oglethorpe MARTA",
+    "category": "landmark",
+    "lon": -84.3398,
+    "lat": 33.8603,
+    "z_offset_m": 10.0,
+    "description": "MARTA Gold Line rail station connecting Brookhaven and Dresden Drive directly to Buckhead, Midtown, and Downtown Atlanta."
+  },
+  {
+    "id": "plaza-fiesta",
+    "name": "Plaza Fiesta",
+    "category": "landmark",
+    "lon": -84.3082,
+    "lat": 33.8636,
+    "z_offset_m": 8.0,
+    "description": "Iconic Buford Highway cultural marketplace and shopping center celebrating Atlanta's Latin American community."
+  },
+  {
+    "id": "peachtree-creek-greenway",
+    "name": "Peachtree Creek Greenway",
+    "category": "park",
+    "lon": -84.3296,
+    "lat": 33.8383,
+    "z_offset_m": 2.0,
+    "description": "Multi-use paved trail and linear greenway running along the North Fork of Peachtree Creek through Brookhaven."
+  },
+  {
+    "id": "brookhaven-park",
+    "name": "Brookhaven Park",
+    "category": "park",
+    "lon": -84.3395,
+    "lat": 33.8646,
+    "z_offset_m": 2.0,
+    "description": "18-acre community park near Brookhaven/Oglethorpe MARTA featuring wooded walking trails, a dog park, and open meadows."
+  },
+  {
+    "id": "briarlake-forest-park",
+    "name": "Briarlake Forest Park",
+    "category": "park",
+    "lon": -84.2723,
+    "lat": 33.8439,
+    "z_offset_m": 2.0,
+    "description": "Forested DeKalb County nature preserve off Briarlake Road with mature hardwoods, shaded creeks, and quiet walking paths."
+  },
+  {
+    "id": "dresden-park",
+    "name": "Dresden Park",
+    "category": "park",
+    "lon": -84.2969,
+    "lat": 33.8671,
+    "z_offset_m": 2.0,
+    "description": "Major Chamblee community park offering athletic fields, playgrounds, picnic pavilions, and wooded trails."
   }
 ]

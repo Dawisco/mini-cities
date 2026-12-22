@@ -7,5 +7,15 @@
   "batch_size": 6,
   "default_cutoff": "12:00",
   "require_ac_power": true,
-  "jobs": []
+  "jobs": [
+    {
+      "id": "ring2_s32_brookhaven_chamblee",
+      "description": "Render Ring 2 Sector s_3_2 (Brookhaven / Chamblee / Oglethorpe University / Plaza Fiesta / Buford Hwy / North Druid Hills), auto-stitch & build s_3_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_2"]
+    }
+  ]
 }

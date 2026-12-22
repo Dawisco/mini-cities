@@ -1338,15 +1338,6 @@
     "description": "Historic 33-acre DeKalb County park off Lawrenceville Highway known for its scenic fishing lake, spillway, and wooded trails."
   },
   {
-    "id": "mason-mill-park",
-    "name": "Mason Mill Park",
-    "category": "park",
-    "lon": -84.3037,
-    "lat": 33.8061,
-    "z_offset_m": 2.0,
-    "description": "120-acre DeKalb County park anchored by historic waterworks ruins, tennis courts, and the elevated South Peachtree Creek Trail boardwalk."
-  },
-  {
     "id": "clyde-shepherd-nature-preserve",
     "name": "Clyde Shepherd Nature Preserve",
     "category": "park",

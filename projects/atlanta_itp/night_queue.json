@@ -16,6 +16,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_2"]
+    },
+    {
+      "id": "ring3_s52_clarkston_scottdale",
+      "description": "Render Ring 3 Sector s_5_2 (Clarkston / Scottdale / Your DeKalb Farmers Market / Indian Creek / Pine Lake), auto-stitch & build s_5_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_2"]
     }
   ]
 }

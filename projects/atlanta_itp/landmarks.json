@@ -1264,5 +1264,77 @@
     "lat": 33.8671,
     "z_offset_m": 2.0,
     "description": "Major Chamblee community park offering athletic fields, playgrounds, picnic pavilions, and wooded trails."
+  },
+  {
+    "id": "your-dekalb-farmers-market",
+    "name": "Your DeKalb Farmers Market",
+    "category": "landmark",
+    "lon": -84.2699,
+    "lat": 33.7871,
+    "z_offset_m": 10.0,
+    "description": "Renowned 140,000-square-foot international grocery market in Scottdale drawing shoppers from across metro Atlanta since 1977."
+  },
+  {
+    "id": "indian-creek-marta",
+    "name": "Indian Creek MARTA Station",
+    "category": "landmark",
+    "lon": -84.2302,
+    "lat": 33.7697,
+    "z_offset_m": 10.0,
+    "description": "Eastern terminus of the MARTA Blue Line serving Stone Mountain, Clarkston, and east DeKalb commuters."
+  },
+  {
+    "id": "kensington-marta",
+    "name": "Kensington MARTA Station",
+    "category": "landmark",
+    "lon": -84.2519,
+    "lat": 33.7724,
+    "z_offset_m": 10.0,
+    "description": "MARTA Blue Line rail station and bus hub connecting Avondale Estates, Scottdale, and east DeKalb County."
+  },
+  {
+    "id": "clarkston-city-hall",
+    "name": "Clarkston City Hall",
+    "category": "landmark",
+    "lon": -84.2394,
+    "lat": 33.8090,
+    "z_offset_m": 8.0,
+    "description": "Civic heart of Clarkston along East Ponce de Leon Avenue, celebrated as one of the most diverse square miles in America."
+  },
+  {
+    "id": "pine-lake-beach",
+    "name": "Pine Lake & Beach",
+    "category": "park",
+    "lon": -84.2068,
+    "lat": 33.7915,
+    "z_offset_m": 2.0,
+    "description": "Sandy swimming beach, lakefront boardwalk, and wetlands anchoring the arts-oriented City of Pine Lake."
+  },
+  {
+    "id": "friendship-forest-sanctuary",
+    "name": "Friendship Forest Wildlife Sanctuary",
+    "category": "park",
+    "lon": -84.2396,
+    "lat": 33.8149,
+    "z_offset_m": 2.0,
+    "description": "Protected 28-acre hardwood forest and nature sanctuary in Clarkston featuring quiet creekside trails and native wildlife."
+  },
+  {
+    "id": "milam-park",
+    "name": "Milam Park",
+    "category": "park",
+    "lon": -84.2321,
+    "lat": 33.8062,
+    "z_offset_m": 2.0,
+    "description": "Clarkston's flagship community park with athletic courts, a dog park, swimming pool, and shaded walking paths."
+  },
+  {
+    "id": "johns-homestead-park",
+    "name": "Johns Homestead Park",
+    "category": "park",
+    "lon": -84.2426,
+    "lat": 33.8268,
+    "z_offset_m": 2.0,
+    "description": "Historic 33-acre DeKalb County park off Lawrenceville Highway known for its scenic fishing lake, spillway, and wooded trails."
   }
 ]

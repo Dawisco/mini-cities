@@ -1480,5 +1480,77 @@
     "lat": 33.7342,
     "z_offset_m": 10.0,
     "description": "Flagship Southwest Atlanta public high school named after Morehouse College president and civil rights mentor Dr. Benjamin E. Mays."
+  },
+  {
+    "id": "dekalb-peachtree-airport",
+    "name": "DeKalb-Peachtree Airport (PDK)",
+    "category": "landmark",
+    "lon": -84.3013,
+    "lat": 33.8750,
+    "z_offset_m": 12.0,
+    "description": "Georgia's second-busiest airport, serving general aviation, corporate jets, and historic flight operations northeast of Brookhaven in Chamblee."
+  },
+  {
+    "id": "57th-fighter-group",
+    "name": "The 57th Fighter Group",
+    "category": "landmark",
+    "lon": -84.3057,
+    "lat": 33.8726,
+    "z_offset_m": 8.0,
+    "description": "Iconic WWII aviation-themed restaurant and patio overlooking the main runway at DeKalb-Peachtree Airport."
+  },
+  {
+    "id": "peachtree-golf-club",
+    "name": "Peachtree Golf Club",
+    "category": "park",
+    "lon": -84.3233,
+    "lat": 33.8833,
+    "z_offset_m": 2.0,
+    "description": "Famed private golf club founded in 1947 by Bobby Jones and designed by Robert Trent Jones Sr. in Brookhaven."
+  },
+  {
+    "id": "blackburn-park",
+    "name": "Blackburn Park",
+    "category": "park",
+    "lon": -84.3282,
+    "lat": 33.8964,
+    "z_offset_m": 2.0,
+    "description": "50-acre community park along Ashford Dunwoody Road featuring walking trails, tennis courts, sports fields, and a festival lawn."
+  },
+  {
+    "id": "keswick-park",
+    "name": "Keswick Park",
+    "category": "park",
+    "lon": -84.3155,
+    "lat": 33.8927,
+    "z_offset_m": 2.0,
+    "description": "Chamblee's flagship 45-acre park connected to the Rail Trail with wooded paths, baseball fields, and community courts."
+  },
+  {
+    "id": "capital-city-club-brookhaven",
+    "name": "Capital City Club (Brookhaven)",
+    "category": "park",
+    "lon": -84.3492,
+    "lat": 33.8650,
+    "z_offset_m": 2.0,
+    "description": "Historic 1912 country club and championship golf course anchoring the tree-lined Historic Brookhaven neighborhood."
+  },
+  {
+    "id": "ashford-park",
+    "name": "Ashford Park",
+    "category": "park",
+    "lon": -84.3260,
+    "lat": 33.8755,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park off Redding Road featuring a splash pad, tennis courts, playground, and shaded picnic pavilions."
+  },
+  {
+    "id": "little-nancy-creek-park",
+    "name": "Little Nancy Creek Park",
+    "category": "park",
+    "lon": -84.3588,
+    "lat": 33.8642,
+    "z_offset_m": 2.0,
+    "description": "Wooded creekside pocket park in Historic Brookhaven featuring a community garden, playground, and shaded boardwalk trails."
   }
 ]

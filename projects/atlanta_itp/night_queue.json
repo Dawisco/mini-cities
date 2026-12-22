@@ -43,6 +43,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_6"]
+    },
+    {
+      "id": "ring2_s22_pdk_brookhaven",
+      "description": "Render Ring 2 Sector s_2_2 (PDK Airport / Historic Brookhaven / Chamblee / Blackburn Park / Peachtree Golf Club / Keswick Park), auto-stitch & build s_2_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_2"]
     }
   ]
 }

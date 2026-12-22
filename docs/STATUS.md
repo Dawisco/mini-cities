@@ -2,9 +2,9 @@
 <!-- Keep strictly under 120 lines; overwrite stale details instead of appending. -->
 
 - **Last Updated:** 2026-12-22
-- **Active Priority:** Priority 3 (Milestone 7 — `7C` Rollout) — **7 Sectors LIVE at `https://minicities.net`** (`?v=5.0`)
-- **Active Item:** **`https://minicities.net`** + **`https://tiles.minicities.net`** live (`?v=5.0`, Option C palette v3.1 + Buckhead `s_2_3`, `448/4,096` cells, PMTiles v3 `624.34 MB`, `MARTA_API_KEY` active, `adsb.fi` → `opensky` → `adsb.lol`, refreshed OG preview card); **`MiniCities_NightBatch`** retains `7` remaining jobs (`448` cells, cutoff `12:00 PM`).
-- **Last Clean Commit:** `c93d9e1` (1× sequential retry safeguard in `run_night_batch.py`; `96d8994` OG preview `?v=4.9`)
+- **Active Priority:** Priority 3 (Milestone 7 — `7C` Rollout) — **14 Sectors LIVE at `https://minicities.net`** (`?v=5.0`)
+- **Active Item:** **`https://minicities.net`** + **`https://tiles.minicities.net`** live (`?v=5.0`, connected 14-sector block `s_2_3`–`s_5_6`, `896/4,096` cells, `76,464` JPGs, PMTiles v3 `1,186.29 MB`, `717,794` bldgs, `6,121,265` trees, `132` landmarks, `24` nbhds, `9,043` live lanes, `MARTA_API_KEY` active, `adsb.fi` → `opensky` → `adsb.lol`); **`night_queue.json` cleared** (`0` pending jobs).
+- **Last Clean Commit:** `c930a86` (7-sector Option C palette v3.1 + Buckhead `s_2_3` live `?v=5.0`)
 
 ---
 
@@ -46,10 +46,10 @@
 | `data/sectors/atlanta_itp/s_2_4/` | `sector.gpkg` (`90.47 MB`, `27,465` bldgs, `80.1%` h, `406` rail), `sector_dem.tif` (`2869²`, `100%`), `sector_naip.tif` (`3825²` 4-band, `100%`), `sector_dsm.tif` (`5458×5738` `p95`, `99.39%` raw / `100%` fill, `233.8M` pts from `B2+B3`) | `7C` prep | `2026-12-20 4:47 PM` (`8` West Midtown landmarks verified in `s_2_4`, `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_4_4/` | `sector.gpkg` (`116.38 MB`, `44,029` bldgs, `79.7%` h), `sector_dem.tif` (`2872²`, `100%`), `sector_naip.tif` (`3829²` 4-band, `100%`), `sector_dsm.tif` (`5457×5744` `p95`, `99.88%` raw / `100%` fill, `216.3M` pts from `B2+B3`) | `7C` prep | `2026-12-20 8:22 AM` (`8` East Intown landmarks verified in `s_4_4`) |
 | `data/sectors/atlanta_itp/s_3_4/` | `sector.gpkg` (`140.69 MB`, `39,969` bldgs), `sector_dem.tif` (`2870²`), `sector_naip.tif` (`3827²` 4-band), `sector_dsm.tif` (`5458×5741` `p95`, `100%` cov, `176.6M` pts) | `7B` prep (`?v=4.0`) | `2026-12-19 10:53 PM` (all 7 Midtown landmarks verified in `s_3_4`) |
-| `output/tiles/atlanta/_cells/ligne_claire/` | `448/4,096` cells across 7 sectors (`s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `s_2_3`); Option C palette v3.1 + Buckhead complete, `0` errors | `c93d9e1` (`?v=5.0`) | `2026-12-22 04:50:33` (`palette_v3_6sectors_rerender` + `ring2_s23_buckhead` complete) |
-| `output/tiles/atlanta/ligne_claire/` | Stitched `64×64` master (`131072²`, `448/4096` cells, `38,236` JPGs, `z=0..9`, `624.26 MB`, `0` skipped) + **`ligne_claire.4.0.1797934085.pmtiles`** (`624.34 MB`, `clustered=True`, `5/5` byte-identical) | `*(this)*` (`?v=5.0`) | `2026-12-22` (published live to R2: `34` files / `668.41 MB`, stale archive pruned) |
-| `output/tiles/atlanta/_depth/sectors/` & `traffic/` | 7 calibrated RG16 depth (`1024²`) + traffic shards: `s_3_4` (`1,063`), `s_4_4` (`974`), `s_2_4` (`668`), `s_3_3` (`695`), `s_4_3` (`648`), `s_3_5` (`620`), `s_2_3` (`847`) | `c93d9e1` (`?v=5.0`) | `2026-12-22` (`5,515` total live lanes, `0` dead-ends/orphans, `64/64` depth reused) |
-| `output/tiles/atlanta/places/` | 7 sharded overlays: `s_3_4` (`1,082`/`46`), `s_4_4` (`443`/`25`), `s_4_3` (`306`/`23`), `s_2_3` (`293`/`17`), `s_3_3` (`234`/`14`), `s_3_5` (`233`/`15`), `s_2_4` (`166`/`5`) + `places.json` (`76` landmarks, `22` nbhds) | `*(this)*` (`?v=5.0`) | `2026-12-22` (`2,757` sharded / `2,901` clean bldgs, `145` sharded / `166` roads, `max_err=0.005 px`) |
+| `output/tiles/atlanta/_cells/ligne_claire/` | `896/4,096` cells across 14 sectors (`s_2_3`–`s_5_6`); Option C palette v3.1 + all 7 morning jobs complete, `0` errors / `0` retries | `c930a86` (`?v=5.0`) | `2026-12-22 10:59:50` (all 14 sectors complete ahead of `12:00 PM` cutoff) |
+| `output/tiles/atlanta/ligne_claire/` | Stitched `64×64` master (`131072²`, `896/4096` cells, `76,464` JPGs, `z=0..9`, `1,186.13 MB`, `0` skipped) + **`ligne_claire.4.0.1797955095.pmtiles`** (`1,186.29 MB`, `clustered=True`, `5/5` byte-identical) | `*(this)*` (`?v=5.0`) | `2026-12-22` (published live to R2: `62` files / `1,268.82 MB`, stale archive pruned) |
+| `output/tiles/atlanta/_depth/sectors/` & `traffic/` | 14 calibrated RG16 depth (`1024²`) + traffic shards: `s_3_4` (`1,063`), `s_4_4` (`974`), `s_2_3` (`847`), `s_3_3` (`695`), `s_4_5` (`681`), `s_2_4` (`668`), `s_4_3` (`648`), `s_3_5` (`620`), `s_4_6` (`556`), `s_5_3` (`530`), `s_5_4` (`506`), `s_2_5` (`488`), `s_5_5` (`386`), `s_5_6` (`381`) | `c930a86` (`?v=5.0`) | `2026-12-22` (`9,043` total live lanes, `0` dead-ends/orphans, `64/64` depth reused per sector) |
+| `output/tiles/atlanta/places/` | 14 sharded overlays (`s_2_3`–`s_5_6`) + `places.json` (`132` landmarks, `24` nbhds) | `*(this)*` (`?v=5.0`) | `2026-12-22` (`3,369` sharded / `3,436` clean bldgs, `218` sharded / `225` roads, `max_err=0.005 px`) |
 | `output/tiles/atlanta_4x4_backup/` | Safety backup of original `4096×4096` PNG tiles (`ligne_claire` + `normal`) | `7A.1` (`64d0e30`) | `2026-12-19 8:31 PM` |
 | `data/processed/atlanta.gpkg` & `atlanta_dem.tif` | Built & audited (`21.141 MB` / `3.064 MB`) | `50d25f1` | Milestone 2 complete |
 | `data/original/marta_gtfs/google_transit.zip` & `.env` | Static GTFS cache + active `MARTA_API_KEY` (gitignored) | `ec4f378` | `2026-12-14` (`rail_status: active`, `~28` live trains) |
@@ -57,17 +57,10 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Remaining Night Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`, `14h` task limit — `7` jobs / `448` cells remaining to complete the connected 14-sector block):**
-   - Job #1 `ring1_s25_grove_park`: **`64/64` active `s_2_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_5"]`).
-   - Job #2 `ring1_s45_south_atlanta`: **`64/64` active `s_4_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_4_5"]`).
-   - Job #3 `ring3_s56_airport`: **`64/64` active `s_5_6` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_6"]`).
-   - Job #4 `ring2_s46_college_park`: **`64/64` active `s_4_6` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_4_6"]`).
-   - Job #5 `ring2_s55_southside`: **`64/64` active `s_5_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_5"]`).
-   - Job #6 `ring2_s54_east_atlanta_south`: **`64/64` active `s_5_4` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_4"]`).
-   - Job #7 `ring2_s53_avondale_east_lake`: **`64/64` active `s_5_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_3"]`).
-2. **Post-Batch Publish Workflow (after tonight's `7C` batch finishes):**
-   - Run `rendering/pack_pmtiles.py --city-id atlanta --style ligne_claire` + `rendering/publish_r2.py --city-id atlanta --prune-old`.
-   - Commit updated `docs/STATUS.md` and push to `origin/main` (auto-deploys Worker).
+1. **Night Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`):** **`0` pending jobs** — all 14 prepped sectors (`896/4,096` cells) are rendered, stitched, QA'd, and live on `https://minicities.net/`.
+2. **Next Candidate Work:**
+   - Prep & queue next Ring 2/3 Atlanta ITP sectors (e.g., north/west/east perimeter rings — Brookhaven, Chamblee, Doraville, Sandy Springs South, Smyrna/Vinings, Tucker, Stone Mountain ITP edge).
+   - Or move to Milestone 9 (dusk/night tile twin, extra style preset, or second city).
 3. **Hardening Backlog:** **100% complete** (`docs/HARDENING_BACKLOG.md` — High, Medium & Low items all checked off as of `?v=4.6`).
 
 ---
@@ -75,7 +68,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `*(this)*` | 2026-12-22 | `7C` 7-Sector Live (`?v=5.0`) | Stitched Option C palette v3.1 (6 core sectors) + newly rendered Buckhead **`s_2_3`** (`448/4,096` cells, `38,236` JPGs, `624.26 MB`, `max_err=0.005 px`, `425,268` bldgs, `3,009,499` trees, `76` landmarks, `22` nbhds), built `s_2_3` traffic shard (`847` lanes, `5,515` total, `0` dead-ends/orphans), refreshed `og-preview.jpg` (`318 KB`) + PNG favicons (`?v=5.0`), packed `ligne_claire.4.0.1797934085.pmtiles` (`624.34 MB`, `clustered=True`, `5/5` byte-identical), published live to R2 (`14` uploaded / `631.15 MB`, `20` skipped, stale pruned), local QA PASS (`0` console/`>=400`, `206` PMTiles); removed completed jobs #1–#2 from `night_queue.json` (`7` jobs / `448` cells remain) |
+| `*(this)*` | 2026-12-22 | `7C` 14-Sector Live (`?v=5.0`) | All 7 remaining morning jobs (`s_2_5`, `s_4_5`, `s_5_6`, `s_4_6`, `s_5_5`, `s_5_4`, `s_5_3`) finished cleanly at `10:59:50` (`0` errors/`0` retries); stitched `896/4,096` cells (`76,464` JPGs, `1,186.13 MB`, `max_err=0.005 px`, `717,794` bldgs, `6,121,265` trees, `132` landmarks, `24` nbhds, `3,369` sharded / `3,436` clean bldgs, `218` sharded / `225` roads, `9,043` live lanes); packed `ligne_claire.4.0.1797955095.pmtiles` (`1,186.29 MB`, `clustered=True`, `5/5` byte-identical in `43.7s`); local QA PASS (`0` console/`>=400`, `206` PMTiles, Airport/Tyler Perry/East Lake/Starlight/Woodward/Grove Park clean); published live to R2 (`37` uploaded / `1,225.43 MB`, `25` skipped, stale pruned); cleared `night_queue.json` |
+| `c930a86` | 2026-12-22 | `7C` 7-Sector Live (`?v=5.0`) | Stitched Option C palette v3.1 (6 core sectors) + newly rendered Buckhead **`s_2_3`** (`448/4,096` cells, `38,236` JPGs, `624.26 MB`, `max_err=0.005 px`, `425,268` bldgs, `3,009,499` trees, `76` landmarks, `22` nbhds), built `s_2_3` traffic shard (`847` lanes, `5,515` total, `0` dead-ends/orphans), refreshed `og-preview.jpg` (`318 KB`) + PNG favicons (`?v=5.0`), packed `ligne_claire.4.0.1797934085.pmtiles` (`624.34 MB`, `clustered=True`, `5/5` byte-identical), published live to R2 (`14` uploaded / `631.15 MB`, `20` skipped, stale pruned), local QA PASS (`0` console/`>=400`, `206` PMTiles); removed completed jobs #1–#2 from `night_queue.json` (`7` jobs / `448` cells remain) |
 | `c93d9e1` | 2026-12-22 | Night Batch Retry Fix | Added 1× sequential (`--workers 1`) retry on micro-batch crash in `rendering/run_night_batch.py` after transient `0xC0000005` on `s_2_3` `(17,31)`; solo `(17,31)` passed in `23.6s` |
 | `96d8994` | 2026-12-21 | `8A` Social Preview Card (`?v=4.9`) | Added `rendering/build_og_preview.py` to generate genuine progressive JPEG `web/og-preview.jpg` (`1200×630`) + PNG `favicon.png`/`apple-touch-icon.png` from `z=7` Downtown tiles; added Open Graph, Twitter `summary_large_image`, canonical, description & icon tags in `web/index.html` (`?v=4.9`) |
 | `0d7d740` | 2026-12-21 | `7C` `s_5_3` Prep & Queued | User-prepped Ring 2 **`s_5_3` Avondale Estates / East Lake Golf Club** (`37,029` bldgs, `75.7%` h, max `23.6 m`, `137` rail, `2876²` DEM, `3834²` NAIP, `5457×5752` `p95` DSM `99.41%` raw / `100%` fill, `229.1M` pts / `3,742` tiles, max nDSM `46.67 m` from `B2+B3`), added `8` verified landmarks (`132` total: East Lake Golf Club, Waffle House Museum, Avondale Estates Town Green, Decatur Legacy Park, Bradley Observatory, Columbia Theological Seminary, Avondale Stadium, Oakhurst Village & Harmony Park), queued `ring2_s53_avondale_east_lake` as Job #9 (`896` total cells, `--dry-run` PASS) |

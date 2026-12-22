@@ -1867,5 +1867,77 @@
     "lat": 33.8452,
     "z_offset_m": 8.0,
     "description": "Fulton County Library System branch serving Northside Parkway and the West Paces Ferry corridor."
+  },
+  {
+    "id": "concourse-king-queen-v",
+    "name": "King Tower (Concourse V)",
+    "category": "landmark",
+    "lon": -84.3546,
+    "lat": 33.9170,
+    "z_offset_m": 173.7,
+    "description": "570-foot postmodern office tower at Concourse Corporate Center, crowned by its signature white pyramid spire."
+  },
+  {
+    "id": "concourse-king-queen-vi",
+    "name": "Queen Tower (Concourse VI)",
+    "category": "landmark",
+    "lon": -84.3558,
+    "lat": 33.9171,
+    "z_offset_m": 168.6,
+    "description": "553-foot twin landmark to the King Tower in Perimeter Center, topped by an illuminated white chess-queen crown."
+  },
+  {
+    "id": "park-towers-sandy-springs",
+    "name": "Park Towers",
+    "category": "landmark",
+    "lon": -84.3601,
+    "lat": 33.9177,
+    "z_offset_m": 125.0,
+    "description": "Twin high-rise residential towers rising 125 meters alongside Hammond Park and the GA-400 Perimeter skyline."
+  },
+  {
+    "id": "emory-saint-josephs-hospital",
+    "name": "Emory Saint Joseph's Hospital",
+    "category": "landmark",
+    "lon": -84.3490,
+    "lat": 33.9085,
+    "z_offset_m": 18.0,
+    "description": "Atlanta's oldest hospital, anchoring the Pill Hill medical district along Peachtree Dunwoody Road."
+  },
+  {
+    "id": "childrens-scottish-rite-hospital",
+    "name": "Children's Healthcare of Atlanta at Scottish Rite",
+    "category": "landmark",
+    "lon": -84.3544,
+    "lat": 33.9052,
+    "z_offset_m": 18.0,
+    "description": "Major pediatric hospital and medical office campus at the heart of the Perimeter Center Pill Hill district."
+  },
+  {
+    "id": "lynwood-park",
+    "name": "Lynwood Park",
+    "category": "park",
+    "lon": -84.3460,
+    "lat": 33.8874,
+    "z_offset_m": 2.0,
+    "description": "Historic Brookhaven neighborhood park and recreation center featuring ball fields, trails, and community pool."
+  },
+  {
+    "id": "hammond-park",
+    "name": "Hammond Park",
+    "category": "park",
+    "lon": -84.3616,
+    "lat": 33.9179,
+    "z_offset_m": 2.0,
+    "description": "Community park in Sandy Springs offering athletic fields, tennis courts, playground, and shaded trails."
+  },
+  {
+    "id": "marist-school",
+    "name": "Marist School",
+    "category": "landmark",
+    "lon": -84.3368,
+    "lat": 33.9001,
+    "z_offset_m": 10.0,
+    "description": "Independent Catholic college-preparatory campus off Ashford Dunwoody Road anchored by Hughes Spalding Stadium."
   }
 ]

@@ -97,6 +97,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_3"]
+    },
+    {
+      "id": "ring3_s12_perimeter_center",
+      "description": "Render Ring 3 Sector s_1_2 (Perimeter Center / King & Queen Towers / Pill Hill / Lynwood Park / Hammond Park / Marist), auto-stitch & build s_1_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_2"]
     }
   ]
 }

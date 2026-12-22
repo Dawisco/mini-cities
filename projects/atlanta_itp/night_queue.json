@@ -79,6 +79,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_6"]
+    },
+    {
+      "id": "ring2_s14_west_paces_bolton",
+      "description": "Render Ring 2 Sector s_1_4 (West Paces / Westminster / Cross Creek / Bolton / Crest Lawn / Riverside), auto-stitch & build s_1_4 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_4"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_4"]
     }
   ]
 }

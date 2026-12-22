@@ -1723,5 +1723,77 @@
     "lat": 33.7631,
     "z_offset_m": 2.0,
     "description": "Wooded pocket nature reserve along the far western ITP edge in Adamsville."
+  },
+  {
+    "id": "crest-lawn-memorial-park",
+    "name": "Crest Lawn Memorial Park",
+    "category": "park",
+    "lon": -84.4429,
+    "lat": 33.8090,
+    "z_offset_m": 2.0,
+    "description": "Expansive 200-acre hillside memorial park and cemetery overlooking Marietta Boulevard in Northwest Atlanta."
+  },
+  {
+    "id": "cross-creek-golf-club",
+    "name": "Cross Creek Golf Club",
+    "category": "park",
+    "lon": -84.4265,
+    "lat": 33.8233,
+    "z_offset_m": 2.0,
+    "description": "Public 18-hole par-3 executive golf course winding through a gated Northwest Atlanta community off Howell Mill Road."
+  },
+  {
+    "id": "spink-collins-park",
+    "name": "Spink Collins Park",
+    "category": "park",
+    "lon": -84.4626,
+    "lat": 33.8129,
+    "z_offset_m": 2.0,
+    "description": "Wooded 55-acre park in the Bolton neighborhood near the Chattahoochee River with trails and a playground."
+  },
+  {
+    "id": "the-westminster-schools",
+    "name": "The Westminster Schools",
+    "category": "landmark",
+    "lon": -84.4344,
+    "lat": 33.8421,
+    "z_offset_m": 12.0,
+    "description": "180-acre independent K-12 campus on West Paces Ferry Road anchored by Clarkson Hall, Love Hall, and Pressly Hall."
+  },
+  {
+    "id": "riverview-memorial-garden",
+    "name": "Riverview Memorial Garden",
+    "category": "park",
+    "lon": -84.4825,
+    "lat": 33.8201,
+    "z_offset_m": 2.0,
+    "description": "Quiet wooded memorial cemetery in the Riverside corridor just inside I-285 along the Chattahoochee River."
+  },
+  {
+    "id": "sara-j-gonzalez-memorial-park",
+    "name": "Sara J. Gonzalez Memorial Park",
+    "category": "park",
+    "lon": -84.4484,
+    "lat": 33.8194,
+    "z_offset_m": 2.0,
+    "description": "Community greenspace in Northwest Atlanta honoring civic leader Sara J. Gonzalez near Moores Mill Road."
+  },
+  {
+    "id": "morris-brandon-primary-center",
+    "name": "Morris Brandon Primary Center",
+    "category": "landmark",
+    "lon": -84.4353,
+    "lat": 33.8335,
+    "z_offset_m": 8.0,
+    "description": "Atlanta Public Schools primary campus serving the West Paces and Howell Mill neighborhoods."
+  },
+  {
+    "id": "scofflaw-brewing-company",
+    "name": "Scofflaw Brewing Company",
+    "category": "landmark",
+    "lon": -84.4448,
+    "lat": 33.8133,
+    "z_offset_m": 10.0,
+    "description": "Flagship Atlanta craft brewery and taproom in the Bolton industrial district off MacArthur Boulevard."
   }
 ]

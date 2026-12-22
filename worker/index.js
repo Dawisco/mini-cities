@@ -32,7 +32,7 @@ const CITIES = {
 const TTL = {
   transit: 15,
   rail: 10,
-  aircraft: 15,
+  aircraft: 30,
   weather: 300,
   nwsPoints: 86400,
 };
@@ -40,10 +40,12 @@ const TTL = {
 const MAX_STALE = {
   transit: 300,
   rail: 300,
-  aircraft: 120,
+  aircraft: 600,
   weather: 3600,
   nwsPoints: 86400 * 7,
 };
+
+const inflightByKey = new Map();
 
 const DEFAULT_NWS_UA = "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)";
 const DEFAULT_SITE_ORIGIN = "https://minicities.net";
@@ -135,27 +137,41 @@ async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
     logError(`cache.match(${cacheKey})`, err);
   }
 
-  try {
-    const fresh = await fetcher();
-    const fetchedAt = Date.now() / 1000;
-    const envelope = JSON.stringify({ fetchedAt, payload: fresh });
-    const cacheResp = new Response(envelope, {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": `public, max-age=${Math.max(ttlSec, Math.floor(maxStaleSec))}`,
-      },
+  let inflight = inflightByKey.get(cacheKey);
+  if (!inflight) {
+    inflight = (async () => {
+      const fresh = await fetcher();
+      const fetchedAt = Date.now() / 1000;
+      const envelope = JSON.stringify({ fetchedAt, payload: fresh });
+      const cacheResp = new Response(envelope, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${Math.max(ttlSec, Math.floor(maxStaleSec))}`,
+        },
+      });
+      ctx.waitUntil(
+        cache.put(syntheticReq, cacheResp).catch((err) => {
+          logError(`cache.put(${cacheKey})`, err);
+        })
+      );
+      return { payload: fresh, fetchedAt };
+    })();
+    inflightByKey.set(cacheKey, inflight);
+    inflight.finally(() => {
+      if (inflightByKey.get(cacheKey) === inflight) {
+        inflightByKey.delete(cacheKey);
+      }
     });
-    ctx.waitUntil(
-      cache.put(syntheticReq, cacheResp).catch((err) => {
-        logError(`cache.put(${cacheKey})`, err);
-      })
-    );
+  }
+
+  try {
+    const result = await inflight;
     return {
-      payload: fresh,
+      payload: result.payload,
       cached: false,
       stale: false,
-      fetchedAt,
+      fetchedAt: result.fetchedAt,
       warning: null,
     };
   } catch (err) {
@@ -1032,16 +1048,16 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
       parse: parseReadsbAircraft,
     },
     {
-      source: "opensky",
-      url: `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}&extended=1`,
-      headers: { "User-Agent": openSkyUa, Accept: "application/json" },
-      parse: parseOpenSkyAircraft,
-    },
-    {
       source: "adsb.lol",
       url: `https://api.adsb.lol/v2/point/${lat0.toFixed(4)}/${lon0.toFixed(4)}/${radInt}`,
       headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
       parse: parseReadsbAircraft,
+    },
+    {
+      source: "opensky",
+      url: `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}&extended=1`,
+      headers: { "User-Agent": openSkyUa, Accept: "application/json" },
+      parse: parseOpenSkyAircraft,
     },
   ];
 
@@ -1054,7 +1070,7 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
       let lastErr = null;
       for (const prov of providers) {
         try {
-          const raw = await fetchJson(prov.url, prov.headers, 8000);
+          const raw = await fetchJson(prov.url, prov.headers, 4500);
           return { source: prov.source, aircraft: prov.parse(raw) };
         } catch (err) {
           lastErr = err;

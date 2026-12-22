@@ -1,11 +1,11 @@
 (function () {
   "use strict";
 
-  const POLL_INTERVAL_MS = 10000;
-  const FETCH_TIMEOUT_MS = 8000;
-  const MAX_BACKOFF_MS = 120000;
+  const POLL_INTERVAL_MS = 30000;
+  const FETCH_TIMEOUT_MS = 16000;
+  const MAX_BACKOFF_MS = 180000;
   const BLEND_MS = 1800;
-  const STALE_DROP_MS = 45000;
+  const STALE_DROP_MS = 120000;
   const DEFAULT_GROUND_MSL_M = 305.0; // Downtown Atlanta ~1,000 ft MSL
   const CANVAS_HALO_PX = 260;
 

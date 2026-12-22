@@ -38,8 +38,8 @@ CITIES: dict[str, dict[str, Any]] = {
 TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
 RAIL_TTL_S = 10.0
-AIRCRAFT_TTL_S = 15.0
-AIRCRAFT_MAX_STALE_S = 120.0
+AIRCRAFT_TTL_S = 30.0
+AIRCRAFT_MAX_STALE_S = 600.0
 WEATHER_TTL_S = 300.0
 WEATHER_MAX_STALE_S = 3600.0
 NWS_POINTS_TTL_S = 86400.0
@@ -1138,22 +1138,22 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
                 _parse_readsb_aircraft,
             ),
             (
-                "opensky",
-                f"https://opensky-network.org/api/states/all?lamin={lamin}&lomin={lomin}&lamax={lamax}&lomax={lomax}&extended=1",
-                opensky_headers,
-                _parse_opensky_aircraft,
-            ),
-            (
                 "adsb.lol",
                 f"https://api.adsb.lol/v2/point/{lat0:.4f}/{lon0:.4f}/{rad_int}",
                 browser_headers,
                 _parse_readsb_aircraft,
             ),
+            (
+                "opensky",
+                f"https://opensky-network.org/api/states/all?lamin={lamin}&lomin={lomin}&lamax={lamax}&lomax={lomax}&extended=1",
+                opensky_headers,
+                _parse_opensky_aircraft,
+            ),
         )
         last_exc: Exception | None = None
         for source_name, url, hdrs, parser in providers:
             try:
-                raw = _http_get_json(url, headers=hdrs, timeout_s=8.0)
+                raw = _http_get_json(url, headers=hdrs, timeout_s=4.5)
                 return {"source": source_name, "aircraft": parser(raw)}
             except Exception as exc:
                 last_exc = exc

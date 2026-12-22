@@ -3,7 +3,7 @@
 
 - **Last Updated:** 2026-12-21
 - **Active Priority:** Priority 3 (Milestone 7 — Overnight `7C` Batch) — **Milestone `8A` LIVE at `https://minicities.net`**
-- **Active Item:** **`https://minicities.net`** + **`https://tiles.minicities.net`** live (`?v=4.8`, PMTiles v3 `553.79 MB`, `MARTA_API_KEY` active, `adsb.fi` + `adsb.lol` fallback, Cloudflare Web Analytics CSP); **`MiniCities_NightBatch`** (`832` cells, cutoff `12:00 PM`) stays queued untouched.
+- **Active Item:** **`https://minicities.net`** + **`https://tiles.minicities.net`** live (`?v=4.8`, PMTiles v3 `553.79 MB`, `MARTA_API_KEY` active, `adsb.fi` + `adsb.lol` fallback, Cloudflare Web Analytics CSP); **`MiniCities_NightBatch`** (`896` cells, cutoff `12:00 PM`) stays queued untouched.
 - **Last Clean Commit:** `880f37a` (Milestone `8A` **verified live**: `0` console errors, `0` HTTP `>=400`, `120` buses / `28` rail / `55` aircraft / `52°F Clear`, PMTiles `206`)
 
 ---
@@ -32,6 +32,7 @@
 ## 2. Gitignored Asset Ledger
 | Asset / Path | Status on Disk | Matches Commit | Verified Timestamp / Details |
 | --- | --- | --- | --- |
+| `data/sectors/atlanta_itp/s_5_3/` | `sector.gpkg` (`66.68 MB`, `37,029` bldgs, `75.7%` h, max `23.6 m`, `137` rail), `sector_dem.tif` (`2876²`, `100%`), `sector_naip.tif` (`3834²` 4-band, `100%`), `sector_dsm.tif` (`5457×5752` `p95`, `99.41%` raw / `100%` fill, `3,742` tiles, max nDSM `46.67 m` from `B2+B3`) | `7C` prep | `2026-12-21` (`8` Avondale Estates / East Lake Golf Club landmarks verified in `s_5_3`, `132` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_5_4/` | `sector.gpkg` (`57.62 MB`, `35,687` bldgs, `78.3%` h, max `35.8 m`, `69` rail), `sector_dem.tif` (`2873²`, `100%`), `sector_naip.tif` (`3831²` 4-band, `100%`), `sector_dsm.tif` (`5457×5747` `p95`, `99.78%` raw / `100%` fill, `3,931` tiles, max nDSM `42.45 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` East Atlanta South / East Lake South landmarks verified in `s_5_4`, `124` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_5_5/` | `sector.gpkg` (`41.18 MB`, `23,975` bldgs, `72.4%` h, max `35.3 m`, `100` rail), `sector_dem.tif` (`2871²`, `100%`), `sector_naip.tif` (`3828²` 4-band, `100%`), `sector_dsm.tif` (`5457×5742` `p95`, `100%` cov, `5,183` tiles, max nDSM `41.95 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` Southside/Browns Mill landmarks verified in `s_5_5`, `116` total; `64/64` active cells) |
 | `data/sectors/atlanta_itp/s_4_6/` | `sector.gpkg` (`52.81 MB`, `27,136` bldgs, `74.3%` h, max `121.0 m`, `206` rail), `sector_dem.tif` (`2867²`, `100%`), `sector_naip.tif` (`3823²` 4-band, `100%`), `sector_dsm.tif` (`5458×5734` `p95`, `100%` cov, `5,109` tiles, max nDSM `49.57 m` from `B2+B3+Central_5`) | `7C` prep | `2026-12-21` (`8` College Park/East Point landmarks verified in `s_4_6`, `108` total; `64/64` active cells) |
@@ -56,7 +57,7 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`, `14h` task limit — `832` cells total, `~7.5–9.5 hrs`, connected 13-sector `3×3` core + East Atlanta South + Southside + College Park + Airport block):**
+1. **Overnight Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`, `14h` task limit — `896` cells total, `~8.5–10.5 hrs`, connected 14-sector `3×3` core + Avondale + East Atlanta South + Southside + College Park + Airport block):**
    - Job #1 `palette_v3_6sectors_rerender`: **`384/384` active cells** (`s_3_4`, `s_4_4`, `s_2_4`, `s_3_3`, `s_4_3`, `s_3_5`, `mode: "rerender"`, `auto_stitch: true`, `rebuild_traffic: false`).
    - Job #2 `ring2_s23_buckhead`: **`64/64` active `s_2_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_3"]`).
    - Job #3 `ring1_s25_grove_park`: **`64/64` active `s_2_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_2_5"]`).
@@ -65,6 +66,7 @@
    - Job #6 `ring2_s46_college_park`: **`64/64` active `s_4_6` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_4_6"]`).
    - Job #7 `ring2_s55_southside`: **`64/64` active `s_5_5` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_5"]`).
    - Job #8 `ring2_s54_east_atlanta_south`: **`64/64` active `s_5_4` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_4"]`).
+   - Job #9 `ring2_s53_avondale_east_lake`: **`64/64` active `s_5_3` cells** (`mode: "resume"`, `auto_stitch: true`, `rebuild_traffic: true`, `traffic_sectors: ["s_5_3"]`).
 2. **Post-Batch Publish Workflow (after tonight's `7C` batch finishes):**
    - Run `rendering/pack_pmtiles.py --city-id atlanta --style ligne_claire` + `rendering/publish_r2.py --city-id atlanta --prune-old`.
    - Commit updated `docs/STATUS.md` and push to `origin/main` (auto-deploys Worker).
@@ -75,7 +77,8 @@
 ## 4. Milestone Checkpoint Log
 | Commit | Date | Milestone / Sub-Item | Summary |
 | --- | --- | --- | --- |
-| `*(this)*` | 2026-12-21 | `7C` `s_5_4` Prep & Queued | User-prepped Ring 2 **`s_5_4` East Atlanta South / East Lake South** (`35,687` bldgs, `78.3%` h, max `35.8 m`, `69` rail, `2873²` DEM, `3831²` NAIP, `5457×5747` `p95` DSM `99.78%` raw / `100%` fill, `232.9M` pts / `3,931` tiles, max nDSM `42.45 m` from `B2+B3+Central_5`), added `8` verified landmarks (`124` total: Charlie Yates Golf Course, DeKalb Memorial Park, Sylvester Cemetery, Mark Trail Park & N.H. Scott Rec Center, Glen Emerald Park & Lake, Starlight Drive-In Theatre, Old Atlanta Prison Farm, Benteen Park), queued `ring2_s54_east_atlanta_south` as Job #8 (`832` total cells, `--dry-run` PASS) |
+| `*(this)*` | 2026-12-21 | `7C` `s_5_3` Prep & Queued | User-prepped Ring 2 **`s_5_3` Avondale Estates / East Lake Golf Club** (`37,029` bldgs, `75.7%` h, max `23.6 m`, `137` rail, `2876²` DEM, `3834²` NAIP, `5457×5752` `p95` DSM `99.41%` raw / `100%` fill, `229.1M` pts / `3,742` tiles, max nDSM `46.67 m` from `B2+B3`), added `8` verified landmarks (`132` total: East Lake Golf Club, Waffle House Museum, Avondale Estates Town Green, Decatur Legacy Park, Bradley Observatory, Columbia Theological Seminary, Avondale Stadium, Oakhurst Village & Harmony Park), queued `ring2_s53_avondale_east_lake` as Job #9 (`896` total cells, `--dry-run` PASS) |
+| `7853af3` | 2026-12-21 | `7C` `s_5_4` Prep & Queued | User-prepped Ring 2 **`s_5_4` East Atlanta South / East Lake South** (`35,687` bldgs, `78.3%` h, max `35.8 m`, `69` rail, `2873²` DEM, `3831²` NAIP, `5457×5747` `p95` DSM `99.78%` raw / `100%` fill, `232.9M` pts / `3,931` tiles, max nDSM `42.45 m` from `B2+B3+Central_5`), added `8` verified landmarks (`124` total: Charlie Yates Golf Course, DeKalb Memorial Park, Sylvester Cemetery, Mark Trail Park & N.H. Scott Rec Center, Glen Emerald Park & Lake, Starlight Drive-In Theatre, Old Atlanta Prison Farm, Benteen Park), queued `ring2_s54_east_atlanta_south` as Job #8 (`832` total cells, `--dry-run` PASS) |
 | `880f37a` | 2026-12-21 | `8A` Aircraft Fallback Verified | Added `opensky` fallback + browser `User-Agent` (`adsb.fi` → `opensky` → `adsb.lol`, `TTL=15s`) in `worker/index.js` + `web/live_feeds.py`; live prod QA on `https://minicities.net/` **PASS** (`0` console/`>=400` errors, PMTiles `206`, `120` buses / `28` rail / `55` flights / `52°F Clear`) |
 | `38f329a` | 2026-12-21 | `8A` Live on `minicities.net` (`?v=4.8`) | Uploaded `30` files (`591.87 MB`, `54.2s`) to `r2://minicities-tiles/` (`tiles.minicities.net` verified `206` PMTiles v3 + CORS); connected `Dawisco/mini-cities` Workers Builds (`mini-cities`), `MARTA_API_KEY` secret active (`121` buses / `31` rail), `www` 301 + HTTP→HTTPS redirects; fixed `/api/aircraft` (`adsb.fi` primary + `adsb.lol` fallback + `User-Agent`, `TTL=10s`), added `static.cloudflareinsights.com` + `cloudflareinsights.com` to CSP, normalized `R2_ACCOUNT_ID` in `publish_r2.py`; bumped `?v=4.8` |
 | `772af52` | 2026-12-21 | `8A` Cloudflare & PMTiles (`?v=4.7`) | Built All-in-One Worker + Static Assets (`wrangler.jsonc`, `worker/index.js` 1:1 port of `live_feeds.py`, `web/.assetsignore`, `web/robots.txt`, updated `web/_headers`), added `rendering/pack_pmtiles.py` + `rendering/publish_r2.py` (`pmtiles` + `boto3` in `.venv`), packed `ligne_claire.4.0.1797836849.pmtiles` (`32,775` JPGs, `553.79 MB`, `clustered=True`, `5/5` byte-identical, R2 dry-run `30` files / `591.87 MB`), added HTTP `206` Range support to `serve_local.py`, expanded MARTA/aircraft to full ITP (`15 nm`, `rendered_sectors` clip) & NWS contact (`dawisco@proton.me`), added `pmtiles@3.2.1` w/ SHA-256 SRI + R2 CORS; browser QA PASS (`0` console/`>=400` errors, `206` PMTiles only, `115` buses / `31` rail / `53` aircraft) |
@@ -112,6 +115,3 @@
 | `ddc0c0f` | 2026-12-19 | Render Workers | Increased default chunk render workers to `--workers 3` (clamped `1–4`) |
 | `51d5fa2` | 2026-12-19 | `2048px` Sharp Tiles | Rebuilt `16/16` Downtown cells at `2048px` (`8192×8192`, `1,365` JPGs `q=88`, `19.94 MB`), capped `maxZoom=maxZ`, dynamic center/zoom (`?v=3.9`) |
 | `9abd203` | 2026-12-19 | `7A.2` Neighborhoods | Added `24` curated Atlanta neighborhood anchors (`9` in Downtown), projection in `update_city_overlays.py`, zoom-adaptive labels & Layers toggle (`?v=3.8`) |
-| `64d0e30` | 2026-12-19 | `7A.1` Style Cleanup | Backed up `4×4` Downtown tiles, retired `Basic` (`normal`) style, deleted `normal`/`chunky` presets (`-800` lines, `?v=3.7`) |
-| `95b6216` | 2026-12-19 | Docs | Added `docs/HARDENING_BACKLOG.md` & linked from `STATUS.md` |
-| `5907183` | 2026-12-19 | Pre-`7A` `R10` | Spatial grid + `deque` for road merging (`9–38×` faster) and lane-graph build/prune (`119×` faster, bit-for-bit exact match) |

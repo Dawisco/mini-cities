@@ -79,6 +79,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_4"]
+    },
+    {
+      "id": "ring2_s53_avondale_east_lake",
+      "description": "Render Ring 2 Sector s_5_3 (Avondale Estates / Decatur South / East Lake Golf Club / Decatur Legacy Park / Oakhurst Village), auto-stitch & build s_5_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_3"]
     }
   ]
 }

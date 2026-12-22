@@ -1120,5 +1120,77 @@
     "lat": 33.7155,
     "z_offset_m": 2.0,
     "description": "Wooded Southeast Atlanta neighborhood park along Cassanova Street featuring ballfields, tennis courts, and shaded walking paths."
+  },
+  {
+    "id": "east-lake-golf-club",
+    "name": "East Lake Golf Club",
+    "category": "landmark",
+    "lon": -84.3027,
+    "lat": 33.7434,
+    "z_offset_m": 12.0,
+    "description": "Historic 1904 private golf club and home course of Bobby Jones, hosting the PGA Tour's season-ending Tour Championship every year."
+  },
+  {
+    "id": "waffle-house-museum",
+    "name": "Waffle House Museum",
+    "category": "landmark",
+    "lon": -84.2784,
+    "lat": 33.7747,
+    "z_offset_m": 6.0,
+    "description": "Restored 1955 original Waffle House #1 diner in Avondale Estates, preserved as a retro museum at the birthplace of the Southern icon."
+  },
+  {
+    "id": "avondale-estates-town-green",
+    "name": "Avondale Estates Town Green",
+    "category": "park",
+    "lon": -84.2701,
+    "lat": 33.7768,
+    "z_offset_m": 2.0,
+    "description": "Central gathering lawn and open-air pavilion in the heart of Avondale Estates' historic 1924 Tudor-revival downtown village."
+  },
+  {
+    "id": "decatur-legacy-park",
+    "name": "Decatur Legacy Park",
+    "category": "park",
+    "lon": -84.2796,
+    "lat": 33.7679,
+    "z_offset_m": 2.0,
+    "description": "77-acre historic green campus along South Columbia Drive with wooded trails, community gardens, athletic fields, and restored 19th-century cottages."
+  },
+  {
+    "id": "bradley-observatory-agnes-scott",
+    "name": "Bradley Observatory (Agnes Scott)",
+    "category": "landmark",
+    "lon": -84.2941,
+    "lat": 33.7654,
+    "z_offset_m": 10.0,
+    "description": "1950 domed astronomical observatory and Delafield Planetarium on the historic campus of Agnes Scott College in Decatur."
+  },
+  {
+    "id": "columbia-theological-seminary",
+    "name": "Columbia Theological Seminary",
+    "category": "landmark",
+    "lon": -84.2802,
+    "lat": 33.7646,
+    "z_offset_m": 12.0,
+    "description": "Historic Presbyterian graduate seminary campus along South Columbia Drive in Decatur featuring brick collegiate halls and wooded quadrangles."
+  },
+  {
+    "id": "avondale-stadium",
+    "name": "Avondale Stadium (Cobb Stadium)",
+    "category": "landmark",
+    "lon": -84.2662,
+    "lat": 33.7591,
+    "z_offset_m": 10.0,
+    "description": "DeKalb County's historic Napoleon B. Cobb Stadium on Clarendon Avenue, hosting high school football and track championships."
+  },
+  {
+    "id": "oakhurst-village",
+    "name": "Oakhurst Village & Harmony Park",
+    "category": "park",
+    "lon": -84.3035,
+    "lat": 33.7599,
+    "z_offset_m": 2.0,
+    "description": "Walkable South Decatur neighborhood village anchored by tree-shaded Harmony Park, local eateries, and historic Craftsman bungalows."
   }
 ]

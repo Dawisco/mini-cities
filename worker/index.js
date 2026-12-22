@@ -32,7 +32,7 @@ const CITIES = {
 const TTL = {
   transit: 15,
   rail: 10,
-  aircraft: 10,
+  aircraft: 15,
   weather: 300,
   nwsPoints: 86400,
 };
@@ -895,6 +895,111 @@ async function handleTransit(ctx, env, cityId, scope) {
   return [200, payload];
 }
 
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const OPENSKY_CAT_MAP = {
+  2: "A1",
+  3: "A2",
+  4: "A3",
+  5: "A4",
+  6: "A5",
+  8: "A7",
+};
+
+function parseReadsbAircraft(raw) {
+  const acList = [];
+  for (const ac of (raw && raw.ac) || []) {
+    if (!ac || typeof ac !== "object") continue;
+    const lat = toFiniteFloat(ac.lat);
+    const lon = toFiniteFloat(ac.lon);
+    if (lat === null || lon === null) continue;
+
+    const onGround = ac.alt_baro === "ground";
+    const altBaroFt = onGround ? 0 : toFiniteFloat(ac.alt_baro);
+    const altGeomFt = toFiniteFloat(ac.alt_geom);
+    const altM = onGround
+      ? 0
+      : Number(((altGeomFt !== null ? altGeomFt : altBaroFt || 0) * 0.3048).toFixed(1));
+    const gsKt = toFiniteFloat(ac.gs);
+    const speedMps = gsKt !== null ? Number((gsKt * 0.514444).toFixed(2)) : null;
+    const trackDeg = toFiniteFloat(ac.track);
+    const baroRateFpm = toFiniteFloat(ac.baro_rate ?? ac.geom_rate);
+    const callsign = String(ac.flight || ac.r || ac.hex || "").trim();
+
+    acList.push({
+      hex: String(ac.hex || "").trim(),
+      callsign,
+      registration: String(ac.r || "").trim(),
+      type: String(ac.t || "").trim(),
+      category: String(ac.category || "").trim(),
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      on_ground: onGround,
+      alt_baro_ft: altBaroFt !== null ? Math.round(altBaroFt) : null,
+      alt_geom_ft: altGeomFt !== null ? Math.round(altGeomFt) : null,
+      alt_m: altM,
+      gs_kt: gsKt !== null ? Number(gsKt.toFixed(1)) : null,
+      speed_mps: speedMps,
+      track_deg: trackDeg !== null ? Number(trackDeg.toFixed(1)) : null,
+      baro_rate_fpm: baroRateFpm !== null ? Math.round(baroRateFpm) : null,
+    });
+  }
+  return acList;
+}
+
+function parseOpenSkyAircraft(raw) {
+  const acList = [];
+  for (const st of (raw && raw.states) || []) {
+    if (!Array.isArray(st) || st.length < 12) continue;
+    const lon = toFiniteFloat(st[5]);
+    const lat = toFiniteFloat(st[6]);
+    if (lat === null || lon === null) continue;
+
+    const hex = String(st[0] || "").trim();
+    const callsign = String(st[1] || hex || "").trim();
+    const baroAltM = toFiniteFloat(st[7]);
+    const onGround = Boolean(st[8]);
+    const velMps = toFiniteFloat(st[9]);
+    const trackDeg = toFiniteFloat(st[10]);
+    const vertRateMps = toFiniteFloat(st[11]);
+    const geoAltM = toFiniteFloat(st[13]);
+    const catInt = typeof st[17] === "number" ? st[17] : null;
+    let category = (catInt !== null && OPENSKY_CAT_MAP[catInt]) || "";
+    if (!category && /^[A-Z]{3}\d/.test(callsign)) {
+      category = "A3";
+    }
+
+    const altBaroFt = onGround ? 0 : baroAltM !== null ? Math.round(baroAltM * 3.28084) : null;
+    const altGeomFt = onGround ? 0 : geoAltM !== null ? Math.round(geoAltM * 3.28084) : null;
+    const altM = onGround
+      ? 0
+      : Number((geoAltM !== null ? geoAltM : baroAltM !== null ? baroAltM : 0).toFixed(1));
+    const gsKt = velMps !== null ? Number((velMps * 1.94384).toFixed(1)) : null;
+    const speedMps = velMps !== null ? Number(velMps.toFixed(2)) : null;
+    const baroRateFpm = vertRateMps !== null ? Math.round(vertRateMps * 196.8504) : null;
+
+    acList.push({
+      hex,
+      callsign,
+      registration: "",
+      type: "",
+      category,
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      on_ground: onGround,
+      alt_baro_ft: altBaroFt,
+      alt_geom_ft: altGeomFt,
+      alt_m: altM,
+      gs_kt: gsKt,
+      speed_mps: speedMps,
+      track_deg: trackDeg !== null ? Number(trackDeg.toFixed(1)) : null,
+      baro_rate_fpm: baroRateFpm,
+    });
+  }
+  return acList;
+}
+
 async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
   const city = CITIES[cityId];
   if (!city) {
@@ -911,18 +1016,32 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
   }
   const radInt = Math.round(Math.max(1, Math.min(25, rad)));
   const [lat0, lon0] = city.center;
-  const adsbHeaders = {
-    "User-Agent": (env && env.NWS_USER_AGENT ? String(env.NWS_USER_AGENT) : DEFAULT_NWS_UA).trim(),
-    Accept: "application/json",
-  };
+  const dLat = radInt / 60;
+  const dLon = radInt / (60 * Math.max(0.2, Math.cos((lat0 * Math.PI) / 180)));
+  const lamin = (lat0 - dLat).toFixed(4);
+  const lamax = (lat0 + dLat).toFixed(4);
+  const lomin = (lon0 - dLon).toFixed(4);
+  const lomax = (lon0 + dLon).toFixed(4);
+
+  const openSkyUa = (env && env.NWS_USER_AGENT ? String(env.NWS_USER_AGENT) : DEFAULT_NWS_UA).trim();
   const providers = [
     {
       source: "adsb.fi",
       url: `https://opendata.adsb.fi/api/v3/lat/${lat0.toFixed(4)}/lon/${lon0.toFixed(4)}/dist/${radInt}`,
+      headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
+      parse: parseReadsbAircraft,
+    },
+    {
+      source: "opensky",
+      url: `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}&extended=1`,
+      headers: { "User-Agent": openSkyUa, Accept: "application/json" },
+      parse: parseOpenSkyAircraft,
     },
     {
       source: "adsb.lol",
       url: `https://api.adsb.lol/v2/point/${lat0.toFixed(4)}/${lon0.toFixed(4)}/${radInt}`,
+      headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
+      parse: parseReadsbAircraft,
     },
   ];
 
@@ -932,60 +1051,17 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
     TTL.aircraft,
     MAX_STALE.aircraft,
     async () => {
-      let raw = null;
-      let usedSource = "adsb.fi";
       let lastErr = null;
       for (const prov of providers) {
         try {
-          raw = await fetchJson(prov.url, adsbHeaders, 8000);
-          usedSource = prov.source;
-          break;
+          const raw = await fetchJson(prov.url, prov.headers, 8000);
+          return { source: prov.source, aircraft: prov.parse(raw) };
         } catch (err) {
           lastErr = err;
           logError(`aircraft:${prov.source}`, err);
         }
       }
-      if (!raw) {
-        throw lastErr || new Error("Upstream aircraft providers unavailable");
-      }
-      const acList = [];
-      for (const ac of raw.ac || []) {
-        if (!ac || typeof ac !== "object") continue;
-        const lat = toFiniteFloat(ac.lat);
-        const lon = toFiniteFloat(ac.lon);
-        if (lat === null || lon === null) continue;
-
-        const onGround = ac.alt_baro === "ground";
-        const altBaroFt = onGround ? 0 : toFiniteFloat(ac.alt_baro);
-        const altGeomFt = toFiniteFloat(ac.alt_geom);
-        const altM = onGround
-          ? 0
-          : Number(((altGeomFt !== null ? altGeomFt : altBaroFt || 0) * 0.3048).toFixed(1));
-        const gsKt = toFiniteFloat(ac.gs);
-        const speedMps = gsKt !== null ? Number((gsKt * 0.514444).toFixed(2)) : null;
-        const trackDeg = toFiniteFloat(ac.track);
-        const baroRateFpm = toFiniteFloat(ac.baro_rate ?? ac.geom_rate);
-        const callsign = String(ac.flight || ac.r || ac.hex || "").trim();
-
-        acList.push({
-          hex: String(ac.hex || "").trim(),
-          callsign,
-          registration: String(ac.r || "").trim(),
-          type: String(ac.t || "").trim(),
-          category: String(ac.category || "").trim(),
-          lat: Number(lat.toFixed(6)),
-          lon: Number(lon.toFixed(6)),
-          on_ground: onGround,
-          alt_baro_ft: altBaroFt !== null ? Math.round(altBaroFt) : null,
-          alt_geom_ft: altGeomFt !== null ? Math.round(altGeomFt) : null,
-          alt_m: altM,
-          gs_kt: gsKt !== null ? Number(gsKt.toFixed(1)) : null,
-          speed_mps: speedMps,
-          track_deg: trackDeg !== null ? Number(trackDeg.toFixed(1)) : null,
-          baro_rate_fpm: baroRateFpm !== null ? Math.round(baroRateFpm) : null,
-        });
-      }
-      return { source: usedSource, aircraft: acList };
+      throw lastErr || new Error("Upstream aircraft providers unavailable");
     }
   );
 

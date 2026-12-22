@@ -38,7 +38,7 @@ CITIES: dict[str, dict[str, Any]] = {
 TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
 RAIL_TTL_S = 10.0
-AIRCRAFT_TTL_S = 10.0
+AIRCRAFT_TTL_S = 15.0
 AIRCRAFT_MAX_STALE_S = 120.0
 WEATHER_TTL_S = 300.0
 WEATHER_MAX_STALE_S = 3600.0
@@ -996,6 +996,123 @@ def _to_float(val: Any) -> float | None:
     return None
 
 
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+_OPENSKY_CAT_MAP = {
+    2: "A1",
+    3: "A2",
+    4: "A3",
+    5: "A4",
+    6: "A5",
+    8: "A7",
+}
+
+
+def _parse_readsb_aircraft(raw: Any) -> list[dict[str, Any]]:
+    ac_list: list[dict[str, Any]] = []
+    for ac in (raw or {}).get("ac") or []:
+        if not isinstance(ac, dict):
+            continue
+        lat = _to_float(ac.get("lat"))
+        lon = _to_float(ac.get("lon"))
+        if lat is None or lon is None:
+            continue
+
+        raw_baro = ac.get("alt_baro")
+        on_ground = raw_baro == "ground"
+        alt_baro_ft = 0.0 if on_ground else _to_float(raw_baro)
+        alt_geom_ft = _to_float(ac.get("alt_geom"))
+        if on_ground:
+            alt_m = 0.0
+        else:
+            ref_ft = alt_geom_ft if alt_geom_ft is not None else (alt_baro_ft or 0.0)
+            alt_m = round(ref_ft * 0.3048, 1)
+
+        gs_kt = _to_float(ac.get("gs"))
+        speed_mps = round(gs_kt * 0.514444, 2) if gs_kt is not None else None
+        track_deg = _to_float(ac.get("track"))
+        baro_rate_fpm = _to_float(
+            ac.get("baro_rate") if ac.get("baro_rate") is not None else ac.get("geom_rate")
+        )
+        callsign = str(ac.get("flight") or ac.get("r") or ac.get("hex") or "").strip()
+
+        ac_list.append(
+            {
+                "hex": str(ac.get("hex") or "").strip(),
+                "callsign": callsign,
+                "registration": str(ac.get("r") or "").strip(),
+                "type": str(ac.get("t") or "").strip(),
+                "category": str(ac.get("category") or "").strip(),
+                "lat": round(lat, 6),
+                "lon": round(lon, 6),
+                "on_ground": on_ground,
+                "alt_baro_ft": int(round(alt_baro_ft)) if alt_baro_ft is not None else None,
+                "alt_geom_ft": int(round(alt_geom_ft)) if alt_geom_ft is not None else None,
+                "alt_m": alt_m,
+                "gs_kt": round(gs_kt, 1) if gs_kt is not None else None,
+                "speed_mps": speed_mps,
+                "track_deg": round(track_deg, 1) if track_deg is not None else None,
+                "baro_rate_fpm": int(round(baro_rate_fpm)) if baro_rate_fpm is not None else None,
+            }
+        )
+    return ac_list
+
+
+def _parse_opensky_aircraft(raw: Any) -> list[dict[str, Any]]:
+    ac_list: list[dict[str, Any]] = []
+    for st in (raw or {}).get("states") or []:
+        if not isinstance(st, list) or len(st) < 12:
+            continue
+        lon = _to_float(st[5])
+        lat = _to_float(st[6])
+        if lat is None or lon is None:
+            continue
+
+        hex_code = str(st[0] or "").strip()
+        callsign = str(st[1] or hex_code or "").strip()
+        baro_alt_m = _to_float(st[7])
+        on_ground = bool(st[8])
+        vel_mps = _to_float(st[9])
+        track_deg = _to_float(st[10])
+        vert_rate_mps = _to_float(st[11])
+        geo_alt_m = _to_float(st[13]) if len(st) > 13 else None
+        cat_int = st[17] if len(st) > 17 and isinstance(st[17], int) else None
+        category = _OPENSKY_CAT_MAP.get(cat_int, "") if cat_int is not None else ""
+        if not category and re.match(r"^[A-Z]{3}\d", callsign):
+            category = "A3"
+
+        alt_baro_ft = 0 if on_ground else (int(round(baro_alt_m * 3.28084)) if baro_alt_m is not None else None)
+        alt_geom_ft = 0 if on_ground else (int(round(geo_alt_m * 3.28084)) if geo_alt_m is not None else None)
+        if on_ground:
+            alt_m = 0.0
+        else:
+            ref_m = geo_alt_m if geo_alt_m is not None else (baro_alt_m if baro_alt_m is not None else 0.0)
+            alt_m = round(ref_m, 1)
+
+        ac_list.append(
+            {
+                "hex": hex_code,
+                "callsign": callsign,
+                "registration": "",
+                "type": "",
+                "category": category,
+                "lat": round(lat, 6),
+                "lon": round(lon, 6),
+                "on_ground": on_ground,
+                "alt_baro_ft": alt_baro_ft,
+                "alt_geom_ft": alt_geom_ft,
+                "alt_m": alt_m,
+                "gs_kt": round(vel_mps * 1.94384, 1) if vel_mps is not None else None,
+                "speed_mps": round(vel_mps, 2) if vel_mps is not None else None,
+                "track_deg": round(track_deg, 1) if track_deg is not None else None,
+                "baro_rate_fpm": int(round(vert_rate_mps * 196.8504)) if vert_rate_mps is not None else None,
+            }
+        )
+    return ac_list
+
+
 def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dict[str, Any]]:
     city = CITIES.get(city_id)
     if city is None:
@@ -1005,75 +1122,43 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
     rad = max(1.0, min(25.0, rad))
     rad_int = int(round(rad))
     lat0, lon0 = city["center"]
+    d_lat = rad_int / 60.0
+    d_lon = rad_int / (60.0 * max(0.2, math.cos(math.radians(lat0))))
+    lamin, lamax = f"{lat0 - d_lat:.4f}", f"{lat0 + d_lat:.4f}"
+    lomin, lomax = f"{lon0 - d_lon:.4f}", f"{lon0 + d_lon:.4f}"
 
     def _fetch() -> dict[str, Any]:
-        adsb_headers = {
-            "User-Agent": city["nws_user_agent"],
-            "Accept": "application/json",
-        }
+        browser_headers = {"User-Agent": _BROWSER_UA, "Accept": "application/json"}
+        opensky_headers = {"User-Agent": city["nws_user_agent"], "Accept": "application/json"}
         providers = (
-            ("adsb.fi", f"https://opendata.adsb.fi/api/v3/lat/{lat0:.4f}/lon/{lon0:.4f}/dist/{rad_int}"),
-            ("adsb.lol", f"https://api.adsb.lol/v2/point/{lat0:.4f}/{lon0:.4f}/{rad_int}"),
+            (
+                "adsb.fi",
+                f"https://opendata.adsb.fi/api/v3/lat/{lat0:.4f}/lon/{lon0:.4f}/dist/{rad_int}",
+                browser_headers,
+                _parse_readsb_aircraft,
+            ),
+            (
+                "opensky",
+                f"https://opensky-network.org/api/states/all?lamin={lamin}&lomin={lomin}&lamax={lamax}&lomax={lomax}&extended=1",
+                opensky_headers,
+                _parse_opensky_aircraft,
+            ),
+            (
+                "adsb.lol",
+                f"https://api.adsb.lol/v2/point/{lat0:.4f}/{lon0:.4f}/{rad_int}",
+                browser_headers,
+                _parse_readsb_aircraft,
+            ),
         )
-        raw: Any = None
-        used_source = "adsb.fi"
         last_exc: Exception | None = None
-        for source_name, url in providers:
+        for source_name, url, hdrs, parser in providers:
             try:
-                raw = _http_get_json(url, headers=adsb_headers, timeout_s=8.0)
-                used_source = source_name
-                break
+                raw = _http_get_json(url, headers=hdrs, timeout_s=8.0)
+                return {"source": source_name, "aircraft": parser(raw)}
             except Exception as exc:
                 last_exc = exc
                 _log_proxy_error(f"aircraft:{source_name}", exc)
-        if raw is None:
-            raise last_exc or RuntimeError("Upstream aircraft providers unavailable")
-
-        ac_list: list[dict[str, Any]] = []
-        for ac in raw.get("ac") or []:
-            if not isinstance(ac, dict):
-                continue
-            lat = _to_float(ac.get("lat"))
-            lon = _to_float(ac.get("lon"))
-            if lat is None or lon is None:
-                continue
-
-            raw_baro = ac.get("alt_baro")
-            on_ground = raw_baro == "ground"
-            alt_baro_ft = 0.0 if on_ground else _to_float(raw_baro)
-            alt_geom_ft = _to_float(ac.get("alt_geom"))
-            if on_ground:
-                alt_m = 0.0
-            else:
-                ref_ft = alt_geom_ft if alt_geom_ft is not None else (alt_baro_ft or 0.0)
-                alt_m = round(ref_ft * 0.3048, 1)
-
-            gs_kt = _to_float(ac.get("gs"))
-            speed_mps = round(gs_kt * 0.514444, 2) if gs_kt is not None else None
-            track_deg = _to_float(ac.get("track"))
-            baro_rate_fpm = _to_float(ac.get("baro_rate") if ac.get("baro_rate") is not None else ac.get("geom_rate"))
-            callsign = str(ac.get("flight") or ac.get("r") or ac.get("hex") or "").strip()
-
-            ac_list.append(
-                {
-                    "hex": str(ac.get("hex") or "").strip(),
-                    "callsign": callsign,
-                    "registration": str(ac.get("r") or "").strip(),
-                    "type": str(ac.get("t") or "").strip(),
-                    "category": str(ac.get("category") or "").strip(),
-                    "lat": round(lat, 6),
-                    "lon": round(lon, 6),
-                    "on_ground": on_ground,
-                    "alt_baro_ft": int(round(alt_baro_ft)) if alt_baro_ft is not None else None,
-                    "alt_geom_ft": int(round(alt_geom_ft)) if alt_geom_ft is not None else None,
-                    "alt_m": alt_m,
-                    "gs_kt": round(gs_kt, 1) if gs_kt is not None else None,
-                    "speed_mps": speed_mps,
-                    "track_deg": round(track_deg, 1) if track_deg is not None else None,
-                    "baro_rate_fpm": int(round(baro_rate_fpm)) if baro_rate_fpm is not None else None,
-                }
-            )
-        return {"source": used_source, "aircraft": ac_list}
+        raise last_exc or RuntimeError("Upstream aircraft providers unavailable")
 
     data, cached, stale, fetched_at, warning = _cached_fetch(
         f"aircraft:{city_id}:{rad_int}", AIRCRAFT_TTL_S, AIRCRAFT_MAX_STALE_S, _fetch

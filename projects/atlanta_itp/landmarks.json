@@ -1795,5 +1795,77 @@
     "lat": 33.8133,
     "z_offset_m": 10.0,
     "description": "Flagship Atlanta craft brewery and taproom in the Bolton industrial district off MacArthur Boulevard."
+  },
+  {
+    "id": "chastain-park-golf-course",
+    "name": "Chastain Park & Golf Course",
+    "category": "park",
+    "lon": -84.3910,
+    "lat": 33.8685,
+    "z_offset_m": 2.0,
+    "description": "268-acre North Buckhead park—Atlanta's largest—home to a public 18-hole golf course, walking trails, and amphitheater."
+  },
+  {
+    "id": "georgia-governors-mansion",
+    "name": "Georgia Governor's Mansion",
+    "category": "landmark",
+    "lon": -84.3992,
+    "lat": 33.8464,
+    "z_offset_m": 12.0,
+    "description": "Greek Revival official residence of the Governor of Georgia set on 18 manicured acres along West Paces Ferry Road."
+  },
+  {
+    "id": "blue-heron-nature-preserve",
+    "name": "Blue Heron Nature Preserve",
+    "category": "park",
+    "lon": -84.3798,
+    "lat": 33.8672,
+    "z_offset_m": 2.0,
+    "description": "30-acre urban ecological preserve along Roswell Road protecting wetlands, woodlands, and the Blueway Trail."
+  },
+  {
+    "id": "church-of-the-apostles",
+    "name": "The Church of The Apostles",
+    "category": "landmark",
+    "lon": -84.4299,
+    "lat": 33.8527,
+    "z_offset_m": 32.0,
+    "description": "Prominent 32-meter sanctuary and campus overlooking I-75 and Northside Parkway in Northwest Buckhead."
+  },
+  {
+    "id": "holy-spirit-catholic-church",
+    "name": "Holy Spirit Catholic Church",
+    "category": "landmark",
+    "lon": -84.4115,
+    "lat": 33.8775,
+    "z_offset_m": 23.0,
+    "description": "Landmark Catholic parish and preparatory school campus nestled in the wooded hills of Mount Paran."
+  },
+  {
+    "id": "pace-academy",
+    "name": "Pace Academy",
+    "category": "landmark",
+    "lon": -84.4171,
+    "lat": 33.8490,
+    "z_offset_m": 10.0,
+    "description": "Independent K-12 college-preparatory campus on West Paces Ferry Road featuring the Arthur M. Blank Upper School."
+  },
+  {
+    "id": "chastain-arts-center",
+    "name": "Chastain Arts Center",
+    "category": "landmark",
+    "lon": -84.3911,
+    "lat": 33.8768,
+    "z_offset_m": 8.0,
+    "description": "Historic 1911 building inside Chastain Park hosting City of Atlanta visual arts classes, studios, and gallery exhibitions."
+  },
+  {
+    "id": "northside-branch-library",
+    "name": "Northside Branch Library",
+    "category": "landmark",
+    "lon": -84.4254,
+    "lat": 33.8452,
+    "z_offset_m": 8.0,
+    "description": "Fulton County Library System branch serving Northside Parkway and the West Paces Ferry corridor."
   }
 ]

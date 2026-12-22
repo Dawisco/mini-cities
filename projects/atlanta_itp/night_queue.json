@@ -88,6 +88,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_4"]
+    },
+    {
+      "id": "ring2_s13_chastain_tuxedo",
+      "description": "Render Ring 2 Sector s_1_3 (Chastain Park / Governor's Mansion / Blue Heron / Tuxedo Park / Mt Paran / Pace Academy), auto-stitch & build s_1_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_3"]
     }
   ]
 }

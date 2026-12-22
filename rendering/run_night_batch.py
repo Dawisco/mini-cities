@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -334,8 +335,39 @@ def main() -> None:
                 ]
                 rc = _run_subprocess(cmd, f"job={jid} batch {i + 1}..{i + len(batch)}/{len(pending)}")
                 if rc != 0:
-                    _log(f"ERROR: job '{jid}' batch failed (rc={rc}). Completed micro-batches are preserved in state.")
-                    raise SystemExit(rc)
+                    failed_cells = []
+                    for c in batch:
+                        c_png, c_depth, c_cal, c_log = _cell_paths(cells_dir, c)
+                        if not (_cell_is_complete(c_png, c_depth, c_log) and _cell_has_cal_depth(c_cal)):
+                            failed_cells.append(c)
+                            for p in (c_png, c_depth, c_cal, c_log):
+                                p.unlink(missing_ok=True)
+                    retry_targets = failed_cells or batch
+                    _log(
+                        f"WARN: job '{jid}' batch failed (rc={rc}); waiting 5s then retrying "
+                        f"{len(retry_targets)} cell(s) sequentially (--workers 1): {' '.join(retry_targets)}"
+                    )
+                    time.sleep(5.0)
+                    retry_cmd = [
+                        sys.executable,
+                        "-u",
+                        chunk_script,
+                        "--config", config_rel,
+                        "--city-id", city_id,
+                        "--style", style,
+                        "--cells", *retry_targets,
+                        "--workers", "1",
+                        "--no-stitch",
+                        "--timeout", str(timeout_s),
+                        "--resume",
+                    ]
+                    rc = _run_subprocess(
+                        retry_cmd,
+                        f"job={jid} retry {i + 1}..{i + len(batch)}/{len(pending)} (w=1)",
+                    )
+                    if rc != 0:
+                        _log(f"ERROR: job '{jid}' batch failed after sequential retry (rc={rc}). Completed micro-batches are preserved in state.")
+                        raise SystemExit(rc)
 
                 for c in batch:
                     c_png, c_depth, c_cal, c_log = _cell_paths(cells_dir, c)

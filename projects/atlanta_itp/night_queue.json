@@ -70,6 +70,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_5"]
+    },
+    {
+      "id": "ring3_s16_adamsville_edge",
+      "description": "Render Ring 3 Sector s_1_6 (2 active ITP edge cells in Adamsville), auto-stitch & build s_1_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_6"]
     }
   ]
 }

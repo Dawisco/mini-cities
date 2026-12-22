@@ -1696,5 +1696,32 @@
     "lat": 33.7697,
     "z_offset_m": 2.0,
     "description": "Wooded neighborhood park near Collier Heights featuring tennis courts, shaded trails, and athletic fields."
+  },
+  {
+    "id": "adamsville-health-center",
+    "name": "Adamsville Health Center",
+    "category": "landmark",
+    "lon": -84.5095,
+    "lat": 33.7631,
+    "z_offset_m": 8.0,
+    "description": "Fulton County public health clinic serving the Adamsville neighborhood along Martin Luther King Jr. Drive."
+  },
+  {
+    "id": "atlanta-heights-charter-school",
+    "name": "Atlanta Heights Charter School",
+    "category": "landmark",
+    "lon": -84.5088,
+    "lat": 33.7622,
+    "z_offset_m": 10.0,
+    "description": "K-8 public charter school on the I-285 perimeter edge of Adamsville near Fairburn Road."
+  },
+  {
+    "id": "adamsville-nature-park",
+    "name": "Adamsville Nature Park",
+    "category": "park",
+    "lon": -84.5117,
+    "lat": 33.7631,
+    "z_offset_m": 2.0,
+    "description": "Wooded pocket nature reserve along the far western ITP edge in Adamsville."
   }
 ]

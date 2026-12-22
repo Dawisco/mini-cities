@@ -1,5 +1,7 @@
 # Mini Cities
 
+minicities.net
+
 **Mini Cities** is a city-agnostic geospatial and rendering pipeline which uses open GIS data, USGS 3DEP LiDAR, and USDA NAIP imagery into interactive, high-resolution illustrated isometric city maps with depth-occluded animated traffic, live transit, aircraft overlays, and real-time weather/daylight atmosphere.
 
 Currently focused on building out the **Atlanta (Inside the Perimeter / I-285) Metro** with a modular config-driven architecture built to scale to additional cities.

@@ -1336,5 +1336,77 @@
     "lat": 33.8268,
     "z_offset_m": 2.0,
     "description": "Historic 33-acre DeKalb County park off Lawrenceville Highway known for its scenic fishing lake, spillway, and wooded trails."
+  },
+  {
+    "id": "mason-mill-park",
+    "name": "Mason Mill Park",
+    "category": "park",
+    "lon": -84.3037,
+    "lat": 33.8061,
+    "z_offset_m": 2.0,
+    "description": "120-acre DeKalb County park anchored by historic waterworks ruins, tennis courts, and the elevated South Peachtree Creek Trail boardwalk."
+  },
+  {
+    "id": "clyde-shepherd-nature-preserve",
+    "name": "Clyde Shepherd Nature Preserve",
+    "category": "park",
+    "lon": -84.2830,
+    "lat": 33.8069,
+    "z_offset_m": 2.0,
+    "description": "28-acre wetlands and woodland sanctuary in Decatur preserving beaver ponds, boardwalk trails, and migratory bird habitat."
+  },
+  {
+    "id": "medlock-park",
+    "name": "Medlock Park",
+    "category": "park",
+    "lon": -84.2952,
+    "lat": 33.8038,
+    "z_offset_m": 2.0,
+    "description": "Popular Decatur community park connecting the South Peachtree Creek Trail with ballfields, a swimming pool, and wooded trails."
+  },
+  {
+    "id": "woodlands-garden",
+    "name": "Woodlands Garden",
+    "category": "park",
+    "lon": -84.3036,
+    "lat": 33.7864,
+    "z_offset_m": 2.0,
+    "description": "Eight-acre urban woodland sanctuary in Decatur featuring native Georgia flora, gentle walking paths, and a historic bungalow."
+  },
+  {
+    "id": "emory-decatur-hospital",
+    "name": "Emory Decatur Hospital",
+    "category": "landmark",
+    "lon": -84.2828,
+    "lat": 33.7916,
+    "z_offset_m": 16.0,
+    "description": "Major regional medical center on North Decatur Road serving DeKalb County and northeast metro Atlanta since 1961."
+  },
+  {
+    "id": "patel-plaza",
+    "name": "Patel Plaza",
+    "category": "landmark",
+    "lon": -84.2810,
+    "lat": 33.7975,
+    "z_offset_m": 8.0,
+    "description": "Vibrant South Asian shopping and dining hub on Church Street anchored by Patel Brothers grocery and specialty eateries."
+  },
+  {
+    "id": "toco-hills-shopping-center",
+    "name": "Toco Hills",
+    "category": "landmark",
+    "lon": -84.3104,
+    "lat": 33.8183,
+    "z_offset_m": 8.0,
+    "description": "Long-standing neighborhood shopping and dining village at the crossroads of North Druid Hills and LaVista Road."
+  },
+  {
+    "id": "lakeside-high-school",
+    "name": "Lakeside High School",
+    "category": "landmark",
+    "lon": -84.2849,
+    "lat": 33.8457,
+    "z_offset_m": 10.0,
+    "description": "Public high school anchoring the Oak Grove and Briarlake communities near Briarcliff and North Druid Hills."
   }
 ]

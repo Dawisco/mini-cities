@@ -25,6 +25,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_2"]
+    },
+    {
+      "id": "ring2_s42_north_druid_hills",
+      "description": "Render Ring 2 Sector s_4_2 (North Druid Hills / Mason Mill Park / Toco Hills / Emory Decatur / Patel Plaza / Briarcliff), auto-stitch & build s_4_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_2"]
     }
   ]
 }

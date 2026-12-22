@@ -70,6 +70,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_5"]
+    },
+    {
+      "id": "ring2_s54_east_atlanta_south",
+      "description": "Render Ring 2 Sector s_5_4 (East Atlanta South / East Lake South / Starlight Drive-In / Glen Emerald Park / Old Atlanta Prison Farm), auto-stitch & build s_5_4 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_4"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_4"]
     }
   ]
 }

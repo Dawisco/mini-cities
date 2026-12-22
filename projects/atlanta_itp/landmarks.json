@@ -1048,5 +1048,77 @@
     "lat": 33.6613,
     "z_offset_m": 2.0,
     "description": "212-acre wooded Southside recreation hub with miles of singletrack mountain biking trails, ballfields, and nature paths."
+  },
+  {
+    "id": "charlie-yates-golf-course",
+    "name": "Charlie Yates Golf Course",
+    "category": "park",
+    "lon": -84.3178,
+    "lat": 33.7427,
+    "z_offset_m": 2.0,
+    "description": "9-hole East Lake public golf course and centerpiece of the East Lake Foundation community revitalization, adjacent to The Villages of East Lake."
+  },
+  {
+    "id": "dekalb-memorial-park",
+    "name": "DeKalb Memorial Park",
+    "category": "park",
+    "lon": -84.3296,
+    "lat": 33.7430,
+    "z_offset_m": 2.0,
+    "description": "24-acre wooded neighborhood park along Wilkinson Drive between Kirkwood and East Lake featuring tennis courts, ballfields, and playgrounds."
+  },
+  {
+    "id": "sylvester-cemetery",
+    "name": "Sylvester Cemetery",
+    "category": "park",
+    "lon": -84.3286,
+    "lat": 33.7329,
+    "z_offset_m": 2.0,
+    "description": "Historic 1850s East Atlanta hilltop cemetery shaded by mature oaks along Braeburn Drive, dating back to the Battle of Atlanta era."
+  },
+  {
+    "id": "mark-trail-park",
+    "name": "Mark Trail Park & N.H. Scott Rec Center",
+    "category": "park",
+    "lon": -84.3004,
+    "lat": 33.7223,
+    "z_offset_m": 2.0,
+    "description": "DeKalb County recreation complex and wooded neighborhood park along Tilson Road featuring athletic fields, walking trails, and the N.H. Scott Recreation Center."
+  },
+  {
+    "id": "glen-emerald-park",
+    "name": "Glen Emerald Park & Lake",
+    "category": "park",
+    "lon": -84.3332,
+    "lat": 33.7143,
+    "z_offset_m": 2.0,
+    "description": "Scenic Southeast Atlanta park centered on Glen Emerald Lake along Bouldercrest Road with wooded shoreline trails and lakeside pavilions."
+  },
+  {
+    "id": "starlight-drive-in-theatre",
+    "name": "Starlight Drive-In Theatre",
+    "category": "landmark",
+    "lon": -84.3468,
+    "lat": 33.7021,
+    "z_offset_m": 8.0,
+    "description": "Iconic 1949 Art Deco-era four-screen drive-in movie theater and weekend flea market on Moreland Avenue — Atlanta's last surviving drive-in."
+  },
+  {
+    "id": "old-atlanta-prison-farm",
+    "name": "Old Atlanta Prison Farm",
+    "category": "landmark",
+    "lon": -84.3351,
+    "lat": 33.6974,
+    "z_offset_m": 10.0,
+    "description": "Historic 1918–1995 municipal honor farm ruins and wooded South River Forest grounds along Key Road in Southeast Atlanta."
+  },
+  {
+    "id": "benteen-park",
+    "name": "Benteen Park",
+    "category": "park",
+    "lon": -84.3634,
+    "lat": 33.7155,
+    "z_offset_m": 2.0,
+    "description": "Wooded Southeast Atlanta neighborhood park along Cassanova Street featuring ballfields, tennis courts, and shaded walking paths."
   }
 ]

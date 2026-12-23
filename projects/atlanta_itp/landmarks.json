@@ -2092,5 +2092,77 @@
     "lat": 33.6515,
     "z_offset_m": 2.0,
     "description": "Neighborhood pocket park along the East Point / College Park border."
+  },
+  {
+    "id": "atl-skytrain-gateway-station",
+    "name": "ATL SkyTrain Gateway Station",
+    "category": "landmark",
+    "lon": -84.4567,
+    "lat": 33.6438,
+    "z_offset_m": 10.0,
+    "description": "Elevated automated people-mover station linking the Georgia International Convention Center and Gateway Center hotels to Hartsfield-Jackson terminals."
+  },
+  {
+    "id": "renaissance-airport-gateway",
+    "name": "Renaissance Atlanta Airport Gateway Hotel",
+    "category": "landmark",
+    "lon": -84.4564,
+    "lat": 33.6430,
+    "z_offset_m": 12.0,
+    "description": "Upscale Gateway Center hotel set immediately adjacent to the ATL SkyTrain platform."
+  },
+  {
+    "id": "westin-atlanta-airport",
+    "name": "The Westin Atlanta Airport",
+    "category": "landmark",
+    "lon": -84.4576,
+    "lat": 33.6266,
+    "z_offset_m": 16.0,
+    "description": "Prominent multi-story hotel anchoring the Best Road hospitality district just south of Hartsfield-Jackson Airport."
+  },
+  {
+    "id": "atlanta-airport-marriott",
+    "name": "Atlanta Airport Marriott",
+    "category": "landmark",
+    "lon": -84.4608,
+    "lat": 33.6261,
+    "z_offset_m": 14.0,
+    "description": "Major airport convention hotel complex nestled among pines along Best Road south of I-285."
+  },
+  {
+    "id": "embassy-suites-airport",
+    "name": "Embassy Suites by Hilton Atlanta - Airport",
+    "category": "landmark",
+    "lon": -84.4633,
+    "lat": 33.6279,
+    "z_offset_m": 14.0,
+    "description": "Full-service atrium hotel anchoring the west end of the Best Road / Sullivan Road airport corridor."
+  },
+  {
+    "id": "sonesta-atlanta-airport-south",
+    "name": "Sonesta Atlanta Airport South",
+    "category": "landmark",
+    "lon": -84.4527,
+    "lat": 33.6280,
+    "z_offset_m": 14.0,
+    "description": "Airport-south hotel situated directly along Sullivan Road off I-285."
+  },
+  {
+    "id": "flat-rock-cemetery",
+    "name": "Flat Rock Cemetery",
+    "category": "landmark",
+    "lon": -84.4364,
+    "lat": 33.6265,
+    "z_offset_m": 2.0,
+    "description": "Historic cemetery preserved near the south perimeter corridor of Hartsfield-Jackson Airport."
+  },
+  {
+    "id": "hart-family-cemetery",
+    "name": "Hart Family Cemetery",
+    "category": "landmark",
+    "lon": -84.4441,
+    "lat": 33.6220,
+    "z_offset_m": 2.0,
+    "description": "Historic south Fulton County family cemetery preserved beside the airport perimeter."
   }
 ]

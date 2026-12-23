@@ -34,6 +34,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_7"]
+    },
+    {
+      "id": "ring4_s57_airport_south",
+      "description": "Render Outer Fringe Sector s_5_7 (ATL SkyTrain Gateway / Airport South hotels / Flat Rock Cemetery), auto-stitch & build s_5_7 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_5_7"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_7"]
     }
   ]
 }

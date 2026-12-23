@@ -2308,5 +2308,59 @@
     "lat": 33.91099,
     "z_offset_m": 6.0,
     "description": "Community farmers market and gathering spot along Peachtree Road in Chamblee."
+  },
+  {
+    "id": "northlake-mall",
+    "name": "Northlake Mall",
+    "category": "landmark",
+    "lon": -84.25489,
+    "lat": 33.85008,
+    "z_offset_m": 10.0,
+    "description": "Historic enclosed shopping mall at Briarcliff Road and I-285 anchoring the Northlake commercial district."
+  },
+  {
+    "id": "dekalb-police-hq",
+    "name": "DeKalb County Police Headquarters",
+    "category": "landmark",
+    "lon": -84.24582,
+    "lat": 33.84088,
+    "z_offset_m": 12.0,
+    "description": "County police headquarters complex located off LaVista Road inside I-285."
+  },
+  {
+    "id": "dekalb-fire-hq",
+    "name": "DeKalb County Fire Rescue HQ",
+    "category": "landmark",
+    "lon": -84.24509,
+    "lat": 33.84121,
+    "z_offset_m": 14.0,
+    "description": "DeKalb County Fire Rescue headquarters building paired with the county public safety campus."
+  },
+  {
+    "id": "doubletree-northlake",
+    "name": "DoubleTree by Hilton Atlanta - Northlake",
+    "category": "landmark",
+    "lon": -84.24861,
+    "lat": 33.84747,
+    "z_offset_m": 10.0,
+    "description": "Major hotel serving the Northlake Parkway / LaVista Road business district."
+  },
+  {
+    "id": "midway-baptist-cemetery",
+    "name": "Midway Baptist Church Cemetery",
+    "category": "landmark",
+    "lon": -84.25936,
+    "lat": 33.85044,
+    "z_offset_m": 2.0,
+    "description": "Historic cemetery preserved beside Northlake Mall inside the northeast arc of I-285."
+  },
+  {
+    "id": "tucker-meridian",
+    "name": "Tucker Meridian",
+    "category": "landmark",
+    "lon": -84.24312,
+    "lat": 33.84881,
+    "z_offset_m": 8.0,
+    "description": "Open-air retail center along LaVista Road near the Tucker / Northlake corridor."
   }
 ]

@@ -61,6 +61,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_1"]
+    },
+    {
+      "id": "ring4_s41_northlake",
+      "description": "Render Outer Fringe Sector s_4_1 (Northlake Mall / DeKalb Police & Fire HQ / Tucker Meridian), auto-stitch & build s_4_1 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_1"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_1"]
     }
   ]
 }

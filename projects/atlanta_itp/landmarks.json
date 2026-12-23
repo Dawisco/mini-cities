@@ -2236,5 +2236,77 @@
     "lat": 33.86379,
     "z_offset_m": 2.0,
     "description": "Historic cemetery preserved near Henderson Mill Road."
+  },
+  {
+    "id": "doraville-marta-station",
+    "name": "Doraville MARTA Station",
+    "category": "landmark",
+    "lon": -84.28220,
+    "lat": 33.90114,
+    "z_offset_m": 10.0,
+    "description": "Northern terminus of the MARTA Gold Line serving Doraville, Chamblee, and the Buford Highway corridor."
+  },
+  {
+    "id": "assembly-atlanta-studios",
+    "name": "Assembly Atlanta Studios",
+    "category": "landmark",
+    "lon": -84.28385,
+    "lat": 33.90504,
+    "z_offset_m": 10.0,
+    "description": "Film and television soundstage complex built on the former General Motors Doraville assembly plant site."
+  },
+  {
+    "id": "brook-park-chamblee",
+    "name": "Brook Park",
+    "category": "park",
+    "lon": -84.27951,
+    "lat": 33.88706,
+    "z_offset_m": 2.0,
+    "description": "Large neighborhood park and recreation space along Shallowford Road inside I-285."
+  },
+  {
+    "id": "bernard-halpern-park",
+    "name": "Bernard Halpern Park",
+    "category": "park",
+    "lon": -84.28146,
+    "lat": 33.91543,
+    "z_offset_m": 2.0,
+    "description": "Community park in Doraville nestled just inside the northern arc of I-285."
+  },
+  {
+    "id": "huntley-hills-park",
+    "name": "Huntley Hills Park",
+    "category": "park",
+    "lon": -84.30292,
+    "lat": 33.90247,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park serving the Huntley Hills community in Chamblee."
+  },
+  {
+    "id": "north-dekalb-stadium",
+    "name": "North DeKalb Stadium",
+    "category": "landmark",
+    "lon": -84.30872,
+    "lat": 33.89701,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County high school athletics stadium adjacent to Chamblee High and Middle schools."
+  },
+  {
+    "id": "honeysuckle-park-doraville",
+    "name": "Honeysuckle Park",
+    "category": "park",
+    "lon": -84.26143,
+    "lat": 33.90666,
+    "z_offset_m": 2.0,
+    "description": "Wooded neighborhood park near Oakcliff in eastern Doraville."
+  },
+  {
+    "id": "chamblee-farmers-market",
+    "name": "Chamblee Farmers Market",
+    "category": "landmark",
+    "lon": -84.30896,
+    "lat": 33.91099,
+    "z_offset_m": 6.0,
+    "description": "Community farmers market and gathering spot along Peachtree Road in Chamblee."
   }
 ]

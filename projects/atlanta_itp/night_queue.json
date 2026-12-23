@@ -52,6 +52,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_1"]
+    },
+    {
+      "id": "ring4_s21_doraville_chamblee",
+      "description": "Render Outer Fringe Sector s_2_1 (Doraville MARTA / Assembly Atlanta Studios / Brook Park / Huntley Hills / North DeKalb Stadium), auto-stitch & build s_2_1 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_2_1"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_1"]
     }
   ]
 }

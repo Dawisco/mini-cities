@@ -2362,5 +2362,77 @@
     "lat": 33.84881,
     "z_offset_m": 8.0,
     "description": "Open-air retail center along LaVista Road near the Tucker / Northlake corridor."
+  },
+  {
+    "id": "tk-elevator-tower",
+    "name": "TK Elevator Test Tower",
+    "category": "landmark",
+    "lon": -84.46972,
+    "lat": 33.88651,
+    "z_offset_m": 128.0,
+    "description": "Iconic 420-foot elevator test tower anchoring TK Elevator's North American headquarters at The Battery Atlanta."
+  },
+  {
+    "id": "omni-hotel-the-battery",
+    "name": "Omni Hotel at The Battery Atlanta",
+    "category": "landmark",
+    "lon": -84.46766,
+    "lat": 33.88939,
+    "z_offset_m": 57.0,
+    "description": "Luxury hotel overlooking The Battery Atlanta entertainment district just inside the northwest edge of I-285."
+  },
+  {
+    "id": "cobb-energy-performing-arts-centre",
+    "name": "Cobb Energy Performing Arts Centre",
+    "category": "landmark",
+    "lon": -84.45891,
+    "lat": 33.88482,
+    "z_offset_m": 33.0,
+    "description": "Premier 2,750-seat performing arts venue hosting opera, ballet, Broadway tours, and concerts in Cumberland."
+  },
+  {
+    "id": "cobb-galleria-centre",
+    "name": "Cobb Galleria Centre",
+    "category": "landmark",
+    "lon": -84.46619,
+    "lat": 33.88382,
+    "z_offset_m": 26.0,
+    "description": "Major convention and exhibition center linked to the Waverly hotel and Cumberland retail district."
+  },
+  {
+    "id": "riverwood-100",
+    "name": "Riverwood 100",
+    "category": "landmark",
+    "lon": -84.45806,
+    "lat": 33.87787,
+    "z_offset_m": 84.0,
+    "description": "Prominent 24-story office tower rising above Cumberland Parkway beside the Chattahoochee River corridor."
+  },
+  {
+    "id": "the-weather-channel-hq",
+    "name": "The Weather Channel HQ",
+    "category": "landmark",
+    "lon": -84.46022,
+    "lat": 33.89373,
+    "z_offset_m": 20.0,
+    "description": "Broadcast headquarters of The Weather Channel near Interstate North and the Chattahoochee River."
+  },
+  {
+    "id": "crnra-east-palisades",
+    "name": "Chattahoochee River NRA - East Palisades",
+    "category": "park",
+    "lon": -84.43834,
+    "lat": 33.88659,
+    "z_offset_m": 2.0,
+    "description": "Scenic bluffs, bamboo forest, and river trails along the Palisades unit of the Chattahoochee River National Recreation Area."
+  },
+  {
+    "id": "crnra-paces-mill",
+    "name": "Chattahoochee River NRA - Paces Mill",
+    "category": "park",
+    "lon": -84.45348,
+    "lat": 33.87026,
+    "z_offset_m": 2.0,
+    "description": "Popular riverfront trailhead and boat launch on the Chattahoochee River in Vinings."
   }
 ]

@@ -70,6 +70,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_1"]
+    },
+    {
+      "id": "ring4_s03_cumberland_palisades",
+      "description": "Render Outer Fringe Sector s_0_3 (TK Elevator Tower / The Battery / Cobb Energy / Cobb Galleria / Chattahoochee Palisades), auto-stitch & build s_0_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_0_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_3"]
     }
   ]
 }

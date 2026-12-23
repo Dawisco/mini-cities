@@ -43,6 +43,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_7"]
+    },
+    {
+      "id": "ring4_s31_mercer_embry_hills",
+      "description": "Render Outer Fringe Sector s_3_1 (Mercer University Atlanta / Embry Hills / Shallowford Park / Northwoods), auto-stitch & build s_3_1 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_1"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_1"]
     }
   ]
 }

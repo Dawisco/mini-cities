@@ -2164,5 +2164,77 @@
     "lat": 33.6220,
     "z_offset_m": 2.0,
     "description": "Historic south Fulton County family cemetery preserved beside the airport perimeter."
+  },
+  {
+    "id": "mercer-university-atlanta",
+    "name": "Mercer University Atlanta Campus",
+    "category": "landmark",
+    "lon": -84.26315,
+    "lat": 33.87300,
+    "z_offset_m": 10.0,
+    "description": "Wooded suburban university campus off Mercer University Drive housing nursing, pharmacy, theology, and business schools."
+  },
+  {
+    "id": "american-baptist-historical-society",
+    "name": "American Baptist Historical Society",
+    "category": "landmark",
+    "lon": -84.26570,
+    "lat": 33.87329,
+    "z_offset_m": 8.0,
+    "description": "Archive and museum facility located adjacent to Mercer University's Atlanta campus."
+  },
+  {
+    "id": "regal-hollywood-24",
+    "name": "Regal Hollywood 24",
+    "category": "landmark",
+    "lon": -84.27679,
+    "lat": 33.87075,
+    "z_offset_m": 8.0,
+    "description": "Major 24-screen multiplex cinema anchoring the I-85 / Chamblee Tucker commercial corridor."
+  },
+  {
+    "id": "shallowford-park",
+    "name": "Shallowford Park",
+    "category": "park",
+    "lon": -84.28769,
+    "lat": 33.87815,
+    "z_offset_m": 2.0,
+    "description": "DeKalb County neighborhood park along Shallowford Road inside I-285."
+  },
+  {
+    "id": "northwoods-garden",
+    "name": "Northwoods Garden",
+    "category": "park",
+    "lon": -84.27548,
+    "lat": 33.88894,
+    "z_offset_m": 2.0,
+    "description": "Community green space in the Northwoods residential area south of I-285."
+  },
+  {
+    "id": "henderson-middle-school",
+    "name": "Henderson Middle School",
+    "category": "landmark",
+    "lon": -84.25224,
+    "lat": 33.86702,
+    "z_offset_m": 8.0,
+    "description": "Public DeKalb County middle school campus serving the Henderson Mill and Embry Hills communities."
+  },
+  {
+    "id": "embry-hills-umc",
+    "name": "Embry Hills United Methodist Church",
+    "category": "landmark",
+    "lon": -84.24735,
+    "lat": 33.88141,
+    "z_offset_m": 8.0,
+    "description": "Longstanding neighborhood church anchoring the Embry Hills corridor just inside I-285."
+  },
+  {
+    "id": "greenville-henderson-cemetery",
+    "name": "Greenville Henderson Cemetery",
+    "category": "landmark",
+    "lon": -84.25116,
+    "lat": 33.86379,
+    "z_offset_m": 2.0,
+    "description": "Historic cemetery preserved near Henderson Mill Road."
   }
 ]

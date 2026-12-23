@@ -2002,5 +2002,23 @@
     "lat": 33.9226,
     "z_offset_m": 2.0,
     "description": "Compact Dunwoody pocket park nestled along the Georgetown commercial corridor."
+  },
+  {
+    "id": "stone-hogan-park",
+    "name": "Stone Hogan Park",
+    "category": "park",
+    "lon": -84.4959,
+    "lat": 33.6714,
+    "z_offset_m": 2.0,
+    "description": "Southwest Atlanta neighborhood park along Stone Hogan Connector featuring shaded woodland and open lawn."
+  },
+  {
+    "id": "ferguson-stone-cemetery",
+    "name": "Ferguson-Stone Cemetery",
+    "category": "landmark",
+    "lon": -84.4973,
+    "lat": 33.6667,
+    "z_offset_m": 2.0,
+    "description": "Historic East Point / southwest Fulton County cemetery preserved near Stone Hogan Connector."
   }
 ]

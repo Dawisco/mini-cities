@@ -16,6 +16,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_1"]
+    },
+    {
+      "id": "ring4_s37_stone_hogan",
+      "description": "Render Outer Fringe Sector s_3_7 (Stone Hogan Park / Ferguson-Stone Cemetery), auto-stitch & build s_3_7 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_3_7"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_3_7"]
     }
   ]
 }

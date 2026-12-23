@@ -2020,5 +2020,77 @@
     "lat": 33.6667,
     "z_offset_m": 2.0,
     "description": "Historic East Point / southwest Fulton County cemetery preserved near Stone Hogan Connector."
+  },
+  {
+    "id": "gateway-center-arena",
+    "name": "Gateway Center Arena",
+    "category": "landmark",
+    "lon": -84.4597,
+    "lat": 33.6468,
+    "z_offset_m": 12.0,
+    "description": "3,500-seat College Park arena adjacent to the Airport SkyTrain serving as home to the Atlanta Dream and College Park Skyhawks."
+  },
+  {
+    "id": "atl-west-parking-deck",
+    "name": "ATL West Parking Deck",
+    "category": "landmark",
+    "lon": -84.4592,
+    "lat": 33.6423,
+    "z_offset_m": 18.0,
+    "description": "Multi-story Hartsfield-Jackson Airport west parking deck connected directly to the terminals by the ATL SkyTrain."
+  },
+  {
+    "id": "springhill-suites-gateway",
+    "name": "SpringHill Suites Atlanta Airport Gateway",
+    "category": "landmark",
+    "lon": -84.4575,
+    "lat": 33.6438,
+    "z_offset_m": 16.0,
+    "description": "Mid-rise Gateway Center hotel positioned steps from the ATL SkyTrain station and Gateway Center Arena."
+  },
+  {
+    "id": "brandon-memorial-park",
+    "name": "Brandon Memorial Park",
+    "category": "park",
+    "lon": -84.4776,
+    "lat": 33.6462,
+    "z_offset_m": 2.0,
+    "description": "College Park neighborhood greenspace spanning shaded parkland and open fields west of the airport corridor."
+  },
+  {
+    "id": "jamestown-park",
+    "name": "Jamestown Park",
+    "category": "park",
+    "lon": -84.4718,
+    "lat": 33.6342,
+    "z_offset_m": 2.0,
+    "description": "Community park in south College Park featuring athletic space and wooded trails near Camp Truitt."
+  },
+  {
+    "id": "camp-truitt-senior-center",
+    "name": "Camp Truitt Senior Center",
+    "category": "landmark",
+    "lon": -84.4718,
+    "lat": 33.6376,
+    "z_offset_m": 6.0,
+    "description": "Civic community and recreation center serving the Camp Truitt corridor in south College Park."
+  },
+  {
+    "id": "kathleen-mitchell-elementary",
+    "name": "Kathleen Mitchell Elementary School",
+    "category": "landmark",
+    "lon": -84.4704,
+    "lat": 33.6483,
+    "z_offset_m": 8.0,
+    "description": "Fulton County public elementary school campus on West Point Avenue in College Park."
+  },
+  {
+    "id": "subrenia-miller-willis-park",
+    "name": "Subrenia Miller Willis Park",
+    "category": "park",
+    "lon": -84.4836,
+    "lat": 33.6515,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood pocket park along the East Point / College Park border."
   }
 ]

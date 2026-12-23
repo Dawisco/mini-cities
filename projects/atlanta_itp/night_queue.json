@@ -25,6 +25,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_7"]
+    },
+    {
+      "id": "ring4_s47_gateway_college_park",
+      "description": "Render Outer Fringe Sector s_4_7 (Gateway Center Arena / ATL West Deck / Brandon Memorial Park / Jamestown Park), auto-stitch & build s_4_7 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_4_7"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_4_7"]
     }
   ]
 }

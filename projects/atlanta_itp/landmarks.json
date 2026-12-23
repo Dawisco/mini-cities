@@ -1930,5 +1930,77 @@
     "lat": 33.9001,
     "z_offset_m": 10.0,
     "description": "Independent Catholic college-preparatory campus off Ashford Dunwoody Road anchored by Hughes Spalding Stadium."
+  },
+  {
+    "id": "perimeter-mall",
+    "name": "Perimeter Mall",
+    "category": "landmark",
+    "lon": -84.3412,
+    "lat": 33.9237,
+    "z_offset_m": 10.0,
+    "description": "Major regional shopping mall anchoring the Dunwoody Perimeter Center commercial district."
+  },
+  {
+    "id": "three-ravinia-drive",
+    "name": "Three Ravinia Drive",
+    "category": "landmark",
+    "lon": -84.3349,
+    "lat": 33.9214,
+    "z_offset_m": 32.0,
+    "description": "135 m glass office tower rising above the wooded Ravinia corporate campus east of Ashford Dunwoody Road."
+  },
+  {
+    "id": "crowne-plaza-ravinia",
+    "name": "Crowne Plaza Atlanta Perimeter at Ravinia",
+    "category": "landmark",
+    "lon": -84.3378,
+    "lat": 33.9210,
+    "z_offset_m": 16.0,
+    "description": "Landmark hotel and conference center set amid the gardens and waterfalls of the Ravinia office park."
+  },
+  {
+    "id": "le-meridien-perimeter",
+    "name": "Le Méridien Atlanta Perimeter",
+    "category": "landmark",
+    "lon": -84.3386,
+    "lat": 33.9278,
+    "z_offset_m": 16.0,
+    "description": "High-rise Perimeter Center hotel positioned directly across from Perimeter Mall along Perimeter Center West."
+  },
+  {
+    "id": "murphey-candler-park",
+    "name": "Murphey Candler Park",
+    "category": "park",
+    "lon": -84.3248,
+    "lat": 33.9111,
+    "z_offset_m": 2.0,
+    "description": "DeKalb County's largest greenspace, spanning athletic fields, walking trails, picnic pavilions, and a swimming pool."
+  },
+  {
+    "id": "murphey-candler-lake",
+    "name": "Murphey Candler Lake",
+    "category": "park",
+    "lon": -84.3274,
+    "lat": 33.9170,
+    "z_offset_m": 2.0,
+    "description": "Scenic 22-acre urban lake ringed by shaded walking trails in the north half of Murphey Candler Park."
+  },
+  {
+    "id": "georgetown-park",
+    "name": "Georgetown Park",
+    "category": "park",
+    "lon": -84.3153,
+    "lat": 33.9266,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood Dunwoody greenspace off Chamblee Dunwoody Road adjacent to Georgetown Shopping Center."
+  },
+  {
+    "id": "skyline-park-dunwoody",
+    "name": "Skyline Park",
+    "category": "park",
+    "lon": -84.3150,
+    "lat": 33.9226,
+    "z_offset_m": 2.0,
+    "description": "Compact Dunwoody pocket park nestled along the Georgetown commercial corridor."
   }
 ]

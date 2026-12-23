@@ -7,5 +7,15 @@
   "batch_size": 6,
   "default_cutoff": "12:00",
   "require_ac_power": true,
-  "jobs": []
+  "jobs": [
+    {
+      "id": "ring4_s11_dunwoody_ravinia",
+      "description": "Render Outer Fringe Sector s_1_1 (Dunwoody / Perimeter Mall / Ravinia / Murphey Candler Park / Georgetown), auto-stitch & build s_1_1 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_1_1"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_1"]
+    }
+  ]
 }

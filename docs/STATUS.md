@@ -81,7 +81,7 @@
 ---
 
 ## 3. Next Concrete Steps
-1. **Night Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `12:00`):** `13` jobs queued (`s_1_1`: `14`, `s_3_7`: `6`, `s_4_7`: `23`, `s_5_7`: `18`, `s_3_1`: `41`, `s_2_1`: `45`, `s_4_1`: `10`, `s_0_3`: `59`, `s_0_2`: `24`, `s_0_4`: `45`, `s_0_5`: `3`, `s_6_3`: `50`, `s_6_2`: `3` — `341` cells total).
+1. **Night Queue (`MiniCities_NightBatch`, daily `23:00`, cutoff `05:00`):** `13` jobs queued (`s_1_1`: `14`, `s_3_7`: `6`, `s_4_7`: `23`, `s_5_7`: `18`, `s_3_1`: `41`, `s_2_1`: `45`, `s_4_1`: `10`, `s_0_3`: `59`, `s_0_2`: `24`, `s_0_4`: `45`, `s_0_5`: `3`, `s_6_3`: `50`, `s_6_2`: `3` — `341` cells total).
 2. **Next Candidate Work:**
    - Prep & queue remaining unprepped ITP sectors (`8` sectors, `221` active cells): east ring (`s_6_4` `64`, `s_6_5` `64`, `s_6_6` `48`), far east fringe (`s_7_3` `1`, `s_7_4` `20`, `s_7_5` `22`, `s_7_6` `1`), south fringe (`s_6_7` `1`).
    - Or trigger `MiniCities_NightBatch` / re-check live `/api/aircraft` 502 / Milestone 9 (dusk/night twin, extra style preset, second city).

@@ -13,7 +13,7 @@
       "description": "Render Outer Fringe Sector s_1_1 (Dunwoody / Perimeter Mall / Ravinia / Murphey Candler Park / Georgetown), auto-stitch & build s_1_1 traffic shard",
       "mode": "resume",
       "sectors": ["s_1_1"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_1_1"]
     },
@@ -22,7 +22,7 @@
       "description": "Render Outer Fringe Sector s_3_7 (Stone Hogan Park / Ferguson-Stone Cemetery), auto-stitch & build s_3_7 traffic shard",
       "mode": "resume",
       "sectors": ["s_3_7"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_7"]
     },
@@ -31,7 +31,7 @@
       "description": "Render Outer Fringe Sector s_4_7 (Gateway Center Arena / ATL West Deck / Brandon Memorial Park / Jamestown Park), auto-stitch & build s_4_7 traffic shard",
       "mode": "resume",
       "sectors": ["s_4_7"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_7"]
     },
@@ -40,7 +40,7 @@
       "description": "Render Outer Fringe Sector s_5_7 (ATL SkyTrain Gateway / Airport South hotels / Flat Rock Cemetery), auto-stitch & build s_5_7 traffic shard",
       "mode": "resume",
       "sectors": ["s_5_7"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_5_7"]
     },
@@ -49,7 +49,7 @@
       "description": "Render Outer Fringe Sector s_3_1 (Mercer University Atlanta / Embry Hills / Shallowford Park / Northwoods), auto-stitch & build s_3_1 traffic shard",
       "mode": "resume",
       "sectors": ["s_3_1"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_3_1"]
     },
@@ -58,7 +58,7 @@
       "description": "Render Outer Fringe Sector s_2_1 (Doraville MARTA / Assembly Atlanta Studios / Brook Park / Huntley Hills / North DeKalb Stadium), auto-stitch & build s_2_1 traffic shard",
       "mode": "resume",
       "sectors": ["s_2_1"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_2_1"]
     },
@@ -67,7 +67,7 @@
       "description": "Render Outer Fringe Sector s_4_1 (Northlake Mall / DeKalb Police & Fire HQ / Tucker Meridian), auto-stitch & build s_4_1 traffic shard",
       "mode": "resume",
       "sectors": ["s_4_1"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_4_1"]
     },
@@ -76,7 +76,7 @@
       "description": "Render Outer Fringe Sector s_0_3 (TK Elevator Tower / The Battery / Cobb Energy / Cobb Galleria / Chattahoochee Palisades), auto-stitch & build s_0_3 traffic shard",
       "mode": "resume",
       "sectors": ["s_0_3"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_3"]
     },
@@ -85,7 +85,7 @@
       "description": "Render Outer Fringe Sector s_0_2 (City Springs / Veterans Park / Arlington Memorial Park / Heritage Sandy Springs), auto-stitch & build s_0_2 traffic shard",
       "mode": "resume",
       "sectors": ["s_0_2"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_2"]
     },
@@ -94,7 +94,7 @@
       "description": "Render Outer Fringe Sector s_0_4 (Home Depot HQ / Vinings / Cumberland Center II / Overlook III / Shoupade Park), auto-stitch & build s_0_4 traffic shard",
       "mode": "resume",
       "sectors": ["s_0_4"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_4"]
     },
@@ -103,7 +103,7 @@
       "description": "Render Outer Fringe Sector s_0_5 (Flock Safety Plant GA / River Lake Park / Wilson Memorial), auto-stitch & build s_0_5 traffic shard",
       "mode": "resume",
       "sectors": ["s_0_5"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_5"]
     },
@@ -112,7 +112,7 @@
       "description": "Render East Ring Sector s_6_3 (Belvedere Park / Resthaven / Porter Sanford III / Columbia High / Rainbow Park), auto-stitch & build s_6_3 traffic shard",
       "mode": "resume",
       "sectors": ["s_6_3"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_6_3"]
     },

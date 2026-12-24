@@ -2677,5 +2677,32 @@
     "lat": 33.75487,
     "z_offset_m": 6.0,
     "description": "Historic church and cemetery along Midway Road in South DeKalb."
+  },
+  {
+    "id": "peace-baptist-church-redan",
+    "name": "Peace Baptist Church",
+    "category": "landmark",
+    "lon": -84.23527,
+    "lat": 33.75642,
+    "z_offset_m": 6.0,
+    "description": "Community church serving the Covington Highway and Redan corridor inside the east edge of I-285."
+  },
+  {
+    "id": "redan-village",
+    "name": "Redan Village",
+    "category": "landmark",
+    "lon": -84.23362,
+    "lat": 33.75951,
+    "z_offset_m": 6.0,
+    "description": "Local community landmark in the Redan corridor along the east I-285 perimeter."
+  },
+  {
+    "id": "decatur-all-nations-community-church",
+    "name": "Decatur All Nations Community Church",
+    "category": "landmark",
+    "lon": -84.23427,
+    "lat": 33.76826,
+    "z_offset_m": 6.0,
+    "description": "Community church anchoring the northern edge of the s_6_2 east-perimeter wedge."
   }
 ]

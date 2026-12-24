@@ -115,6 +115,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_6_3"]
+    },
+    {
+      "id": "ring4_s62_redan_edge",
+      "description": "Render East Ring Sector s_6_2 (Redan / Covington Hwy edge: Peace Baptist, Redan Village, Decatur All Nations), auto-stitch & build s_6_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_6_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_2"]
     }
   ]
 }

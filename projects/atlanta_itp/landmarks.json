@@ -2506,5 +2506,77 @@
     "lat": 33.91127,
     "z_offset_m": 6.0,
     "description": "Indoor ice skating and curling rink complex off Roswell Road just inside I-285."
+  },
+  {
+    "id": "home-depot-store-support-center",
+    "name": "Home Depot Store Support Center",
+    "category": "landmark",
+    "lon": -84.48158,
+    "lat": 33.86543,
+    "z_offset_m": 18.0,
+    "description": "Global headquarters campus of The Home Depot along Paces Ferry Road in Vinings."
+  },
+  {
+    "id": "cumberland-center-ii",
+    "name": "Cumberland Center II",
+    "category": "landmark",
+    "lon": -84.46518,
+    "lat": 33.87701,
+    "z_offset_m": 45.0,
+    "description": "Prominent 91 m high-rise office tower overlooking the Cumberland / Vinings corridor near I-285."
+  },
+  {
+    "id": "overlook-iii",
+    "name": "Overlook III",
+    "category": "landmark",
+    "lon": -84.46899,
+    "lat": 33.86768,
+    "z_offset_m": 42.0,
+    "description": "86 m landmark office tower perched along Paces Ferry Road in Vinings."
+  },
+  {
+    "id": "aberdeen-at-paces-ferry",
+    "name": "The Aberdeen at Paces Ferry",
+    "category": "landmark",
+    "lon": -84.47473,
+    "lat": 33.86468,
+    "z_offset_m": 30.0,
+    "description": "High-rise residential tower overlooking Vinings Jubilee and the Chattahoochee River valley."
+  },
+  {
+    "id": "vinings-library",
+    "name": "Vinings Library",
+    "category": "landmark",
+    "lon": -84.46526,
+    "lat": 33.86428,
+    "z_offset_m": 6.0,
+    "description": "Cobb County public library branch serving the Vinings community."
+  },
+  {
+    "id": "shoupade-park",
+    "name": "Shoupade Park",
+    "category": "park",
+    "lon": -84.49124,
+    "lat": 33.83690,
+    "z_offset_m": 2.0,
+    "description": "Historic Civil War earthworks park preserving a surviving River Line shoupade fortification."
+  },
+  {
+    "id": "trolley-line-park",
+    "name": "Trolley Line Park",
+    "category": "park",
+    "lon": -84.48187,
+    "lat": 33.83963,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park along the historic streetcar corridor near Atlanta Road in Vinings."
+  },
+  {
+    "id": "collins-springs-cemetery",
+    "name": "Collins Springs Cemetery",
+    "category": "park",
+    "lon": -84.48168,
+    "lat": 33.83724,
+    "z_offset_m": 2.0,
+    "description": "Historic Collins Springs Primitive Baptist Church Cemetery near Vinings and Smyrna."
   }
 ]

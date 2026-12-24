@@ -88,6 +88,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_2"]
+    },
+    {
+      "id": "ring4_s04_vinings_home_depot",
+      "description": "Render Outer Fringe Sector s_0_4 (Home Depot HQ / Vinings / Cumberland Center II / Overlook III / Shoupade Park), auto-stitch & build s_0_4 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_0_4"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_4"]
     }
   ]
 }

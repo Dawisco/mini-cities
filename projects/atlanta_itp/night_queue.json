@@ -106,6 +106,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_5"]
+    },
+    {
+      "id": "ring4_s63_belvedere_rainbow",
+      "description": "Render East Ring Sector s_6_3 (Belvedere Park / Resthaven / Porter Sanford III / Columbia High / Rainbow Park), auto-stitch & build s_6_3 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_6_3"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_3"]
     }
   ]
 }

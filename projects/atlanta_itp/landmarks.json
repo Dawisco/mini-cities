@@ -2605,5 +2605,77 @@
     "lat": 33.82517,
     "z_offset_m": 6.0,
     "description": "Local church serving the Smyrna / I-285 west perimeter corridor."
+  },
+  {
+    "id": "resthaven-memorial-gardens",
+    "name": "Resthaven Memorial Gardens",
+    "category": "park",
+    "lon": -84.27622,
+    "lat": 33.72502,
+    "z_offset_m": 2.0,
+    "description": "Large historic 29-acre memorial cemetery along Candler Road in South DeKalb."
+  },
+  {
+    "id": "belvedere-park",
+    "name": "Belvedere Park",
+    "category": "park",
+    "lon": -84.27048,
+    "lat": 33.74057,
+    "z_offset_m": 2.0,
+    "description": "Major 19-acre neighborhood park serving Belvedere Park in DeKalb County."
+  },
+  {
+    "id": "shoal-creek-park-ii",
+    "name": "Shoal Creek Park II",
+    "category": "park",
+    "lon": -84.26815,
+    "lat": 33.73715,
+    "z_offset_m": 2.0,
+    "description": "Wooded creekside park along Shoal Creek near Glenwood Hills."
+  },
+  {
+    "id": "meadowdale-park",
+    "name": "Meadowdale Park",
+    "category": "park",
+    "lon": -84.24327,
+    "lat": 33.73889,
+    "z_offset_m": 2.0,
+    "description": "Community greenspace and walking park in South DeKalb near I-285."
+  },
+  {
+    "id": "porter-sanford-iii-center",
+    "name": "Porter Sanford III Performing Arts Center",
+    "category": "landmark",
+    "lon": -84.25932,
+    "lat": 33.70999,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County performing arts venue and community center on Rainbow Drive."
+  },
+  {
+    "id": "columbia-high-school",
+    "name": "Columbia High School",
+    "category": "landmark",
+    "lon": -84.25023,
+    "lat": 33.72793,
+    "z_offset_m": 8.0,
+    "description": "Historic DeKalb County public high school along Columbia Drive."
+  },
+  {
+    "id": "rainbow-park-dekalb",
+    "name": "Rainbow Park",
+    "category": "park",
+    "lon": -84.25891,
+    "lat": 33.71019,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park along Rainbow Drive adjacent to the Porter Sanford III Center."
+  },
+  {
+    "id": "midway-presbyterian-church",
+    "name": "Midway Presbyterian Church",
+    "category": "landmark",
+    "lon": -84.25164,
+    "lat": 33.75487,
+    "z_offset_m": 6.0,
+    "description": "Historic church and cemetery along Midway Road in South DeKalb."
   }
 ]

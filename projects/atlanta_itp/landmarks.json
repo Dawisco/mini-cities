@@ -2578,5 +2578,32 @@
     "lat": 33.83724,
     "z_offset_m": 2.0,
     "description": "Historic Collins Springs Primitive Baptist Church Cemetery near Vinings and Smyrna."
+  },
+  {
+    "id": "flock-safety-plant-ga",
+    "name": "Flock Safety Plant GA",
+    "category": "landmark",
+    "lon": -84.49788,
+    "lat": 33.81678,
+    "z_offset_m": 10.0,
+    "description": "Flock Safety manufacturing facility in the River Lake / South Cobb corridor inside I-285."
+  },
+  {
+    "id": "river-lake-park-smyrna",
+    "name": "River Lake Park",
+    "category": "park",
+    "lon": -84.50004,
+    "lat": 33.81786,
+    "z_offset_m": 2.0,
+    "description": "Park and greenspace area along South Cobb Drive near the I-285 west perimeter."
+  },
+  {
+    "id": "wilson-memorial-baptist-church",
+    "name": "Wilson Memorial Baptist Church",
+    "category": "landmark",
+    "lon": -84.49473,
+    "lat": 33.82517,
+    "z_offset_m": 6.0,
+    "description": "Local church serving the Smyrna / I-285 west perimeter corridor."
   }
 ]

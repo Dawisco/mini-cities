@@ -97,6 +97,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_4"]
+    },
+    {
+      "id": "ring4_s05_south_cobb_edge",
+      "description": "Render Outer Fringe Sector s_0_5 (Flock Safety Plant GA / River Lake Park / Wilson Memorial), auto-stitch & build s_0_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_0_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_5"]
     }
   ]
 }

@@ -2434,5 +2434,77 @@
     "lat": 33.87026,
     "z_offset_m": 2.0,
     "description": "Popular riverfront trailhead and boat launch on the Chattahoochee River in Vinings."
+  },
+  {
+    "id": "city-green-city-springs",
+    "name": "City Green at City Springs",
+    "category": "park",
+    "lon": -84.38087,
+    "lat": 33.92430,
+    "z_offset_m": 2.0,
+    "description": "Civic lawn and public gathering green anchoring downtown Sandy Springs' City Springs district."
+  },
+  {
+    "id": "veterans-park-sandy-springs",
+    "name": "Veterans Park",
+    "category": "park",
+    "lon": -84.37859,
+    "lat": 33.92453,
+    "z_offset_m": 2.0,
+    "description": "Memorial park featuring a fountain and reflecting plaza directly across Roswell Road from City Springs."
+  },
+  {
+    "id": "arlington-memorial-park",
+    "name": "Arlington Memorial Park",
+    "category": "park",
+    "lon": -84.39217,
+    "lat": 33.92234,
+    "z_offset_m": 2.0,
+    "description": "Expansive wooded memorial cemetery spanning rolling hills along Mount Vernon Highway in Sandy Springs."
+  },
+  {
+    "id": "heritage-sandy-springs-museum",
+    "name": "Heritage Sandy Springs Museum",
+    "category": "landmark",
+    "lon": -84.38224,
+    "lat": 33.92214,
+    "z_offset_m": 6.0,
+    "description": "Historic Williams-Payne House museum and park preserving Sandy Springs' natural springs and local history."
+  },
+  {
+    "id": "sandy-springs-library",
+    "name": "Sandy Springs Library",
+    "category": "landmark",
+    "lon": -84.37444,
+    "lat": 33.92420,
+    "z_offset_m": 8.0,
+    "description": "Fulton County regional public library branch serving central Sandy Springs inside I-285."
+  },
+  {
+    "id": "northside-tower",
+    "name": "Northside Tower",
+    "category": "landmark",
+    "lon": -84.37833,
+    "lat": 33.92009,
+    "z_offset_m": 20.0,
+    "description": "Mid-rise office tower along Roswell Road near Hammond Drive in Sandy Springs."
+  },
+  {
+    "id": "allen-road-park",
+    "name": "Allen Road Park",
+    "category": "park",
+    "lon": -84.38591,
+    "lat": 33.91316,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park and walking path along Allen Road in Sandy Springs."
+  },
+  {
+    "id": "center-ice-arena-sandy-springs",
+    "name": "Center Ice Arena",
+    "category": "landmark",
+    "lon": -84.38057,
+    "lat": 33.91127,
+    "z_offset_m": 6.0,
+    "description": "Indoor ice skating and curling rink complex off Roswell Road just inside I-285."
   }
 ]

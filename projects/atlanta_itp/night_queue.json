@@ -79,6 +79,15 @@
       "auto_stitch": true,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_0_3"]
+    },
+    {
+      "id": "ring4_s02_sandy_springs",
+      "description": "Render Outer Fringe Sector s_0_2 (City Springs / Veterans Park / Arlington Memorial Park / Heritage Sandy Springs), auto-stitch & build s_0_2 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_0_2"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_2"]
     }
   ]
 }

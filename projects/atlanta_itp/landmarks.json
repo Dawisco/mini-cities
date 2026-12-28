@@ -3064,5 +3064,14 @@
     "lat": 33.63945,
     "z_offset_m": 8.0,
     "description": "Community church and sanctuary along the Conley corridor just inside the southeast arc of I-285."
+  },
+  {
+    "id": "funtime-bowl-forest-park",
+    "name": "Funtime Bowl",
+    "category": "landmark",
+    "lon": -84.35424,
+    "lat": 33.62216,
+    "z_offset_m": 8.0,
+    "description": "Classic 24-lane community bowling center operating for decades along Jonesboro Road in Forest Park."
   }
 ]

@@ -2767,5 +2767,77 @@
     "lat": 33.67809,
     "z_offset_m": 2.0,
     "description": "52-acre landscaped memorial cemetery along River Road near Panthersville."
+  },
+  {
+    "id": "constitution-lakes-park",
+    "name": "Constitution Lakes Park",
+    "category": "park",
+    "lon": -84.34039,
+    "lat": 33.68134,
+    "z_offset_m": 2.0,
+    "description": "125-acre DeKalb County wetland park and boardwalk preserve formed from historic brickyard clay pits."
+  },
+  {
+    "id": "dolls-head-trail",
+    "name": "Doll's Head Trail",
+    "category": "park",
+    "lon": -84.33652,
+    "lat": 33.68162,
+    "z_offset_m": 2.0,
+    "description": "Famous folk-art nature trail winding through the wooded wetlands of Constitution Lakes Park."
+  },
+  {
+    "id": "atlanta-expo-center-north",
+    "name": "Atlanta Expo Center North",
+    "category": "landmark",
+    "lon": -84.36612,
+    "lat": 33.65581,
+    "z_offset_m": 8.0,
+    "description": "Major exhibition hall and monthly antique market venue along Jonesboro Road near I-285."
+  },
+  {
+    "id": "atlanta-southside-sports-complex",
+    "name": "Atlanta Southside Sports Complex",
+    "category": "park",
+    "lon": -84.36598,
+    "lat": 33.66248,
+    "z_offset_m": 2.0,
+    "description": "Multi-field athletics and recreation complex serving South Atlanta and the Forest Park corridor."
+  },
+  {
+    "id": "forest-hills-memorial-gardens",
+    "name": "Forest Hills Memorial Gardens",
+    "category": "park",
+    "lon": -84.36567,
+    "lat": 33.64098,
+    "z_offset_m": 2.0,
+    "description": "30-acre landscaped memorial cemetery along Jonesboro Road in Forest Park."
+  },
+  {
+    "id": "san-felipe-de-jesus-catholic-church",
+    "name": "San Felipe de Jesus Catholic Church",
+    "category": "landmark",
+    "lon": -84.35914,
+    "lat": 33.63942,
+    "z_offset_m": 12.0,
+    "description": "Prominent Catholic parish church serving Forest Park just inside the south arc of I-285."
+  },
+  {
+    "id": "conley-road-park",
+    "name": "Conley Road Park",
+    "category": "park",
+    "lon": -84.34820,
+    "lat": 33.64264,
+    "z_offset_m": 2.0,
+    "description": "Neighborhood park along Conley Road near the Forest Park / Conley corridor."
+  },
+  {
+    "id": "wat-lao-buddha-phothisaram",
+    "name": "Wat Lao Buddha Phothisaram",
+    "category": "landmark",
+    "lon": -84.32331,
+    "lat": 33.65080,
+    "z_offset_m": 8.0,
+    "description": "Laotian Buddhist temple and community grounds in Conley just inside I-285."
   }
 ]

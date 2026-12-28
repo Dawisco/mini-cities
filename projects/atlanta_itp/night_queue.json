@@ -13,9 +13,18 @@
       "description": "Render East Ring Sector s_6_4 (Gresham Park / Intrenchment Creek / GSU Perimeter Decatur / GBI HQ / Panthersville), auto-stitch & build s_6_4 traffic shard",
       "mode": "resume",
       "sectors": ["s_6_4"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_6_4"]
+    },
+    {
+      "id": "ring4_s65_constitution_lakes_expo",
+      "description": "Render East Ring Sector s_6_5 (Constitution Lakes / Doll's Head Trail / Atlanta Expo Center / Forest Park North), auto-stitch & build s_6_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_6_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_5"]
     }
   ]
 }

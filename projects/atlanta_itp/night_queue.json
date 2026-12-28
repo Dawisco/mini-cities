@@ -31,9 +31,18 @@
       "description": "Render East Ring Sector s_6_6 (Forest Park / Airport East / Bill Lee Park / Atlanta Tech South), auto-stitch & build s_6_6 traffic shard",
       "mode": "resume",
       "sectors": ["s_6_6"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_6_6"]
+    },
+    {
+      "id": "ring4_s67_airport_cargo_tip",
+      "description": "Render South Fringe Sector s_6_7 (Airport South Cargo Tip, 1 active cell; completes x=6 & y=7), auto-stitch & build s_6_7 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_6_7"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_7"]
     }
   ]
 }

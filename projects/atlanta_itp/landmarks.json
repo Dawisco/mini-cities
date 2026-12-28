@@ -2704,5 +2704,77 @@
     "lat": 33.76826,
     "z_offset_m": 6.0,
     "description": "Community church anchoring the northern edge of the s_6_2 east-perimeter wedge."
+  },
+  {
+    "id": "gresham-park",
+    "name": "Gresham Park",
+    "category": "park",
+    "lon": -84.31302,
+    "lat": 33.69385,
+    "z_offset_m": 2.0,
+    "description": "Major 172-acre DeKalb County park with athletic fields, wooded trails, and recreation center in Gresham Park."
+  },
+  {
+    "id": "intrenchment-creek-greenspace",
+    "name": "Intrenchment Creek Greenspace",
+    "category": "park",
+    "lon": -84.32618,
+    "lat": 33.69276,
+    "z_offset_m": 2.0,
+    "description": "141-acre protected wooded greenspace and trail corridor along Intrenchment Creek in South DeKalb."
+  },
+  {
+    "id": "south-dekalb-mall",
+    "name": "South DeKalb Mall",
+    "category": "landmark",
+    "lon": -84.27493,
+    "lat": 33.70865,
+    "z_offset_m": 8.0,
+    "description": "Regional shopping center (The Gallery at South DeKalb) at Candler Road and I-20."
+  },
+  {
+    "id": "gsu-perimeter-decatur-campus",
+    "name": "GSU Perimeter College - Decatur Campus",
+    "category": "landmark",
+    "lon": -84.27504,
+    "lat": 33.68889,
+    "z_offset_m": 10.0,
+    "description": "Georgia State University Perimeter College campus anchoring Panthersville along Clifton Springs Road."
+  },
+  {
+    "id": "gbi-headquarters",
+    "name": "Georgia Bureau of Investigation Headquarters",
+    "category": "landmark",
+    "lon": -84.27289,
+    "lat": 33.69282,
+    "z_offset_m": 12.0,
+    "description": "Statewide headquarters and crime lab campus of the Georgia Bureau of Investigation on Panthersville Road."
+  },
+  {
+    "id": "panthersville-stadium",
+    "name": "Panthersville Stadium",
+    "category": "landmark",
+    "lon": -84.28153,
+    "lat": 33.68975,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County athletics stadium and sports complex serving Panthersville and South DeKalb."
+  },
+  {
+    "id": "sugar-creek-golf-course",
+    "name": "Sugar Creek Golf Course",
+    "category": "park",
+    "lon": -84.29992,
+    "lat": 33.68837,
+    "z_offset_m": 2.0,
+    "description": "Public 18-hole DeKalb County golf course and tennis center along Clifton Springs Road."
+  },
+  {
+    "id": "kennedy-memorial-gardens",
+    "name": "Kennedy Memorial Gardens",
+    "category": "park",
+    "lon": -84.28950,
+    "lat": 33.67809,
+    "z_offset_m": 2.0,
+    "description": "52-acre landscaped memorial cemetery along River Road near Panthersville."
   }
 ]

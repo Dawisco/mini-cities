@@ -4,7 +4,7 @@
     "name": "Centennial Olympic Park",
     "category": "park",
     "lon": -84.3932,
-    "lat": 33.7600,
+    "lat": 33.76,
     "z_offset_m": 2.0,
     "description": "22-acre downtown greenspace built for the 1996 Summer Olympics, anchored by the interactive Fountain of Rings."
   },
@@ -87,7 +87,7 @@
     "name": "AmericasMart Atlanta",
     "category": "landmark",
     "lon": -84.3894,
-    "lat": 33.7610,
+    "lat": 33.761,
     "z_offset_m": 65.0,
     "description": "Multi-building wholesale trade center dominating three full blocks east of Centennial Olympic Park."
   },
@@ -105,7 +105,7 @@
     "id": "peachtree-center",
     "name": "Peachtree Center",
     "category": "landmark",
-    "lon": -84.3870,
+    "lon": -84.387,
     "lat": 33.7602,
     "z_offset_m": 110.0,
     "description": "Portman-designed cluster of downtown office towers, skybridges, and MARTA transit access along Peachtree Street."
@@ -179,7 +179,7 @@
     "name": "Georgia State Capitol",
     "category": "landmark",
     "lon": -84.3882,
-    "lat": 33.7490,
+    "lat": 33.749,
     "z_offset_m": 55.0,
     "description": "1889 neoclassical statehouse topped by a landmark gold-leafed dome."
   },
@@ -188,7 +188,7 @@
     "name": "Atlanta City Hall",
     "category": "landmark",
     "lon": -84.3903,
-    "lat": 33.7490,
+    "lat": 33.749,
     "z_offset_m": 45.0,
     "description": "1930 Art Deco municipal tower on Trinity Avenue across from the Georgia State Capitol."
   },
@@ -260,7 +260,7 @@
     "id": "mlk-historic-park",
     "name": "MLK Jr. National Historical Park",
     "category": "landmark",
-    "lon": -84.3730,
+    "lon": -84.373,
     "lat": 33.7553,
     "z_offset_m": 14.0,
     "description": "Sweet Auburn landmark encompassing Dr. Martin Luther King Jr.'s birth home, The King Center, and historic Ebenezer Baptist Church."
@@ -342,7 +342,7 @@
     "name": "The Works (Chattahoochee Food Works)",
     "category": "landmark",
     "lon": -84.4286,
-    "lat": 33.8030,
+    "lat": 33.803,
     "z_offset_m": 10.0,
     "description": "80-acre adaptive-reuse Upper Westside district anchored by Chattahoochee Food Works, breweries, and greenspace."
   },
@@ -368,7 +368,7 @@
     "id": "king-plow-arts-center",
     "name": "King Plow Arts Center (Terminal West)",
     "category": "landmark",
-    "lon": -84.4160,
+    "lon": -84.416,
     "lat": 33.7818,
     "z_offset_m": 12.0,
     "description": "Historic 1902 brick plow foundry converted into art studios, galleries, theater space, and live music venue Terminal West."
@@ -414,7 +414,7 @@
     "name": "Arthur M. Blank Hospital",
     "category": "landmark",
     "lon": -84.3307,
-    "lat": 33.8310,
+    "lat": 33.831,
     "z_offset_m": 26.0,
     "description": "Flagship Children's Healthcare of Atlanta pediatric hospital campus at North Druid Hills Road and I-85."
   },
@@ -477,7 +477,7 @@
     "name": "Emory University",
     "category": "landmark",
     "lon": -84.3226,
-    "lat": 33.7930,
+    "lat": 33.793,
     "z_offset_m": 20.0,
     "description": "Historic Druid Hills research university and Emory University Hospital campus anchored by marble quadrangles and wooded ravines."
   },
@@ -611,7 +611,7 @@
     "id": "john-a-white-park",
     "name": "John A. White Park & Golf Course",
     "category": "park",
-    "lon": -84.4480,
+    "lon": -84.448,
     "lat": 33.7299,
     "z_offset_m": 2.0,
     "description": "100-acre Southwest Atlanta greenspace featuring a historic 9-hole public golf course, wooded trails, and outdoor pool."
@@ -639,7 +639,7 @@
     "name": "3344 Peachtree (Sovereign)",
     "category": "landmark",
     "lon": -84.3686,
-    "lat": 33.8470,
+    "lat": 33.847,
     "z_offset_m": 140.0,
     "height_ft": 665,
     "description": "Tallest skyscraper in Buckhead (665 ft), crowned by an angled glass-and-concrete arch above Peachtree Road."
@@ -669,7 +669,7 @@
     "lon": -84.3871,
     "lat": 33.8308,
     "z_offset_m": 20.0,
-    "description": "Landmark Gothic Revival Episcopal cathedral overlooking Peachtree Road in Peachtree Heights."
+    "description": "Historic Episcopal parish (founded 1846) and landmark Gothic Revival cathedral overlooking Peachtree Road in Peachtree Heights."
   },
   {
     "id": "lindbergh-center",
@@ -685,7 +685,7 @@
     "name": "Lenox Park",
     "category": "park",
     "lon": -84.3452,
-    "lat": 33.8480,
+    "lat": 33.848,
     "z_offset_m": 2.0,
     "description": "Tree-lined lakefront park and walking trail loop bordering the Lenox business campus on the eastern edge of Buckhead."
   },
@@ -712,7 +712,7 @@
     "name": "Bankhead Seafood",
     "category": "landmark",
     "lon": -84.4417,
-    "lat": 33.7730,
+    "lat": 33.773,
     "z_offset_m": 10.0,
     "description": "Beloved 1968 Westside culinary institution on Donald Lee Hollowell Parkway, revived by Atlanta hip-hop icons T.I. and Killer Mike."
   },
@@ -738,7 +738,7 @@
     "id": "anderson-park",
     "name": "Anderson Park",
     "category": "park",
-    "lon": -84.4540,
+    "lon": -84.454,
     "lat": 33.7574,
     "z_offset_m": 2.0,
     "description": "52-acre Westside greenspace and ballfield complex serving Dixie Hills and surrounding historic neighborhoods."
@@ -756,7 +756,7 @@
     "id": "ct-martin-recreation-center",
     "name": "C.T. Martin Natatorium & Recreation Center",
     "category": "landmark",
-    "lon": -84.4920,
+    "lon": -84.492,
     "lat": 33.7541,
     "z_offset_m": 12.0,
     "description": "Major Adamsville civic recreation complex and indoor natatorium along Martin Luther King Jr. Drive."
@@ -810,7 +810,7 @@
     "id": "lakewood-amphitheatre",
     "name": "Cellairis Amphitheatre at Lakewood",
     "category": "landmark",
-    "lon": -84.3960,
+    "lon": -84.396,
     "lat": 33.7041,
     "z_offset_m": 14.0,
     "description": "Iconic 19,000-seat outdoor concert amphitheater in Lakewood Heights beside historic Lakewood Fairgrounds and EUE/Screen Gems Studios."
@@ -928,7 +928,7 @@
     "name": "College Park City Hall & Historic Auditorium",
     "category": "landmark",
     "lon": -84.4499,
-    "lat": 33.6560,
+    "lat": 33.656,
     "z_offset_m": 12.0,
     "description": "1930s WPA-era civic auditorium and municipal square anchoring Georgia's fourth-largest National Register historic district."
   },
@@ -945,7 +945,7 @@
     "id": "woodward-academy",
     "name": "Woodward Academy",
     "category": "landmark",
-    "lon": -84.4420,
+    "lon": -84.442,
     "lat": 33.6627,
     "z_offset_m": 16.0,
     "description": "Historic 1900 Main Campus in College Park — one of the largest independent college-preparatory academies in the United States."
@@ -972,7 +972,7 @@
     "id": "sykes-park",
     "name": "Sykes Park",
     "category": "park",
-    "lon": -84.4720,
+    "lon": -84.472,
     "lat": 33.6679,
     "z_offset_m": 2.0,
     "description": "Wooded 40-acre East Point park featuring shaded singletrack mountain biking trails, pavilions, and neighborhood greenspace."
@@ -981,7 +981,7 @@
     "id": "usp-atlanta",
     "name": "United States Penitentiary, Atlanta",
     "category": "landmark",
-    "lon": -84.3680,
+    "lon": -84.368,
     "lat": 33.7123,
     "z_offset_m": 22.0,
     "description": "Historic 1902 granite Beaux-Arts federal penitentiary along McDonough Boulevard, one of the oldest federal prisons in the United States."
@@ -999,7 +999,7 @@
     "id": "south-bend-park",
     "name": "South Bend Park",
     "category": "park",
-    "lon": -84.3870,
+    "lon": -84.387,
     "lat": 33.6986,
     "z_offset_m": 2.0,
     "description": "76-acre Southside park featuring wooded hills, the South Bend Center for Art and Culture, dog park, and neighborhood trails."
@@ -1044,7 +1044,7 @@
     "id": "southside-park",
     "name": "Southside Park",
     "category": "park",
-    "lon": -84.3710,
+    "lon": -84.371,
     "lat": 33.6613,
     "z_offset_m": 2.0,
     "description": "212-acre wooded Southside recreation hub with miles of singletrack mountain biking trails, ballfields, and nature paths."
@@ -1063,7 +1063,7 @@
     "name": "DeKalb Memorial Park",
     "category": "park",
     "lon": -84.3296,
-    "lat": 33.7430,
+    "lat": 33.743,
     "z_offset_m": 2.0,
     "description": "24-acre wooded neighborhood park along Wilkinson Drive between Kirkwood and East Lake featuring tennis courts, ballfields, and playgrounds."
   },
@@ -1297,7 +1297,7 @@
     "name": "Clarkston City Hall",
     "category": "landmark",
     "lon": -84.2394,
-    "lat": 33.8090,
+    "lat": 33.809,
     "z_offset_m": 8.0,
     "description": "Civic heart of Clarkston along East Ponce de Leon Avenue, celebrated as one of the most diverse square miles in America."
   },
@@ -1341,7 +1341,7 @@
     "id": "clyde-shepherd-nature-preserve",
     "name": "Clyde Shepherd Nature Preserve",
     "category": "park",
-    "lon": -84.2830,
+    "lon": -84.283,
     "lat": 33.8069,
     "z_offset_m": 2.0,
     "description": "28-acre wetlands and woodland sanctuary in Decatur preserving beaver ponds, boardwalk trails, and migratory bird habitat."
@@ -1377,7 +1377,7 @@
     "id": "patel-plaza",
     "name": "Patel Plaza",
     "category": "landmark",
-    "lon": -84.2810,
+    "lon": -84.281,
     "lat": 33.7975,
     "z_offset_m": 8.0,
     "description": "Vibrant South Asian shopping and dining hub on Church Street anchored by Patel Brothers grocery and specialty eateries."
@@ -1449,7 +1449,7 @@
     "id": "ben-hill-park",
     "name": "Ben Hill Park & Rec Center",
     "category": "park",
-    "lon": -84.5130,
+    "lon": -84.513,
     "lat": 33.6887,
     "z_offset_m": 2.0,
     "description": "Neighborhood park and recreation complex anchoring Southwest Atlanta's Ben Hill community with ballfields, courts, and green space."
@@ -1477,7 +1477,7 @@
     "name": "DeKalb-Peachtree Airport (PDK)",
     "category": "landmark",
     "lon": -84.3013,
-    "lat": 33.8750,
+    "lat": 33.875,
     "z_offset_m": 12.0,
     "description": "Georgia's second-busiest airport, serving general aviation, corporate jets, and historic flight operations northeast of Brookhaven in Chamblee."
   },
@@ -1522,7 +1522,7 @@
     "name": "Capital City Club (Brookhaven)",
     "category": "park",
     "lon": -84.3492,
-    "lat": 33.8650,
+    "lat": 33.865,
     "z_offset_m": 2.0,
     "description": "Historic 1912 country club and championship golf course anchoring the tree-lined Historic Brookhaven neighborhood."
   },
@@ -1530,7 +1530,7 @@
     "id": "ashford-park",
     "name": "Ashford Park",
     "category": "park",
-    "lon": -84.3260,
+    "lon": -84.326,
     "lat": 33.8755,
     "z_offset_m": 2.0,
     "description": "Neighborhood park off Redding Road featuring a splash pad, tennis courts, playground, and shaded picnic pavilions."
@@ -1576,7 +1576,7 @@
     "name": "Cascade Golf Center",
     "category": "park",
     "lon": -84.5045,
-    "lat": 33.7210,
+    "lat": 33.721,
     "z_offset_m": 2.0,
     "description": "Popular driving range and practice golf facility tucked along the Cascade Road corridor near I-285."
   },
@@ -1594,7 +1594,7 @@
     "name": "Adamsville-Collier Heights Library",
     "category": "landmark",
     "lon": -84.5002,
-    "lat": 33.7550,
+    "lat": 33.755,
     "z_offset_m": 8.0,
     "description": "Modern Fulton County library branch on Martin Luther King Jr. Drive serving Adamsville and Collier Heights."
   },
@@ -1611,7 +1611,7 @@
     "id": "atlanta-fire-station-9",
     "name": "Atlanta Fire Rescue Station 9",
     "category": "landmark",
-    "lon": -84.5020,
+    "lon": -84.502,
     "lat": 33.7579,
     "z_offset_m": 8.0,
     "description": "Historic Westside fire station serving Adamsville and Collier Heights near I-285."
@@ -1647,8 +1647,8 @@
     "id": "hollywood-cemetery",
     "name": "Hollywood Cemetery",
     "category": "park",
-    "lon": -84.4680,
-    "lat": 33.7930,
+    "lon": -84.468,
+    "lat": 33.793,
     "z_offset_m": 2.0,
     "description": "Historic 19th-century garden cemetery in Northwest Atlanta shaded by mature oaks and winding drives."
   },
@@ -1657,7 +1657,7 @@
     "name": "Coretta Scott King Academy",
     "category": "landmark",
     "lon": -84.4802,
-    "lat": 33.7890,
+    "lat": 33.789,
     "z_offset_m": 10.0,
     "description": "Atlanta Public Schools single-gender academy for grades 6–12 sharing a Northwest Atlanta campus with B.E.S.T. Academy."
   },
@@ -1720,7 +1720,7 @@
     "name": "Crest Lawn Memorial Park",
     "category": "park",
     "lon": -84.4429,
-    "lat": 33.8090,
+    "lat": 33.809,
     "z_offset_m": 2.0,
     "description": "Expansive 200-acre hillside memorial park and cemetery overlooking Marietta Boulevard in Northwest Atlanta."
   },
@@ -1791,7 +1791,7 @@
     "id": "chastain-park-golf-course",
     "name": "Chastain Park & Golf Course",
     "category": "park",
-    "lon": -84.3910,
+    "lon": -84.391,
     "lat": 33.8685,
     "z_offset_m": 2.0,
     "description": "268-acre North Buckhead park—Atlanta's largest—home to a public 18-hole golf course, walking trails, and amphitheater."
@@ -1815,29 +1815,11 @@
     "description": "30-acre urban ecological preserve along Roswell Road protecting wetlands, woodlands, and the Blueway Trail."
   },
   {
-    "id": "church-of-the-apostles",
-    "name": "The Church of The Apostles",
-    "category": "landmark",
-    "lon": -84.4299,
-    "lat": 33.8527,
-    "z_offset_m": 32.0,
-    "description": "Prominent 32-meter sanctuary and campus overlooking I-75 and Northside Parkway in Northwest Buckhead."
-  },
-  {
-    "id": "holy-spirit-catholic-church",
-    "name": "Holy Spirit Catholic Church",
-    "category": "landmark",
-    "lon": -84.4115,
-    "lat": 33.8775,
-    "z_offset_m": 23.0,
-    "description": "Landmark Catholic parish and preparatory school campus nestled in the wooded hills of Mount Paran."
-  },
-  {
     "id": "pace-academy",
     "name": "Pace Academy",
     "category": "landmark",
     "lon": -84.4171,
-    "lat": 33.8490,
+    "lat": 33.849,
     "z_offset_m": 10.0,
     "description": "Independent K-12 college-preparatory campus on West Paces Ferry Road featuring the Arthur M. Blank Upper School."
   },
@@ -1864,7 +1846,7 @@
     "name": "King Tower (Concourse V)",
     "category": "landmark",
     "lon": -84.3546,
-    "lat": 33.9170,
+    "lat": 33.917,
     "z_offset_m": 173.7,
     "description": "570-foot postmodern office tower at Concourse Corporate Center, crowned by its signature white pyramid spire."
   },
@@ -1890,7 +1872,7 @@
     "id": "emory-saint-josephs-hospital",
     "name": "Emory Saint Joseph's Hospital",
     "category": "landmark",
-    "lon": -84.3490,
+    "lon": -84.349,
     "lat": 33.9085,
     "z_offset_m": 18.0,
     "description": "Atlanta's oldest hospital, anchoring the Pill Hill medical district along Peachtree Dunwoody Road."
@@ -1908,7 +1890,7 @@
     "id": "lynwood-park",
     "name": "Lynwood Park",
     "category": "park",
-    "lon": -84.3460,
+    "lon": -84.346,
     "lat": 33.8874,
     "z_offset_m": 2.0,
     "description": "Historic Brookhaven neighborhood park and recreation center featuring ball fields, trails, and community pool."
@@ -1954,7 +1936,7 @@
     "name": "Crowne Plaza Atlanta Perimeter at Ravinia",
     "category": "landmark",
     "lon": -84.3378,
-    "lat": 33.9210,
+    "lat": 33.921,
     "z_offset_m": 16.0,
     "description": "Landmark hotel and conference center set amid the gardens and waterfalls of the Ravinia office park."
   },
@@ -1981,7 +1963,7 @@
     "name": "Murphey Candler Lake",
     "category": "park",
     "lon": -84.3274,
-    "lat": 33.9170,
+    "lat": 33.917,
     "z_offset_m": 2.0,
     "description": "Scenic 22-acre urban lake ringed by shaded walking trails in the north half of Murphey Candler Park."
   },
@@ -1998,7 +1980,7 @@
     "id": "skyline-park-dunwoody",
     "name": "Skyline Park",
     "category": "park",
-    "lon": -84.3150,
+    "lon": -84.315,
     "lat": 33.9226,
     "z_offset_m": 2.0,
     "description": "Compact Dunwoody pocket park nestled along the Georgetown commercial corridor."
@@ -2107,7 +2089,7 @@
     "name": "Renaissance Atlanta Airport Gateway Hotel",
     "category": "landmark",
     "lon": -84.4564,
-    "lat": 33.6430,
+    "lat": 33.643,
     "z_offset_m": 12.0,
     "description": "Upscale Gateway Center hotel set immediately adjacent to the ATL SkyTrain platform."
   },
@@ -2143,7 +2125,7 @@
     "name": "Sonesta Atlanta Airport South",
     "category": "landmark",
     "lon": -84.4527,
-    "lat": 33.6280,
+    "lat": 33.628,
     "z_offset_m": 14.0,
     "description": "Airport-south hotel situated directly along Sullivan Road off I-285."
   },
@@ -2161,7 +2143,7 @@
     "name": "Hart Family Cemetery",
     "category": "landmark",
     "lon": -84.4441,
-    "lat": 33.6220,
+    "lat": 33.622,
     "z_offset_m": 2.0,
     "description": "Historic south Fulton County family cemetery preserved beside the airport perimeter."
   },
@@ -2170,7 +2152,7 @@
     "name": "Mercer University Atlanta Campus",
     "category": "landmark",
     "lon": -84.26315,
-    "lat": 33.87300,
+    "lat": 33.873,
     "z_offset_m": 10.0,
     "description": "Wooded suburban university campus off Mercer University Drive housing nursing, pharmacy, theology, and business schools."
   },
@@ -2178,7 +2160,7 @@
     "id": "american-baptist-historical-society",
     "name": "American Baptist Historical Society",
     "category": "landmark",
-    "lon": -84.26570,
+    "lon": -84.2657,
     "lat": 33.87329,
     "z_offset_m": 8.0,
     "description": "Archive and museum facility located adjacent to Mercer University's Atlanta campus."
@@ -2220,15 +2202,6 @@
     "description": "Public DeKalb County middle school campus serving the Henderson Mill and Embry Hills communities."
   },
   {
-    "id": "embry-hills-umc",
-    "name": "Embry Hills United Methodist Church",
-    "category": "landmark",
-    "lon": -84.24735,
-    "lat": 33.88141,
-    "z_offset_m": 8.0,
-    "description": "Longstanding neighborhood church anchoring the Embry Hills corridor just inside I-285."
-  },
-  {
     "id": "greenville-henderson-cemetery",
     "name": "Greenville Henderson Cemetery",
     "category": "landmark",
@@ -2241,7 +2214,7 @@
     "id": "doraville-marta-station",
     "name": "Doraville MARTA Station",
     "category": "landmark",
-    "lon": -84.28220,
+    "lon": -84.2822,
     "lat": 33.90114,
     "z_offset_m": 10.0,
     "description": "Northern terminus of the MARTA Gold Line serving Doraville, Chamblee, and the Buford Highway corridor."
@@ -2440,7 +2413,7 @@
     "name": "City Green at City Springs",
     "category": "park",
     "lon": -84.38087,
-    "lat": 33.92430,
+    "lat": 33.9243,
     "z_offset_m": 2.0,
     "description": "Civic lawn and public gathering green anchoring downtown Sandy Springs' City Springs district."
   },
@@ -2476,7 +2449,7 @@
     "name": "Sandy Springs Library",
     "category": "landmark",
     "lon": -84.37444,
-    "lat": 33.92420,
+    "lat": 33.9242,
     "z_offset_m": 8.0,
     "description": "Fulton County regional public library branch serving central Sandy Springs inside I-285."
   },
@@ -2557,7 +2530,7 @@
     "name": "Shoupade Park",
     "category": "park",
     "lon": -84.49124,
-    "lat": 33.83690,
+    "lat": 33.8369,
     "z_offset_m": 2.0,
     "description": "Historic Civil War earthworks park preserving a surviving River Line shoupade fortification."
   },
@@ -2596,15 +2569,6 @@
     "lat": 33.81786,
     "z_offset_m": 2.0,
     "description": "Park and greenspace area along South Cobb Drive near the I-285 west perimeter."
-  },
-  {
-    "id": "wilson-memorial-baptist-church",
-    "name": "Wilson Memorial Baptist Church",
-    "category": "landmark",
-    "lon": -84.49473,
-    "lat": 33.82517,
-    "z_offset_m": 6.0,
-    "description": "Local church serving the Smyrna / I-285 west perimeter corridor."
   },
   {
     "id": "resthaven-memorial-gardens",
@@ -2670,24 +2634,6 @@
     "description": "Neighborhood park along Rainbow Drive adjacent to the Porter Sanford III Center."
   },
   {
-    "id": "midway-presbyterian-church",
-    "name": "Midway Presbyterian Church",
-    "category": "landmark",
-    "lon": -84.25164,
-    "lat": 33.75487,
-    "z_offset_m": 6.0,
-    "description": "Historic church and cemetery along Midway Road in South DeKalb."
-  },
-  {
-    "id": "peace-baptist-church-redan",
-    "name": "Peace Baptist Church",
-    "category": "landmark",
-    "lon": -84.23527,
-    "lat": 33.75642,
-    "z_offset_m": 6.0,
-    "description": "Community church serving the Covington Highway and Redan corridor inside the east edge of I-285."
-  },
-  {
     "id": "redan-village",
     "name": "Redan Village",
     "category": "landmark",
@@ -2695,15 +2641,6 @@
     "lat": 33.75951,
     "z_offset_m": 6.0,
     "description": "Local community landmark in the Redan corridor along the east I-285 perimeter."
-  },
-  {
-    "id": "decatur-all-nations-community-church",
-    "name": "Decatur All Nations Community Church",
-    "category": "landmark",
-    "lon": -84.23427,
-    "lat": 33.76826,
-    "z_offset_m": 6.0,
-    "description": "Community church anchoring the northern edge of the s_6_2 east-perimeter wedge."
   },
   {
     "id": "gresham-park",
@@ -2763,19 +2700,10 @@
     "id": "kennedy-memorial-gardens",
     "name": "Kennedy Memorial Gardens",
     "category": "park",
-    "lon": -84.28950,
+    "lon": -84.2895,
     "lat": 33.67809,
     "z_offset_m": 2.0,
     "description": "52-acre landscaped memorial cemetery along River Road near Panthersville."
-  },
-  {
-    "id": "constitution-lakes-park",
-    "name": "Constitution Lakes Park",
-    "category": "park",
-    "lon": -84.34039,
-    "lat": 33.68134,
-    "z_offset_m": 2.0,
-    "description": "125-acre DeKalb County wetland park and boardwalk preserve formed from historic brickyard clay pits."
   },
   {
     "id": "dolls-head-trail",
@@ -2814,31 +2742,13 @@
     "description": "30-acre landscaped memorial cemetery along Jonesboro Road in Forest Park."
   },
   {
-    "id": "san-felipe-de-jesus-catholic-church",
-    "name": "San Felipe de Jesus Catholic Church",
-    "category": "landmark",
-    "lon": -84.35914,
-    "lat": 33.63942,
-    "z_offset_m": 12.0,
-    "description": "Prominent Catholic parish church serving Forest Park just inside the south arc of I-285."
-  },
-  {
     "id": "conley-road-park",
     "name": "Conley Road Park",
     "category": "park",
-    "lon": -84.34820,
+    "lon": -84.3482,
     "lat": 33.64264,
     "z_offset_m": 2.0,
     "description": "Neighborhood park along Conley Road near the Forest Park / Conley corridor."
-  },
-  {
-    "id": "wat-lao-buddha-phothisaram",
-    "name": "Wat Lao Buddha Phothisaram",
-    "category": "landmark",
-    "lon": -84.32331,
-    "lat": 33.65080,
-    "z_offset_m": 8.0,
-    "description": "Laotian Buddhist temple and community grounds in Conley just inside I-285."
   },
   {
     "id": "forest-park-branch-library",
@@ -2881,15 +2791,15 @@
     "name": "First Baptist Church of Forest Park",
     "category": "landmark",
     "lon": -84.36944,
-    "lat": 33.62290,
+    "lat": 33.6229,
     "z_offset_m": 8.0,
-    "description": "Historic church anchoring Main Street in downtown Forest Park."
+    "description": "Historic Clayton County church originally constituted in 1873 as Forest Grove Baptist Church, anchoring Main Street in downtown Forest Park."
   },
   {
     "id": "jones-memorial-cemetery",
     "name": "Jones Memorial Cemetery",
     "category": "park",
-    "lon": -84.38190,
+    "lon": -84.3819,
     "lat": 33.62067,
     "z_offset_m": 2.0,
     "description": "Historic memorial cemetery along Forest Parkway in western Forest Park."
@@ -2898,7 +2808,7 @@
     "id": "forest-grove-cemetery",
     "name": "Forest Grove Cemetery",
     "category": "park",
-    "lon": -84.35480,
+    "lon": -84.3548,
     "lat": 33.62334,
     "z_offset_m": 2.0,
     "description": "Historic cemetery in eastern Forest Park just inside the south arc of I-285."
@@ -2917,7 +2827,7 @@
     "name": "Columbia Middle School",
     "category": "landmark",
     "lon": -84.25361,
-    "lat": 33.69750,
+    "lat": 33.6975,
     "z_offset_m": 8.0,
     "description": "DeKalb County public middle school campus along Snapfinger Road near the east I-285 perimeter."
   },
@@ -2934,7 +2844,7 @@
     "id": "medshare-headquarters",
     "name": "MedShare Headquarters",
     "category": "landmark",
-    "lon": -84.26410,
+    "lon": -84.2641,
     "lat": 33.69193,
     "z_offset_m": 8.0,
     "description": "Global humanitarian medical-supply nonprofit headquarters on Clifton Springs Road near the east I-285 perimeter."
@@ -2991,7 +2901,7 @@
     "lon": -84.30137,
     "lat": 33.66124,
     "z_offset_m": 8.0,
-    "description": "Historic neighborhood church anchoring the Cedar Grove corridor inside the southeast perimeter."
+    "description": "Historic DeKalb County church founded in 1828 (originally Morris Church, marked by a Georgia Historical Commission marker) inside the southeast perimeter."
   },
   {
     "id": "gillem-logistics-center",
@@ -3021,19 +2931,10 @@
     "description": "Community behavioral health center serving Clayton County along the Forest Park / Conley corridor."
   },
   {
-    "id": "living-word-cogic",
-    "name": "Living Word Church of God in Christ",
-    "category": "landmark",
-    "lon": -84.34525,
-    "lat": 33.62834,
-    "z_offset_m": 8.0,
-    "description": "Neighborhood church serving eastern Forest Park near the north perimeter of Gillem Logistics Center."
-  },
-  {
     "id": "southeastern-freight-conley",
     "name": "Southeastern Freight Lines - Atlanta",
     "category": "landmark",
-    "lon": -84.32570,
+    "lon": -84.3257,
     "lat": 33.64225,
     "z_offset_m": 8.0,
     "description": "Regional freight distribution terminal anchoring the Moreland Avenue / Conley industrial corridor."
@@ -3057,15 +2958,6 @@
     "description": "Architectural glass fabrication plant along the Conley / Moreland Avenue logistics corridor."
   },
   {
-    "id": "solid-rock-sanctuary",
-    "name": "Solid Rock Sanctuary",
-    "category": "landmark",
-    "lon": -84.32625,
-    "lat": 33.63945,
-    "z_offset_m": 8.0,
-    "description": "Community church and sanctuary along the Conley corridor just inside the southeast arc of I-285."
-  },
-  {
     "id": "funtime-bowl-forest-park",
     "name": "Funtime Bowl",
     "category": "landmark",
@@ -3073,5 +2965,257 @@
     "lat": 33.62216,
     "z_offset_m": 8.0,
     "description": "Classic 24-lane community bowling center operating for decades along Jonesboro Road in Forest Park."
+  },
+  {
+    "id": "freedom-park",
+    "name": "Freedom Park",
+    "category": "park",
+    "lon": -84.34689,
+    "lat": 33.77024,
+    "z_offset_m": 2.0,
+    "description": "Sprawling linear park and paved trail network linking Old Fourth Ward, Inman Park, Candler Park, and the Carter Center."
+  },
+  {
+    "id": "historic-fourth-ward-park",
+    "name": "Historic Fourth Ward Park",
+    "category": "park",
+    "lon": -84.36505,
+    "lat": 33.76807,
+    "z_offset_m": 2.0,
+    "description": "Signature Old Fourth Ward park along the Atlanta BeltLine Eastside Trail featuring a stormwater lake, amphitheater, and splash pad."
+  },
+  {
+    "id": "maddox-park",
+    "name": "Maddox Park",
+    "category": "park",
+    "lon": -84.42651,
+    "lat": 33.77047,
+    "z_offset_m": 2.0,
+    "description": "Historic 52-acre Westside Atlanta park along Donald Lee Hollowell Parkway connected to the BeltLine Westside Trail."
+  },
+  {
+    "id": "moseley-park",
+    "name": "Moseley Park",
+    "category": "park",
+    "lon": -84.43896,
+    "lat": 33.7538,
+    "z_offset_m": 2.0,
+    "description": "Established 26-acre Westside community park in Westview with wooded trails, athletic fields, and neighborhood greenspace."
+  },
+  {
+    "id": "bess-walker-park",
+    "name": "Bess Walker Park",
+    "category": "park",
+    "lon": -84.26459,
+    "lat": 33.76763,
+    "z_offset_m": 2.0,
+    "description": "Wooded 19-acre DeKalb County park and trail network near Avondale Estates and East Decatur."
+  },
+  {
+    "id": "bagley-park",
+    "name": "Bagley Park (Frankie Allen Park)",
+    "category": "park",
+    "lon": -84.37258,
+    "lat": 33.83529,
+    "z_offset_m": 2.0,
+    "description": "18-acre Buckhead community park featuring ballfields, tennis courts, and shaded walking paths off Pharr Road."
+  },
+  {
+    "id": "harris-park-east-point",
+    "name": "Harris Park",
+    "category": "park",
+    "lon": -84.4369,
+    "lat": 33.68657,
+    "z_offset_m": 2.0,
+    "description": "17-acre wooded community park and recreation area serving East Point."
+  },
+  {
+    "id": "isabel-gates-webster-park",
+    "name": "Isabel Gates Webster Park",
+    "category": "park",
+    "lon": -84.47607,
+    "lat": 33.74898,
+    "z_offset_m": 2.0,
+    "description": "17-acre West Atlanta neighborhood park along Peyton Road with wooded grounds and community facilities."
+  },
+  {
+    "id": "deepdene-park",
+    "name": "Deepdene Park (Olmsted Linear Park)",
+    "category": "park",
+    "lon": -84.3201,
+    "lat": 33.77245,
+    "z_offset_m": 2.0,
+    "description": "Historic Frederick Law Olmsted-designed old-growth woodland park anchoring the eastern end of Druid Hills' Linear Park."
+  },
+  {
+    "id": "central-park-atlanta",
+    "name": "Central Park",
+    "category": "park",
+    "lon": -84.37638,
+    "lat": 33.76833,
+    "z_offset_m": 2.0,
+    "description": "Major 16-acre Old Fourth Ward civic park featuring multi-use athletic fields and hosting annual Atlanta music festivals."
+  },
+  {
+    "id": "rosa-l-burney-park",
+    "name": "Rosa L. Burney Park",
+    "category": "park",
+    "lon": -84.39966,
+    "lat": 33.74069,
+    "z_offset_m": 2.0,
+    "description": "16-acre Mechanicsville community park with athletic fields, pool, and neighborhood recreation center."
+  },
+  {
+    "id": "pitman-park",
+    "name": "Pitman Park",
+    "category": "park",
+    "lon": -84.39795,
+    "lat": 33.72796,
+    "z_offset_m": 2.0,
+    "description": "16-acre Pittsburgh neighborhood park featuring a recreation center, pool, and ballfields near the BeltLine Southside Trail."
+  },
+  {
+    "id": "cofield-park",
+    "name": "Cofield Park",
+    "category": "park",
+    "lon": -84.41095,
+    "lat": 33.66781,
+    "z_offset_m": 2.0,
+    "description": "15-acre wooded community park serving the South Atlanta and Hapeville corridor."
+  },
+  {
+    "id": "glenlake-park",
+    "name": "Glenlake Park",
+    "category": "park",
+    "lon": -84.29173,
+    "lat": 33.78363,
+    "z_offset_m": 2.0,
+    "description": "City of Decatur's flagship 15-acre community park featuring a pool, tennis center, dog park, and wooded trails."
+  },
+  {
+    "id": "dr-mary-shy-scott-memorial-park",
+    "name": "Dr. Mary Shy Scott Memorial Park",
+    "category": "park",
+    "lon": -84.49045,
+    "lat": 33.76532,
+    "z_offset_m": 2.0,
+    "description": "15-acre West Atlanta greenspace and wooded park inside the western arc of I-285."
+  },
+  {
+    "id": "coan-park",
+    "name": "Coan Park",
+    "category": "park",
+    "lon": -84.33633,
+    "lat": 33.75201,
+    "z_offset_m": 2.0,
+    "description": "14-acre Kirkwood community park with ballfields, tennis courts, and recreation center."
+  },
+  {
+    "id": "tobie-grant-park",
+    "name": "Tobie Grant Park",
+    "category": "park",
+    "lon": -84.25721,
+    "lat": 33.79515,
+    "z_offset_m": 2.0,
+    "description": "13-acre DeKalb County community park and recreation center serving Scottdale."
+  },
+  {
+    "id": "mary-scott-park",
+    "name": "Mary Scott Park",
+    "category": "park",
+    "lon": -84.27844,
+    "lat": 33.85755,
+    "z_offset_m": 2.0,
+    "description": "12-acre wooded nature park and trail preserve in the Embry Hills / Chamblee corridor."
+  },
+  {
+    "id": "winn-park",
+    "name": "Winn Park",
+    "category": "park",
+    "lon": -84.37939,
+    "lat": 33.79102,
+    "z_offset_m": 2.0,
+    "description": "Historic 12-acre landscaped greenspace and duck pond anchoring the heart of Ansley Park."
+  },
+  {
+    "id": "charles-mcdaniel-park",
+    "name": "Charles McDaniel Park",
+    "category": "park",
+    "lon": -84.291,
+    "lat": 33.85022,
+    "z_offset_m": 2.0,
+    "description": "12-acre neighborhood park and greenspace along the Brookhaven / Chamblee border."
+  },
+  {
+    "id": "thomasville-heights-park",
+    "name": "Thomasville Heights Park",
+    "category": "park",
+    "lon": -84.35996,
+    "lat": 33.70405,
+    "z_offset_m": 2.0,
+    "description": "12-acre Southeast Atlanta community park and recreation complex."
+  },
+  {
+    "id": "adair-park-ii",
+    "name": "Adair Park II",
+    "category": "park",
+    "lon": -84.41184,
+    "lat": 33.73206,
+    "z_offset_m": 2.0,
+    "description": "11-acre historic Southwest Atlanta neighborhood park just off the BeltLine Westside Trail."
+  },
+  {
+    "id": "shady-valley-park",
+    "name": "Shady Valley Park",
+    "category": "park",
+    "lon": -84.35196,
+    "lat": 33.82995,
+    "z_offset_m": 2.0,
+    "description": "11-acre Pine Hills / Buford Highway neighborhood park with playgrounds, trails, and creekside woods."
+  },
+  {
+    "id": "arthur-langford-jr-park",
+    "name": "Arthur Langford, Jr. Park",
+    "category": "park",
+    "lon": -84.39572,
+    "lat": 33.71335,
+    "z_offset_m": 2.0,
+    "description": "11-acre Joyland / South Atlanta community park with ballfields and shaded lawns."
+  },
+  {
+    "id": "westmanor-park",
+    "name": "West Manor Park",
+    "category": "park",
+    "lon": -84.49116,
+    "lat": 33.73563,
+    "z_offset_m": 2.0,
+    "description": "11-acre wooded community park anchoring the West Manor neighborhood inside I-285."
+  },
+  {
+    "id": "empire-park",
+    "name": "Empire Park",
+    "category": "park",
+    "lon": -84.38514,
+    "lat": 33.66727,
+    "z_offset_m": 2.0,
+    "description": "10-acre South Atlanta neighborhood park serving the Blair Village and Airport North corridor."
+  },
+  {
+    "id": "hidden-cove-park",
+    "name": "Hidden Cove Park",
+    "category": "park",
+    "lon": -84.31063,
+    "lat": 33.783,
+    "z_offset_m": 2.0,
+    "description": "10-acre wooded creekside nature park in the Decatur / Clairmont corridor."
+  },
+  {
+    "id": "bitsy-grant-tennis-center",
+    "name": "Bitsy Grant Tennis Center",
+    "category": "park",
+    "lon": -84.40568,
+    "lat": 33.81458,
+    "z_offset_m": 2.0,
+    "description": "Historic 1954 public clay-and-hard-court tennis center nestled beside Bobby Jones Golf Course in Buckhead."
   }
 ]

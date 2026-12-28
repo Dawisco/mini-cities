@@ -2,15 +2,26 @@
   "use strict";
 
   const FLAGSHIP_IDS = new Set([
-    "bank-of-america-plaza",
-    "truist-plaza",
-    "centennial-olympic-park",
     "mercedes-benz-stadium",
-    "state-farm-arena",
-    "gwcc",
+    "centennial-olympic-park",
     "georgia-aquarium",
-    "skyview-atlanta",
-    "woodruff-park"
+    "bank-of-america-plaza",
+    "piedmont-park",
+    "ponce-city-market",
+    "grant-park",
+    "westside-park",
+    "tyler-perry-studios",
+    "east-lake-golf-club",
+    "constitution-lakes-dolls-head-trail",
+    "lenox-square",
+    "emory-university",
+    "decatur-square",
+    "chastain-park-golf-course",
+    "dekalb-peachtree-airport",
+    "hartsfield-jackson-domestic-terminal",
+    "omni-hotel-the-battery",
+    "concourse-king-queen-v",
+    "city-green-city-springs"
   ]);
 
   const UPCOMING_STYLES = [
@@ -129,6 +140,7 @@
     attributionBar: document.getElementById("attribution-bar"),
     compassCopy: document.getElementById("compass-copy"),
     aboutTitle: document.getElementById("about-title"),
+    aboutBldgCount: document.getElementById("about-bldg-count"),
     aboutTileStats: document.getElementById("about-tile-stats"),
     modalAbout: document.getElementById("modal-about"),
     toast: document.getElementById("toast"),
@@ -2055,7 +2067,11 @@
     document.title = `${cityMeta.title || state.activeCity.title} — Interactive Isometric Map`;
 
     const counts = cityMeta.counts || {};
-    dom.statusText.textContent = `${state.activeCity.areaLabel || "Downtown"} · ${(counts.buildings || 0).toLocaleString()} buildings · ${(counts.trees || 0).toLocaleString()} trees`;
+    const bldgCountStr = (counts.buildings || 0).toLocaleString();
+    dom.statusText.innerHTML = `<span class="status-area">${escapeHtml(getAreaLabel())}</span><span class="status-sep" aria-hidden="true">&middot;</span><strong class="status-bldg-badge">${escapeHtml(bldgCountStr)} buildings</strong>`;
+    if (dom.aboutBldgCount) {
+      dom.aboutBldgCount.textContent = `${bldgCountStr} mapped buildings (Overture Maps)`;
+    }
     dom.majorRoadsCount.textContent = `${state.majorRoadsTotal.toLocaleString()} highways & major arteries`;
     if (dom.neighborhoodsCount) {
       dom.neighborhoodsCount.textContent = `${state.neighborhoods.length.toLocaleString()} zoom-adaptive districts`;

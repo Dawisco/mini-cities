@@ -39,6 +39,7 @@ TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
 RAIL_TTL_S = 10.0
 AIRCRAFT_TTL_S = 30.0
+AIRCRAFT_UNAVAILABLE_TTL_S = 120.0
 AIRCRAFT_MAX_STALE_S = 600.0
 WEATHER_TTL_S = 300.0
 WEATHER_MAX_STALE_S = 3600.0
@@ -1160,14 +1161,56 @@ def get_aircraft(city_id: str, radius_nm: float | None = None) -> tuple[int, dic
                 _log_proxy_error(f"aircraft:{source_name}", exc)
         raise last_exc or RuntimeError("Upstream aircraft providers unavailable")
 
-    data, cached, stale, fetched_at, warning = _cached_fetch(
-        f"aircraft:{city_id}:{rad_int}", AIRCRAFT_TTL_S, AIRCRAFT_MAX_STALE_S, _fetch
-    )
+    neg_key = f"aircraft_neg:{city_id}:{rad_int}"
+    now_s = time.time()
+    with _CACHE_LOCK:
+        neg_entry = _CACHE.get(neg_key)
+        if neg_entry is not None and (now_s - neg_entry.fetched_at) < AIRCRAFT_UNAVAILABLE_TTL_S:
+            return 200, {
+                "ok": True,
+                "city": city_id,
+                "source": "unavailable",
+                "unavailable": True,
+                "fetched_at": int(neg_entry.fetched_at),
+                "cached": True,
+                "stale": False,
+                "radius_nm": rad_int,
+                "count": 0,
+                "aircraft": [],
+                "warning": "Live ADS-B feed temporarily unavailable",
+            }
+
+    try:
+        data, cached, stale, fetched_at, warning = _cached_fetch(
+            f"aircraft:{city_id}:{rad_int}", AIRCRAFT_TTL_S, AIRCRAFT_MAX_STALE_S, _fetch
+        )
+    except Exception:
+        neg_ts = time.time()
+        with _CACHE_LOCK:
+            _CACHE[neg_key] = _CacheEntry(fetched_at=neg_ts, payload={"unavailable": True})
+            _CACHE.move_to_end(neg_key)
+            while len(_CACHE) > MAX_CACHE_ENTRIES:
+                _CACHE.popitem(last=False)
+        return 200, {
+            "ok": True,
+            "city": city_id,
+            "source": "unavailable",
+            "unavailable": True,
+            "fetched_at": int(neg_ts),
+            "cached": False,
+            "stale": False,
+            "radius_nm": rad_int,
+            "count": 0,
+            "aircraft": [],
+            "warning": "Live ADS-B feed temporarily unavailable",
+        }
+
     ac_out = data["aircraft"]
     payload: dict[str, Any] = {
         "ok": True,
         "city": city_id,
         "source": data.get("source") or "adsb.fi",
+        "unavailable": False,
         "fetched_at": int(fetched_at),
         "cached": cached,
         "stale": stale,

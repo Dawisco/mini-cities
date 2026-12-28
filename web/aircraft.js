@@ -162,6 +162,7 @@
     let pollTimer = 0;
     let pollInFlight = false;
     let consecutiveErrors = 0;
+    let lastPollAtMs = 0;
     let selectedId = null;
 
     const tracked = new Map();
@@ -171,6 +172,7 @@
       metroCount: 0,
       radiusNm,
       stale: false,
+      unavailable: false,
       fetchedAt: null,
       staleAgeS: null
     };
@@ -308,6 +310,7 @@
       if (destroyed || !isEnabled || document.hidden || pollInFlight) return;
       clearPollTimer();
       pollInFlight = true;
+      lastPollAtMs = performance.now();
       const url = `/api/aircraft?city=${encodeURIComponent(cityId)}&radius_nm=${encodeURIComponent(radiusNm)}`;
       try {
         const payload = await fetchJson(url, FETCH_TIMEOUT_MS);
@@ -315,8 +318,31 @@
         if (!payload || !payload.ok) {
           throw new Error("Upstream aircraft feed returned ok=false");
         }
-        consecutiveErrors = 0;
         const nowMs = performance.now();
+        if (payload.unavailable) {
+          consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
+          tracked.forEach((entry, key) => {
+            if (nowMs - entry.lastSeenTs > STALE_DROP_MS) {
+              tracked.delete(key);
+            }
+          });
+          if (tracked.size === 0) {
+            lastStats.unavailable = true;
+            lastStats.metroCount = 0;
+            lastStats.visibleCount = 0;
+            lastStats.stale = false;
+            lastStats.staleAgeS = null;
+            hitTargets = [];
+            clearCanvas();
+            stopLoop();
+          }
+          if (typeof onUpdate === "function") {
+            onUpdate(getStats());
+          }
+          return;
+        }
+        consecutiveErrors = 0;
+        lastStats.unavailable = false;
         const list = payload.aircraft || [];
         for (let i = 0; i < list.length; i++) {
           const ac = list[i];
@@ -338,12 +364,28 @@
           isStale && fetchedAt !== null ? Math.max(0, Math.round(Date.now() / 1000 - fetchedAt)) : null;
         lastStats.radiusNm = payload.radius_nm || radiusNm;
         drawFrame();
+        if (tracked.size > 0) {
+          startLoop();
+        } else {
+          stopLoop();
+        }
         if (typeof onUpdate === "function") {
           onUpdate(getStats());
         }
       } catch (_) {
         consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
-        // Keep last known positions during transient errors
+        // Keep last known positions during transient errors; mark offline if none tracked
+        if (tracked.size === 0) {
+          lastStats.unavailable = true;
+          lastStats.metroCount = 0;
+          lastStats.visibleCount = 0;
+          hitTargets = [];
+          clearCanvas();
+          stopLoop();
+          if (typeof onUpdate === "function") {
+            onUpdate(getStats());
+          }
+        }
       } finally {
         pollInFlight = false;
         scheduleNextPoll();
@@ -708,7 +750,7 @@
     }
 
     function shouldAnimate() {
-      return !destroyed && isEnabled && !isZooming && !document.hidden;
+      return !destroyed && isEnabled && !isZooming && !document.hidden && tracked.size > 0;
     }
 
     function stopLoop() {
@@ -794,8 +836,12 @@
         stopLoop();
         clearPollTimer();
       } else if (isEnabled) {
-        consecutiveErrors = 0;
-        pollAircraft();
+        if (consecutiveErrors > 0 && performance.now() - lastPollAtMs < POLL_INTERVAL_MS) {
+          scheduleNextPoll();
+        } else {
+          consecutiveErrors = 0;
+          pollAircraft();
+        }
         startLoop();
       }
     }

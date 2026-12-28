@@ -33,6 +33,7 @@ const TTL = {
   transit: 15,
   rail: 10,
   aircraft: 30,
+  aircraftUnavailable: 120,
   weather: 300,
   nwsPoints: 86400,
 };
@@ -1061,31 +1062,97 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
     },
   ];
 
-  const res = await cachedFetch(
-    ctx,
-    `aircraft:${cityId}:${radInt}`,
-    TTL.aircraft,
-    MAX_STALE.aircraft,
-    async () => {
-      let lastErr = null;
-      for (const prov of providers) {
-        try {
-          const raw = await fetchJson(prov.url, prov.headers, 4500);
-          return { source: prov.source, aircraft: prov.parse(raw) };
-        } catch (err) {
-          lastErr = err;
-          logError(`aircraft:${prov.source}`, err);
-        }
-      }
-      throw lastErr || new Error("Upstream aircraft providers unavailable");
-    }
+  const negCacheReq = new Request(
+    `${CACHE_BASE}/${encodeURIComponent(`aircraft_neg:${cityId}:${radInt}`)}`,
+    { method: "GET" }
   );
+  try {
+    const negHit = await caches.default.match(negCacheReq);
+    if (negHit) {
+      const negEntry = await negHit.json();
+      const nowSec = Date.now() / 1000;
+      if (negEntry && typeof negEntry.fetchedAt === "number" && nowSec - negEntry.fetchedAt < TTL.aircraftUnavailable) {
+        return [
+          200,
+          {
+            ok: true,
+            city: cityId,
+            source: "unavailable",
+            unavailable: true,
+            fetched_at: Math.floor(negEntry.fetchedAt),
+            cached: true,
+            stale: false,
+            radius_nm: radInt,
+            count: 0,
+            aircraft: [],
+            warning: "Live ADS-B feed temporarily unavailable",
+          },
+        ];
+      }
+    }
+  } catch (err) {
+    logError(`cache.match(aircraft_neg:${cityId}:${radInt})`, err);
+  }
+
+  let res;
+  try {
+    res = await cachedFetch(
+      ctx,
+      `aircraft:${cityId}:${radInt}`,
+      TTL.aircraft,
+      MAX_STALE.aircraft,
+      async () => {
+        let lastErr = null;
+        for (const prov of providers) {
+          try {
+            const raw = await fetchJson(prov.url, prov.headers, 4500);
+            return { source: prov.source, aircraft: prov.parse(raw) };
+          } catch (err) {
+            lastErr = err;
+            logError(`aircraft:${prov.source}`, err);
+          }
+        }
+        throw lastErr || new Error("Upstream aircraft providers unavailable");
+      }
+    );
+  } catch (_) {
+    const fetchedAt = Date.now() / 1000;
+    const negResp = new Response(JSON.stringify({ fetchedAt }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${TTL.aircraftUnavailable}`,
+      },
+    });
+    ctx.waitUntil(
+      caches.default.put(negCacheReq, negResp).catch((putErr) => {
+        logError(`cache.put(aircraft_neg:${cityId}:${radInt})`, putErr);
+      })
+    );
+    return [
+      200,
+      {
+        ok: true,
+        city: cityId,
+        source: "unavailable",
+        unavailable: true,
+        fetched_at: Math.floor(fetchedAt),
+        cached: false,
+        stale: false,
+        radius_nm: radInt,
+        count: 0,
+        aircraft: [],
+        warning: "Live ADS-B feed temporarily unavailable",
+      },
+    ];
+  }
 
   const acOut = res.payload.aircraft || [];
   const payload = {
     ok: true,
     city: cityId,
     source: res.payload.source || "adsb.fi",
+    unavailable: false,
     fetched_at: Math.floor(res.fetchedAt),
     cached: res.cached,
     stale: res.stale,

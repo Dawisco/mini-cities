@@ -2054,6 +2054,10 @@
         enabled: state.showAircraft,
         onUpdate(stats) {
           if (!dom.aircraftCount) return;
+          if (stats.unavailable && stats.metroCount === 0) {
+            dom.aircraftCount.textContent = "Feed temporarily offline";
+            return;
+          }
           const overTxt = `${stats.visibleCount} over map`;
           const metroTxt = `${stats.metroCount} within ${stats.radiusNm} nm`;
           const staleNote = stats.stale

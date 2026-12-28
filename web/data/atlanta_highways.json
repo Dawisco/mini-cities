@@ -2,14 +2,14 @@
   "city_id": "atlanta",
   "routes": [
     "I-75/85",
-    "I-75",
     "I-85",
     "I-20",
+    "I-75",
     "I-285",
     "I-675",
     "US 78",
-    "GA 166",
     "GA 400",
+    "GA 166",
     "GA 13"
   ],
   "shields": [
@@ -47,92 +47,15 @@
       "z_rel": 74.2
     },
     {
-      "id": "i-75-major-0",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.891115,
-      "lon": -84.461501,
-      "z_rel": 52.1
-    },
-    {
-      "id": "i-75-major-1",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.863195,
-      "lon": -84.43798,
-      "z_rel": 56.5
-    },
-    {
-      "id": "i-75-major-2",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.831179,
-      "lon": -84.426212,
-      "z_rel": 40.4
-    },
-    {
-      "id": "i-75-major-3",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.802209,
-      "lon": -84.405654,
-      "z_rel": 54.0
-    },
-    {
-      "id": "i-75-major-4",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.61812,
-      "lon": -84.398592,
-      "z_rel": 52.0
-    },
-    {
-      "id": "i-75-major-5",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.651702,
-      "lon": -84.396377,
-      "z_rel": 70.2
-    },
-    {
-      "id": "i-75-major-6",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "major",
-      "lat": 33.684416,
-      "lon": -84.398792,
-      "z_rel": 38.1
-    },
-    {
       "id": "i-85-major-0",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.678317,
-      "lon": -84.412561,
-      "z_rel": 51.9
+      "lat": 33.683253,
+      "lon": -84.410307,
+      "z_rel": 52.1
     },
     {
       "id": "i-85-major-1",
@@ -141,12 +64,23 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.652394,
-      "lon": -84.439194,
-      "z_rel": 82.7
+      "lat": 33.656397,
+      "lon": -84.434844,
+      "z_rel": 85.4
     },
     {
       "id": "i-85-major-2",
+      "kind": "interstate",
+      "ref": "85",
+      "label": "I-85",
+      "name": "Northeast Expressway",
+      "tier": "major",
+      "lat": 33.628249,
+      "lon": -84.45594,
+      "z_rel": 80.6
+    },
+    {
+      "id": "i-85-major-3",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -157,7 +91,7 @@
       "z_rel": 56.7
     },
     {
-      "id": "i-85-major-3",
+      "id": "i-85-major-4",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -168,7 +102,7 @@
       "z_rel": 59.0
     },
     {
-      "id": "i-85-major-4",
+      "id": "i-85-major-5",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -179,7 +113,7 @@
       "z_rel": 43.5
     },
     {
-      "id": "i-85-major-5",
+      "id": "i-85-major-6",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -190,7 +124,7 @@
       "z_rel": 43.3
     },
     {
-      "id": "i-85-major-6",
+      "id": "i-85-major-7",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -276,6 +210,72 @@
       "lat": 33.712263,
       "lon": -84.2839,
       "z_rel": 62.3
+    },
+    {
+      "id": "i-75-major-0",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.891115,
+      "lon": -84.461501,
+      "z_rel": 52.1
+    },
+    {
+      "id": "i-75-major-1",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.863195,
+      "lon": -84.43798,
+      "z_rel": 56.5
+    },
+    {
+      "id": "i-75-major-2",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.831179,
+      "lon": -84.426212,
+      "z_rel": 40.4
+    },
+    {
+      "id": "i-75-major-3",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.802209,
+      "lon": -84.405654,
+      "z_rel": 54.0
+    },
+    {
+      "id": "i-75-major-4",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.61812,
+      "lon": -84.398592,
+      "z_rel": 52.0
+    },
+    {
+      "id": "i-75-major-5",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.651702,
+      "lon": -84.396377,
+      "z_rel": 70.2
     },
     {
       "id": "i-285-major-0",
@@ -520,28 +520,6 @@
       "z_rel": 68.4
     },
     {
-      "id": "ga-166-major-0",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "major",
-      "lat": 33.697756,
-      "lon": -84.421779,
-      "z_rel": 94.7
-    },
-    {
-      "id": "ga-166-major-1",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "major",
-      "lat": 33.69795,
-      "lon": -84.461108,
-      "z_rel": 51.7
-    },
-    {
       "id": "ga-400-major-0",
       "kind": "state",
       "ref": "400",
@@ -573,6 +551,39 @@
       "lat": 33.881966,
       "lon": -84.364904,
       "z_rel": 45.4
+    },
+    {
+      "id": "ga-166-major-0",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "major",
+      "lat": 33.697756,
+      "lon": -84.421779,
+      "z_rel": 94.7
+    },
+    {
+      "id": "ga-166-major-1",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "major",
+      "lat": 33.69795,
+      "lon": -84.461108,
+      "z_rel": 51.7
+    },
+    {
+      "id": "ga-13-major-0",
+      "kind": "state",
+      "ref": "13",
+      "label": "GA 13",
+      "name": "Buford-Spring Connector",
+      "tier": "major",
+      "lat": 33.800364,
+      "lon": -84.388927,
+      "z_rel": 38.0
     },
     {
       "id": "i-75-85-detail-0",
@@ -608,81 +619,15 @@
       "z_rel": 56.1
     },
     {
-      "id": "i-75-detail-0",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.879352,
-      "lon": -84.451571,
-      "z_rel": 39.2
-    },
-    {
-      "id": "i-75-detail-1",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.85028,
-      "lon": -84.430993,
-      "z_rel": 33.8
-    },
-    {
-      "id": "i-75-detail-2",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.817188,
-      "lon": -84.422073,
-      "z_rel": 31.5
-    },
-    {
-      "id": "i-75-detail-3",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.792135,
-      "lon": -84.392498,
-      "z_rel": 42.7
-    },
-    {
-      "id": "i-75-detail-4",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.635989,
-      "lon": -84.401314,
-      "z_rel": 56.6
-    },
-    {
-      "id": "i-75-detail-5",
-      "kind": "interstate",
-      "ref": "75",
-      "label": "I-75",
-      "name": "Horace E Tate Freeway",
-      "tier": "detail",
-      "lat": 33.665702,
-      "lon": -84.396599,
-      "z_rel": 58.9
-    },
-    {
       "id": "i-85-detail-0",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.690877,
-      "lon": -84.402155,
-      "z_rel": 51.0
+      "lat": 33.669607,
+      "lon": -84.415329,
+      "z_rel": 66.1
     },
     {
       "id": "i-85-detail-1",
@@ -691,34 +636,12 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.665173,
-      "lon": -84.41874,
-      "z_rel": 74.1
+      "lat": 33.647128,
+      "lon": -84.447871,
+      "z_rel": 87.7
     },
     {
       "id": "i-85-detail-2",
-      "kind": "interstate",
-      "ref": "85",
-      "label": "I-85",
-      "name": "Northeast Expressway",
-      "tier": "detail",
-      "lat": 33.642947,
-      "lon": -84.451968,
-      "z_rel": 90.2
-    },
-    {
-      "id": "i-85-detail-3",
-      "kind": "interstate",
-      "ref": "85",
-      "label": "I-85",
-      "name": "Northeast Expressway",
-      "tier": "detail",
-      "lat": 33.628249,
-      "lon": -84.45594,
-      "z_rel": 80.6
-    },
-    {
-      "id": "i-85-detail-4",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -729,7 +652,7 @@
       "z_rel": 60.9
     },
     {
-      "id": "i-85-detail-5",
+      "id": "i-85-detail-3",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -740,7 +663,7 @@
       "z_rel": 72.8
     },
     {
-      "id": "i-85-detail-6",
+      "id": "i-85-detail-4",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -751,7 +674,7 @@
       "z_rel": 49.0
     },
     {
-      "id": "i-85-detail-7",
+      "id": "i-85-detail-5",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
@@ -762,15 +685,15 @@
       "z_rel": 38.1
     },
     {
-      "id": "i-85-detail-8",
+      "id": "i-85-detail-6",
       "kind": "interstate",
       "ref": "85",
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.799973,
-      "lon": -84.390868,
-      "z_rel": 37.6
+      "lat": 33.79554,
+      "lon": -84.393485,
+      "z_rel": 46.7
     },
     {
       "id": "i-20-detail-0",
@@ -848,6 +771,72 @@
       "lat": 33.714629,
       "lon": -84.266978,
       "z_rel": 46.6
+    },
+    {
+      "id": "i-75-detail-0",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.879352,
+      "lon": -84.451571,
+      "z_rel": 39.2
+    },
+    {
+      "id": "i-75-detail-1",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.85028,
+      "lon": -84.430993,
+      "z_rel": 33.8
+    },
+    {
+      "id": "i-75-detail-2",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.817188,
+      "lon": -84.422073,
+      "z_rel": 31.5
+    },
+    {
+      "id": "i-75-detail-3",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.635989,
+      "lon": -84.401314,
+      "z_rel": 56.6
+    },
+    {
+      "id": "i-75-detail-4",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.665702,
+      "lon": -84.396599,
+      "z_rel": 58.9
+    },
+    {
+      "id": "i-75-detail-5",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.679969,
+      "lon": -84.398347,
+      "z_rel": 47.5
     },
     {
       "id": "i-285-detail-0",
@@ -1070,50 +1059,6 @@
       "z_rel": 80.1
     },
     {
-      "id": "ga-166-detail-0",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "detail",
-      "lat": 33.698048,
-      "lon": -84.39867,
-      "z_rel": 77.6
-    },
-    {
-      "id": "ga-166-detail-1",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "detail",
-      "lat": 33.699565,
-      "lon": -84.438571,
-      "z_rel": 80.6
-    },
-    {
-      "id": "ga-166-detail-2",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "detail",
-      "lat": 33.697857,
-      "lon": -84.478159,
-      "z_rel": 56.7
-    },
-    {
-      "id": "ga-166-detail-3",
-      "kind": "state",
-      "ref": "166",
-      "label": "GA 166",
-      "name": "Langford Parkway",
-      "tier": "detail",
-      "lat": 33.690628,
-      "lon": -84.492199,
-      "z_rel": 69.5
-    },
-    {
       "id": "ga-400-detail-0",
       "kind": "state",
       "ref": "400",
@@ -1158,6 +1103,50 @@
       "z_rel": 77.4
     },
     {
+      "id": "ga-166-detail-0",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "detail",
+      "lat": 33.698048,
+      "lon": -84.39867,
+      "z_rel": 77.6
+    },
+    {
+      "id": "ga-166-detail-1",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "detail",
+      "lat": 33.699565,
+      "lon": -84.438571,
+      "z_rel": 80.6
+    },
+    {
+      "id": "ga-166-detail-2",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "detail",
+      "lat": 33.697857,
+      "lon": -84.478159,
+      "z_rel": 56.7
+    },
+    {
+      "id": "ga-166-detail-3",
+      "kind": "state",
+      "ref": "166",
+      "label": "GA 166",
+      "name": "Langford Parkway",
+      "tier": "detail",
+      "lat": 33.690628,
+      "lon": -84.492199,
+      "z_rel": 69.5
+    },
+    {
       "id": "ga-13-detail-0",
       "kind": "state",
       "ref": "13",
@@ -1167,17 +1156,6 @@
       "lat": 33.812398,
       "lon": -84.367853,
       "z_rel": 38.9
-    },
-    {
-      "id": "ga-13-detail-1",
-      "kind": "state",
-      "ref": "13",
-      "label": "GA 13",
-      "name": "Buford-Spring Connector",
-      "tier": "detail",
-      "lat": 33.804969,
-      "lon": -84.382337,
-      "z_rel": 33.3
     }
   ]
 }

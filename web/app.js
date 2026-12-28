@@ -1,29 +1,6 @@
 (function () {
   "use strict";
 
-  const FLAGSHIP_IDS = new Set([
-    "mercedes-benz-stadium",
-    "centennial-olympic-park",
-    "georgia-aquarium",
-    "bank-of-america-plaza",
-    "piedmont-park",
-    "ponce-city-market",
-    "grant-park",
-    "westside-park",
-    "tyler-perry-studios",
-    "east-lake-golf-club",
-    "constitution-lakes-dolls-head-trail",
-    "lenox-square",
-    "emory-university",
-    "decatur-square",
-    "chastain-park-golf-course",
-    "dekalb-peachtree-airport",
-    "hartsfield-jackson-domestic-terminal",
-    "omni-hotel-the-battery",
-    "concourse-king-queen-v",
-    "city-green-city-springs"
-  ]);
-
   const UPCOMING_STYLES = [
     { id: "cyber", label: "Cyber", description: "Neon circuit metropolis (Coming soon)" }
   ];
@@ -50,6 +27,8 @@
     stylesData: null,
     activeStyleId: "ligne_claire",
     places: [],
+    cityFlagshipIds: new Set(),
+    hasExplicitFlagships: false,
     neighborhoods: [],
     highways: [],
     highwayRoutes: [],
@@ -140,6 +119,7 @@
     attributionBar: document.getElementById("attribution-bar"),
     compassCopy: document.getElementById("compass-copy"),
     aboutTitle: document.getElementById("about-title"),
+    aboutBody: document.getElementById("about-body"),
     aboutBldgCount: document.getElementById("about-bldg-count"),
     aboutTileStats: document.getElementById("about-tile-stats"),
     modalAbout: document.getElementById("modal-about"),
@@ -1056,15 +1036,23 @@
     });
   }
 
+  function isFlagshipPlace(place, idx) {
+    if (place && place.flagship) return true;
+    if (place && state.cityFlagshipIds.has(place.id)) return true;
+    if (!state.hasExplicitFlagships && idx < 12) return true;
+    return false;
+  }
+
   function rebuildLandmarkMarkers() {
     if (!state.map) return;
 
     const zoom = state.map.getZoom();
     const desired = new Map();
-    for (const p of state.places) {
+    for (let idx = 0; idx < state.places.length; idx++) {
+      const p = state.places[idx];
       if (p.category === "park" && !state.showParks) continue;
       if (p.category !== "park" && !state.showLandmarks) continue;
-      if (zoom < getZoomFromMax(2) && !FLAGSHIP_IDS.has(p.id)) continue;
+      if (zoom < getZoomFromMax(2) && !isFlagshipPlace(p, idx)) continue;
       desired.set(p.id, p);
     }
 
@@ -2031,6 +2019,11 @@
     };
     state.stylesData = stylesData;
     state.places = placesData.landmarks || [];
+    state.cityFlagshipIds = new Set(
+      Array.isArray(state.activeCity.flagshipIds) ? state.activeCity.flagshipIds : []
+    );
+    state.hasExplicitFlagships =
+      state.cityFlagshipIds.size > 0 || state.places.some((p) => Boolean(p && p.flagship));
     state.neighborhoods = (placesData.neighborhoods || []).filter((n) => isValidName(n.name));
     state.placesSharded = Boolean(placesData.sharded && placesData.sector_shards);
     state.sectorShardsIndex = state.placesSharded ? placesData.sector_shards : null;
@@ -2064,6 +2057,9 @@
 
     dom.cityTitleLabel.textContent = cityMeta.title || state.activeCity.title;
     dom.aboutTitle.textContent = cityMeta.title || state.activeCity.title;
+    if (dom.aboutBody && state.activeCity.aboutDescription) {
+      dom.aboutBody.textContent = state.activeCity.aboutDescription;
+    }
     document.title = `${cityMeta.title || state.activeCity.title} — Interactive Isometric Map`;
 
     const counts = cityMeta.counts || {};

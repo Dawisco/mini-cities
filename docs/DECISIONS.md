@@ -47,3 +47,17 @@ This file tracks all settled choices (incorporating the Antigravity second-opini
 - **Using Google Photorealistic 3D Tiles as AI redraw input (or Blosm's Google 3D Tiles mode)**: Rejected due to Google Maps Platform terms prohibiting storing, prefetching, and machine interpretation/image analysis.
 - **Letting AI invent missing geography**: Rejected because AI hallucination corrupts real-world streets, footprints, and coordinates.
 - **Overwriting raw source datasets**: Rejected so upstream Overture, OSM, Atlanta GIS, or USGS updates can be re-ingested cleanly without erasing local enhancements.
+
+---
+
+## 4. Multi-City Landmark, Shield & HUD Standards
+
+All future cities (Pensacola, Chattanooga, etc.) inherit these curation and UI rules automatically:
+
+- **Religious buildings:** Include only if historically significant (NRHP-listed, 19th-century / landmark historic architecture, or official historical marker); skip ordinary modern neighborhood churches/temples. *(Adaptive-reuse event venues like The Tabernacle remain landmarks.)*
+- **Major parks:** Include all major public parks (`>= 10 acres`) plus notable civic, waterfront, and historic parks.
+- **Flagship overview pins:** Mark ~15–20 spatially balanced anchors with `"flagship": true` in each city's `landmarks.json` (and optional `flagshipIds` in `web/cities.json`). Never hardcode city IDs in `web/app.js`; cities with no explicit flags automatically fall back to their first 12 landmarks.
+- **Permanent highway shields:** Generate city shields with `engine/export/build_highway_shields.py --config <yaml> --city-id <id> --out web/data/<id>_highways.json` (supports both sectored and single-GPKG projects; `web/app.js` clips shields strictly to rendered bounds).
+- **HUD stats:** Display the real mapped building count prominently (`status-bldg-badge` in the bottom-left pill + `Mapped Buildings` row in the About modal). Never display synthetic tree counts.
+- **Places panel:** Always include category tabs, inline text filter, match counter readout, and a `Random` jump button.
+- **About modal copy:** Set per-city `aboutDescription` in `web/cities.json` rather than hardcoding city copy in `web/index.html`.

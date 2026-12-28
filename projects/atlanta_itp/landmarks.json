@@ -6,7 +6,8 @@
     "lon": -84.3932,
     "lat": 33.76,
     "z_offset_m": 2.0,
-    "description": "22-acre downtown greenspace built for the 1996 Summer Olympics, anchored by the interactive Fountain of Rings."
+    "description": "22-acre downtown greenspace built for the 1996 Summer Olympics, anchored by the interactive Fountain of Rings.",
+    "flagship": true
   },
   {
     "id": "skyview-atlanta",
@@ -26,7 +27,8 @@
     "lat": 33.7554,
     "z_offset_m": 75.0,
     "height_ft": 305,
-    "description": "Home to the Atlanta Falcons and Atlanta United, crowned by an eight-petal retractable pinwheel roof."
+    "description": "Home to the Atlanta Falcons and Atlanta United, crowned by an eight-petal retractable pinwheel roof.",
+    "flagship": true
   },
   {
     "id": "state-farm-arena",
@@ -44,7 +46,8 @@
     "lon": -84.3951,
     "lat": 33.7634,
     "z_offset_m": 28.0,
-    "description": "One of the world's largest aquariums, sitting along the north edge of Pemberton Place."
+    "description": "One of the world's largest aquariums, sitting along the north edge of Pemberton Place.",
+    "flagship": true
   },
   {
     "id": "world-of-coca-cola",
@@ -200,7 +203,8 @@
     "lat": 33.7709,
     "z_offset_m": 220.0,
     "height_ft": 1023,
-    "description": "Tallest building in Atlanta and the Southeast (1,023 ft), crowned by an illuminated pyramid spire between Downtown and Midtown."
+    "description": "Tallest building in Atlanta and the Southeast (1,023 ft), crowned by an illuminated pyramid spire between Downtown and Midtown.",
+    "flagship": true
   },
   {
     "id": "fox-theatre",
@@ -227,7 +231,8 @@
     "lon": -84.3738,
     "lat": 33.7851,
     "z_offset_m": 2.0,
-    "description": "Expansive Midtown urban park bordering the Atlanta Botanical Garden and the BeltLine Eastside Trail."
+    "description": "Expansive Midtown urban park bordering the Atlanta Botanical Garden and the BeltLine Eastside Trail.",
+    "flagship": true
   },
   {
     "id": "ponce-city-market",
@@ -236,7 +241,8 @@
     "lon": -84.3656,
     "lat": 33.7728,
     "z_offset_m": 36.0,
-    "description": "Restored 1926 Sears, Roebuck & Co. brick landmark converted into a bustling food hall, offices, and BeltLine anchor."
+    "description": "Restored 1926 Sears, Roebuck & Co. brick landmark converted into a bustling food hall, offices, and BeltLine anchor.",
+    "flagship": true
   },
   {
     "id": "colony-square",
@@ -290,7 +296,8 @@
     "lon": -84.3718,
     "lat": 33.7368,
     "z_offset_m": 2.0,
-    "description": "Atlanta's oldest city park, a 131-acre canopy of rolling lawns, historic pavilions, and neighborhood trails surrounding Zoo Atlanta."
+    "description": "Atlanta's oldest city park, a 131-acre canopy of rolling lawns, historic pavilions, and neighborhood trails surrounding Zoo Atlanta.",
+    "flagship": true
   },
   {
     "id": "zoo-atlanta",
@@ -335,7 +342,8 @@
     "lon": -84.4421,
     "lat": 33.7853,
     "z_offset_m": 2.0,
-    "description": "Atlanta's largest public park (now Shirley Clarke Franklin Park), wrapping the emerald Bellwood Quarry emergency water reservoir."
+    "description": "Atlanta's largest public park (now Shirley Clarke Franklin Park), wrapping the emerald Bellwood Quarry emergency water reservoir.",
+    "flagship": true
   },
   {
     "id": "the-works-atl",
@@ -479,7 +487,8 @@
     "lon": -84.3226,
     "lat": 33.793,
     "z_offset_m": 20.0,
-    "description": "Historic Druid Hills research university and Emory University Hospital campus anchored by marble quadrangles and wooded ravines."
+    "description": "Historic Druid Hills research university and Emory University Hospital campus anchored by marble quadrangles and wooded ravines.",
+    "flagship": true
   },
   {
     "id": "fernbank-museum",
@@ -497,7 +506,8 @@
     "lon": -84.2965,
     "lat": 33.7751,
     "z_offset_m": 16.0,
-    "description": "Walkable civic heart of Decatur centered on the historic DeKalb County Courthouse, MARTA station, restaurants, and music venues."
+    "description": "Walkable civic heart of Decatur centered on the historic DeKalb County Courthouse, MARTA station, restaurants, and music venues.",
+    "flagship": true
   },
   {
     "id": "lullwater-preserve",
@@ -623,7 +633,8 @@
     "lon": -84.3625,
     "lat": 33.8466,
     "z_offset_m": 14.0,
-    "description": "Iconic 1959 Buckhead flagship shopping destination on Peachtree Road at the heart of the Buckhead skyline."
+    "description": "Iconic 1959 Buckhead flagship shopping destination on Peachtree Road at the heart of the Buckhead skyline.",
+    "flagship": true
   },
   {
     "id": "phipps-plaza",
@@ -831,7 +842,8 @@
     "lon": -84.4341,
     "lat": 33.7036,
     "z_offset_m": 18.0,
-    "description": "330-acre major film production campus on historic Fort McPherson grounds, featuring 12 named soundstages and a full-scale White House replica."
+    "description": "330-acre major film production campus on historic Fort McPherson grounds, featuring 12 named soundstages and a full-scale White House replica.",
+    "flagship": true
   },
   {
     "id": "hartsfield-jackson-domestic-terminal",
@@ -840,7 +852,8 @@
     "lon": -84.4447,
     "lat": 33.6408,
     "z_offset_m": 26.0,
-    "description": "Main domestic passenger terminal at the world's busiest airport, anchoring Concourses T through D."
+    "description": "Main domestic passenger terminal at the world's busiest airport, anchoring Concourses T through D.",
+    "flagship": true
   },
   {
     "id": "airport-marta-station",
@@ -1029,7 +1042,8 @@
     "lon": -84.3448,
     "lat": 33.6827,
     "z_offset_m": 2.0,
-    "description": "125-acre former brickyard wetlands preserve in Southeast Atlanta famous for its boardwalk wildlife marshes and quirky found-art Doll's Head Trail."
+    "description": "125-acre former brickyard wetlands preserve in Southeast Atlanta famous for its boardwalk wildlife marshes and quirky found-art Doll's Head Trail.",
+    "flagship": true
   },
   {
     "id": "lake-charlotte-nature-preserve",
@@ -1128,7 +1142,8 @@
     "lon": -84.3027,
     "lat": 33.7434,
     "z_offset_m": 12.0,
-    "description": "Historic 1904 private golf club and home course of Bobby Jones, hosting the PGA Tour's season-ending Tour Championship every year."
+    "description": "Historic 1904 private golf club and home course of Bobby Jones, hosting the PGA Tour's season-ending Tour Championship every year.",
+    "flagship": true
   },
   {
     "id": "waffle-house-museum",
@@ -1479,7 +1494,8 @@
     "lon": -84.3013,
     "lat": 33.875,
     "z_offset_m": 12.0,
-    "description": "Georgia's second-busiest airport, serving general aviation, corporate jets, and historic flight operations northeast of Brookhaven in Chamblee."
+    "description": "Georgia's second-busiest airport, serving general aviation, corporate jets, and historic flight operations northeast of Brookhaven in Chamblee.",
+    "flagship": true
   },
   {
     "id": "57th-fighter-group",
@@ -1794,7 +1810,8 @@
     "lon": -84.391,
     "lat": 33.8685,
     "z_offset_m": 2.0,
-    "description": "268-acre North Buckhead park—Atlanta's largest—home to a public 18-hole golf course, walking trails, and amphitheater."
+    "description": "268-acre North Buckhead park—Atlanta's largest—home to a public 18-hole golf course, walking trails, and amphitheater.",
+    "flagship": true
   },
   {
     "id": "georgia-governors-mansion",
@@ -1848,7 +1865,8 @@
     "lon": -84.3546,
     "lat": 33.917,
     "z_offset_m": 173.7,
-    "description": "570-foot postmodern office tower at Concourse Corporate Center, crowned by its signature white pyramid spire."
+    "description": "570-foot postmodern office tower at Concourse Corporate Center, crowned by its signature white pyramid spire.",
+    "flagship": true
   },
   {
     "id": "concourse-king-queen-vi",
@@ -2352,7 +2370,8 @@
     "lon": -84.46766,
     "lat": 33.88939,
     "z_offset_m": 57.0,
-    "description": "Luxury hotel overlooking The Battery Atlanta entertainment district just inside the northwest edge of I-285."
+    "description": "Luxury hotel overlooking The Battery Atlanta entertainment district just inside the northwest edge of I-285.",
+    "flagship": true
   },
   {
     "id": "cobb-energy-performing-arts-centre",
@@ -2415,7 +2434,8 @@
     "lon": -84.38087,
     "lat": 33.9243,
     "z_offset_m": 2.0,
-    "description": "Civic lawn and public gathering green anchoring downtown Sandy Springs' City Springs district."
+    "description": "Civic lawn and public gathering green anchoring downtown Sandy Springs' City Springs district.",
+    "flagship": true
   },
   {
     "id": "veterans-park-sandy-springs",

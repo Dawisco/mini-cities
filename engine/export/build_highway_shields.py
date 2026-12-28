@@ -1,8 +1,12 @@
-"""Generate permanent, dual-carriageway-deduplicated highway shields from sector GeoPackages.
+"""Generate permanent, dual-carriageway-deduplicated highway shields from city GeoPackages.
+
+City-agnostic: supports both sectored projects (`data/sectors/<project>/s_*_*/sector.gpkg`
+with `sector_dem.tif`) and single-GPKG projects (`outputs.gpkg` + `outputs.dem`).
 
 Usage:
     python engine/export/build_highway_shields.py \
         --config projects/atlanta_itp/itp.yaml \
+        --city-id atlanta \
         --out web/data/atlanta_highways.json
 """
 
@@ -11,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -20,7 +25,7 @@ import geopandas as gpd
 import rasterio
 import yaml
 from pyproj import Transformer
-from shapely.geometry import LineString, MultiLineString, Point
+from shapely.geometry import LineString, MultiLineString, box
 from shapely.ops import linemerge, unary_union
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,16 +34,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine.sectors import load_mask_polygon_metric
 
-INTERSTATE_PRIORITY = {
-    "75/85": 0,
-    "75": 1,
-    "85": 2,
-    "20": 3,
-    "285": 4,
-    "675": 5,
-}
-PRIMARY_EXPRESSWAYS = {("state", "400"), ("state", "166"), ("us", "78")}
-SECONDARY_EXPRESSWAYS = {("state", "13"), ("state", "141")}
+INTERSTATE_MIN_LEN_M = 400.0
+OTHER_MIN_LEN_M = 1200.0
+MAJOR_STATE_MIN_LEN_M = 2500.0
+
+
+def _slugify(val: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", str(val or "").strip().lower()).strip("-")
+    return s or "city"
 
 
 def _ref_sort_key(ref: str) -> tuple[int, str]:
@@ -46,8 +49,8 @@ def _ref_sort_key(ref: str) -> tuple[int, str]:
     return (int(digits) if digits else 99999, ref)
 
 
-def _extract_route_key(raw_routes: Any) -> tuple[str, str, str] | None:
-    """Return (kind, ref, label) or None if no supported route tag exists."""
+def _parse_route_candidates(raw_routes: Any) -> dict[str, list[tuple[str, str]]] | None:
+    """Extract Interstate, US, and state route tags from an Overture `routes` JSON cell."""
     if not raw_routes:
         return None
     s = str(raw_routes).strip()
@@ -60,45 +63,55 @@ def _extract_route_key(raw_routes: Any) -> tuple[str, str, str] | None:
     if not isinstance(rts, list):
         return None
 
-    interstates = sorted(
-        {
-            str(x.get("ref", "")).strip()
-            for x in rts
-            if isinstance(x, dict) and x.get("network") == "US:I" and x.get("ref")
-        },
-        key=_ref_sort_key,
-    )
-    if interstates:
-        ref = "/".join(interstates)
-        return ("interstate", ref, f"I-{ref}")
+    interstates: set[str] = set()
+    us_hwys: set[str] = set()
+    state_entries: set[tuple[str, str]] = set()
 
-    us_hwys = sorted(
-        {
-            str(x.get("ref", "")).strip()
-            for x in rts
-            if isinstance(x, dict) and x.get("network") == "US:US" and x.get("ref")
-        },
-        key=_ref_sort_key,
-    )
-    if us_hwys:
-        ref = us_hwys[0]
-        return ("us", ref, f"US {ref}")
-
-    state_entries = []
     for x in rts:
         if not isinstance(x, dict):
             continue
         net = str(x.get("network", "")).strip()
         ref = str(x.get("ref", "")).strip()
-        if net.startswith("US:") and net not in ("US:I", "US:US") and ref:
+        if not ref:
+            continue
+        if net == "US:I":
+            interstates.add(ref)
+        elif net == "US:US":
+            us_hwys.add(ref)
+        elif re.fullmatch(r"US:[A-Za-z]{2}", net):
             state_code = net.split(":", 1)[1].upper()
-            state_entries.append((state_code, ref))
-    if state_entries:
-        state_refs = {r for _, r in state_entries}
-        if "166" in state_refs:
-            sc = next(c for c, r in state_entries if r == "166")
-            return ("state", "166", f"{sc} 166")
-        sc, ref = sorted(set(state_entries), key=lambda pair: _ref_sort_key(pair[1]))[0]
+            state_entries.add((state_code, ref))
+
+    if not interstates and not us_hwys and not state_entries:
+        return None
+
+    return {
+        "interstate": [("I", r) for r in sorted(interstates, key=_ref_sort_key)],
+        "us": [("US", r) for r in sorted(us_hwys, key=_ref_sort_key)],
+        "state": sorted(state_entries, key=lambda pair: _ref_sort_key(pair[1])),
+    }
+
+
+def _canonicalize_route_key(
+    parsed: dict[str, list[tuple[str, str]]],
+    state_ref_lengths: dict[tuple[str, str], float],
+) -> tuple[str, str, str] | None:
+    """Resolve a segment's parsed route tags into a canonical (kind, ref, label) key."""
+    if parsed["interstate"]:
+        refs = [r for _, r in parsed["interstate"]]
+        ref = "/".join(refs)
+        return ("interstate", ref, f"I-{ref}")
+
+    if parsed["us"]:
+        _, ref = parsed["us"][0]
+        return ("us", ref, f"US {ref}")
+
+    if parsed["state"]:
+        # For concurrent state routes (e.g. GA 154 & GA 166), prefer the longer motorway corridor
+        sc, ref = max(
+            parsed["state"],
+            key=lambda pair: (state_ref_lengths.get(pair, 0.0), -_ref_sort_key(pair[1])[0]),
+        )
         return ("state", ref, f"{sc} {ref}")
 
     return None
@@ -119,14 +132,19 @@ def _iter_linestrings(geom) -> list[LineString]:
     return []
 
 
-def _route_priority(kind: str, ref: str) -> int:
+def _route_priority(kind: str, ref: str, total_len: float) -> tuple[int, int, float]:
+    """Generic priority: concurrent Interstates -> 2-digit -> 3-digit -> US -> State."""
     if kind == "interstate":
-        return INTERSTATE_PRIORITY.get(ref, 9)
-    if (kind, ref) in PRIMARY_EXPRESSWAYS:
-        return 20 + _ref_sort_key(ref)[0]
-    if (kind, ref) in SECONDARY_EXPRESSWAYS:
-        return 500 + _ref_sort_key(ref)[0]
-    return 1000 + _ref_sort_key(ref)[0]
+        if "/" in ref:
+            return (0, 0, -total_len)
+        digits = "".join(ch for ch in ref if ch.isdigit())
+        n_dig = len(digits) if digits else 4
+        return (1, n_dig, -total_len)
+    if kind == "us":
+        return (2, 0, -total_len)
+    if total_len >= MAJOR_STATE_MIN_LEN_M:
+        return (3, 0, -total_len)
+    return (4, 0, -total_len)
 
 
 def _pick_route_name(name_counts: dict[str, float], fallback_label: str) -> str:
@@ -143,7 +161,6 @@ def _sample_centered_candidates(
     if not lines:
         return []
 
-    # Build quick bounding boxes for pairwise carriageway lookup
     bboxes = [ln.bounds for ln in lines]
     pad = 60.0
     candidates: list[tuple[float, float]] = []
@@ -183,7 +200,6 @@ def _sample_centered_candidates(
             else:
                 candidates.append((px, py))
 
-    # Deduplicate overlapping median points from the paired opposite carriageway
     dedup: list[tuple[float, float]] = []
     dedup_r2 = 80.0 * 80.0
     for cx, cy in candidates:
@@ -217,42 +233,64 @@ def _sample_dem_z_rel(
     return round(fallback_z_rel, 1)
 
 
-def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
+def _discover_sources(config_path: Path, cfg: dict[str, Any]) -> tuple[list[Path], list[Path]]:
+    """Return (gpkg_paths, dem_paths) for either a sectored or single-GPKG project."""
+    sectors_dir = REPO_ROOT / "data" / "sectors" / config_path.parent.name
+    if sectors_dir.is_dir():
+        gpkgs = sorted(p for p in (s / "sector.gpkg" for s in sectors_dir.glob("s_*_*")) if p.is_file())
+        dems = sorted(p for p in (s / "sector_dem.tif" for s in sectors_dir.glob("s_*_*")) if p.is_file())
+        if gpkgs:
+            return gpkgs, dems
+
+    outputs = cfg.get("outputs") or {}
+    gpkgs = []
+    dems = []
+    if outputs.get("gpkg"):
+        gp = REPO_ROOT / str(outputs["gpkg"])
+        if gp.is_file():
+            gpkgs.append(gp)
+    if outputs.get("dem"):
+        dp = REPO_ROOT / str(outputs["dem"])
+        if dp.is_file():
+            dems.append(dp)
+    if not gpkgs:
+        raise FileNotFoundError(f"No GeoPackage sources found for config: {config_path}")
+    return gpkgs, dems
+
+
+def build_highway_shields(config_path: Path, out_path: Path, city_id_override: str | None = None) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    city_id = str(cfg.get("city_id") or cfg.get("city") or "atlanta").lower()
-    if "atlanta" in city_id:
-        city_id = "atlanta"
-    cc = cfg["chunking"]
+    city_id = _slugify(city_id_override or cfg.get("city_id") or cfg.get("city") or config_path.parent.name)
+    cc = cfg.get("chunking") or {}
     crs_m = cfg.get("crs_metric", "EPSG:32616")
     z_min_m = float(cc.get("z_min_m", 0.0))
-    z_mean_rel = float(cc.get("z_mean_rel", 80.0))
+    z_mean_rel = float(cc.get("z_mean_rel_m", cc.get("z_mean_rel", 80.0)))
 
+    gpkg_paths, dem_paths = _discover_sources(config_path, cfg)
+
+    # Load optional clip mask; load_mask_polygon_metric returns None when undefined
     mask_poly = load_mask_polygon_metric(cfg)
-    clip_poly = mask_poly.buffer(-80.0)
-    if clip_poly.is_empty:
-        clip_poly = mask_poly
-
-    sectors_dir = REPO_ROOT / "data" / "sectors" / Path(config_path).parent.name
-    if not sectors_dir.is_dir():
-        raise FileNotFoundError(f"Sectors directory not found: {sectors_dir}")
 
     seen_ids: set[str] = set()
-    route_lines: dict[tuple[str, str, str], list[LineString]] = defaultdict(list)
-    route_lengths: dict[tuple[str, str, str], float] = defaultdict(float)
-    route_names: dict[tuple[str, str, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    raw_segments: list[tuple[dict[str, list[tuple[str, str]]], list[LineString], str]] = []
+    state_ref_lengths: dict[tuple[str, str], float] = defaultdict(float)
 
-    dem_paths: list[Path] = []
-    for sdir in sorted(sectors_dir.glob("s_*_*")):
-        gpkg = sdir / "sector.gpkg"
-        if not gpkg.is_file():
-            continue
-        dem_p = sdir / "sector_dem.tif"
-        if dem_p.is_file():
-            dem_paths.append(dem_p)
+    clip_poly = None
+    if mask_poly is not None:
+        eroded = mask_poly.buffer(-80.0)
+        clip_poly = eroded if not eroded.is_empty else mask_poly
+
+    for gpkg in gpkg_paths:
         gdf = gpd.read_file(gpkg, layer="roads", where="class = 'motorway'")
         if len(gdf) == 0:
             continue
         gdf = gdf.to_crs(crs_m)
+        if clip_poly is None:
+            minx, miny, maxx, maxy = gdf.total_bounds
+            active_bounds = box(minx, miny, maxx, maxy)
+        else:
+            active_bounds = clip_poly
+
         for _, row in gdf.iterrows():
             rid = str(row.get("id", "")).strip()
             if rid in seen_ids:
@@ -260,34 +298,45 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
             seen_ids.add(rid)
             if str(row.get("subclass", "") or "").lower() == "link":
                 continue
-            rkey = _extract_route_key(row.get("routes"))
-            if rkey is None:
+            parsed = _parse_route_candidates(row.get("routes"))
+            if parsed is None:
                 continue
             geom = row.geometry
-            if geom is None or geom.is_empty or not geom.intersects(clip_poly):
+            if geom is None or geom.is_empty or not geom.intersects(active_bounds):
                 continue
-            clipped = geom.intersection(clip_poly)
+            clipped = geom.intersection(active_bounds) if clip_poly is not None else geom
             segs = _iter_linestrings(clipped)
             if not segs:
                 continue
             nm = str(row.get("primary_name", "") or "").strip()
-            for seg in segs:
-                route_lines[rkey].append(seg)
-                route_lengths[rkey] += seg.length
-                if nm and nm not in ("None", "nan"):
-                    route_names[rkey][nm] += seg.length
+            seg_len = sum(s.length for s in segs)
+            for sc, sref in parsed["state"]:
+                state_ref_lengths[(sc, sref)] += seg_len
+            raw_segments.append((parsed, segs, nm))
 
-    # Filter routes by minimum total clipped length
+    route_lines: dict[tuple[str, str, str], list[LineString]] = defaultdict(list)
+    route_lengths: dict[tuple[str, str, str], float] = defaultdict(float)
+    route_names: dict[tuple[str, str, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
+
+    for parsed, segs, nm in raw_segments:
+        rkey = _canonicalize_route_key(parsed, state_ref_lengths)
+        if rkey is None:
+            continue
+        for seg in segs:
+            route_lines[rkey].append(seg)
+            route_lengths[rkey] += seg.length
+            if nm and nm not in ("None", "nan"):
+                route_names[rkey][nm] += seg.length
+
     kept_routes = []
     for rkey, total_len in route_lengths.items():
-        kind, ref, label = rkey
-        min_len = 400.0 if kind == "interstate" else 1200.0
+        kind = rkey[0]
+        min_len = INTERSTATE_MIN_LEN_M if kind == "interstate" else OTHER_MIN_LEN_M
         if total_len < min_len:
             continue
         kept_routes.append(rkey)
-    kept_routes.sort(key=lambda k: (_route_priority(k[0], k[1]), k[2]))
+    kept_routes.sort(key=lambda k: (_route_priority(k[0], k[1], route_lengths[k]), k[2]))
 
-    # Sample median-centered candidates per route (merge contiguous segments per route first)
     route_candidates: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
     for rkey in kept_routes:
         raw_segs = route_lines[rkey]
@@ -318,8 +367,11 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
         placed_all.append(pt)
         placed_by_route[rkey].append(pt)
 
-    # Pass 1: Tier "major" (Interstates + primary expressways)
-    major_routes = [k for k in kept_routes if k[0] == "interstate" or (k[0], k[1]) in PRIMARY_EXPRESSWAYS]
+    # Pass 1: Tier "major" (Interstates, US motorways, and long state-route motorways)
+    major_routes = [
+        k for k in kept_routes
+        if k[0] in ("interstate", "us") or route_lengths[k] >= MAJOR_STATE_MIN_LEN_M
+    ]
     for rkey in major_routes:
         cands = route_candidates[rkey]
         if not cands:
@@ -333,7 +385,6 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
                 continue
             _add_shield(rkey, "major", pt, idx)
             idx += 1
-        # Ensure at least 1 major shield per included route if a clear point exists
         if idx == 0:
             best_pt = max(cands, key=lambda p: _min_dist(p, placed_all))
             if _min_dist(best_pt, placed_all) >= 500.0:
@@ -354,7 +405,6 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
             _add_shield(rkey, "detail", pt, idx)
             idx += 1
 
-    # Open DEM rasters once to sample terrain elevation for each shield
     dem_datasets: list[tuple[tuple[float, float, float, float], rasterio.DatasetReader]] = []
     t_to_ll = Transformer.from_crs(crs_m, "EPSG:4326", always_xy=True)
     shields_out: list[dict[str, Any]] = []
@@ -384,10 +434,9 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
         for _, ds in dem_datasets:
             ds.close()
 
-    route_labels = [k[2] for k in kept_routes]
     payload = {
         "city_id": city_id,
-        "routes": route_labels,
+        "routes": [k[2] for k in kept_routes],
         "shields": shields_out,
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -396,12 +445,13 @@ def build_highway_shields(config_path: Path, out_path: Path) -> dict[str, Any]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build permanent highway shields JSON from sector GeoPackages.")
+    ap = argparse.ArgumentParser(description="Build permanent highway shields JSON from city GeoPackages.")
     ap.add_argument("--config", required=True, help="Path to project YAML config (e.g. projects/atlanta_itp/itp.yaml)")
+    ap.add_argument("--city-id", default=None, help="Optional web city identifier (defaults to slug of config city_id/city)")
     ap.add_argument("--out", required=True, help="Output JSON path (e.g. web/data/atlanta_highways.json)")
     args = ap.parse_args()
 
-    payload = build_highway_shields(Path(args.config), Path(args.out))
+    payload = build_highway_shields(Path(args.config), Path(args.out), city_id_override=args.city_id)
     shields = payload["shields"]
     maj = sum(1 for s in shields if s["tier"] == "major")
     det = sum(1 for s in shields if s["tier"] == "detail")

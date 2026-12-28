@@ -40,6 +40,8 @@
     activeStyleId: "ligne_claire",
     places: [],
     neighborhoods: [],
+    highways: [],
+    highwayRoutes: [],
     buildings: [],
     majorRoads: [],
     placesSharded: false,
@@ -53,14 +55,17 @@
     tileLayer: null,
     landmarkMarkers: new Map(),
     neighborhoodMarkers: new Map(),
+    highwayMarkers: new Map(),
     roadsLayer: null,
     roadsRenderer: null,
     buildingsController: null,
     selectedItem: null,
     placesFilter: "all",
+    placesQuery: "",
     showLandmarks: true,
     showParks: true,
     showNeighborhoods: true,
+    showHighways: true,
     showTraffic: true,
     showTransit: true,
     showAircraft: true,
@@ -84,12 +89,17 @@
     searchInput: document.getElementById("search-input"),
     searchMeta: document.getElementById("search-meta"),
     searchResults: document.getElementById("search-results"),
+    placesFilterInput: document.getElementById("places-filter-input"),
+    placesMeta: document.getElementById("places-meta"),
+    btnRandomPlace: document.getElementById("btn-random-place"),
     placesList: document.getElementById("places-list"),
     styleList: document.getElementById("style-list"),
     toggleLandmarks: document.getElementById("toggle-landmarks"),
     toggleParks: document.getElementById("toggle-parks"),
     toggleNeighborhoods: document.getElementById("toggle-neighborhoods"),
     neighborhoodsCount: document.getElementById("neighborhoods-count"),
+    toggleHighways: document.getElementById("toggle-highways"),
+    highwaysCount: document.getElementById("highways-count"),
     toggleTraffic: document.getElementById("toggle-traffic"),
     toggleTransit: document.getElementById("toggle-transit"),
     toggleAircraft: document.getElementById("toggle-aircraft"),
@@ -126,6 +136,10 @@
     iconSun: document.getElementById("icon-theme-sun"),
     iconMoon: document.getElementById("icon-theme-moon")
   };
+
+  function getAreaLabel() {
+    return (state.activeCity && (state.activeCity.areaLabel || state.activeCity.name)) || "Atlanta";
+  }
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -982,10 +996,10 @@
       dom.selectedDesc.hidden = false;
     } else if (isRoad) {
       const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
-      dom.selectedDesc.textContent = `${roadMeta.label} corridor in Downtown Atlanta (Overture Maps transportation network).`;
+      dom.selectedDesc.textContent = `${roadMeta.label} corridor in ${getAreaLabel()} (Overture Maps transportation network).`;
       dom.selectedDesc.hidden = false;
     } else {
-      dom.selectedDesc.textContent = `Overture named ${item.class || "structure"} mapped onto the Downtown Atlanta terrain canvas.`;
+      dom.selectedDesc.textContent = `Overture named ${item.class || "structure"} mapped onto the ${getAreaLabel()} terrain canvas.`;
       dom.selectedDesc.hidden = false;
     }
 
@@ -1121,6 +1135,83 @@
       });
       marker.addTo(state.map);
       state.neighborhoodMarkers.set(id, { item: nbhd, marker });
+    }
+  }
+
+  function getRenderedSectorBoxesForShields(cityMeta) {
+    if (
+      cityMeta &&
+      Array.isArray(cityMeta.rendered_sectors) &&
+      cityMeta.rendered_sectors.length > 0 &&
+      Number(cityMeta.sector_cells) > 0 &&
+      Number(cityMeta.cell_px) > 0
+    ) {
+      const sectorPx = Number(cityMeta.sector_cells) * Number(cityMeta.cell_px);
+      const boxes = [];
+      for (let i = 0; i < cityMeta.rendered_sectors.length; i++) {
+        const m = /^s_(\d+)_(\d+)$/.exec(String(cityMeta.rendered_sectors[i]));
+        if (!m) continue;
+        const sx = Number(m[1]);
+        const sy = Number(m[2]);
+        boxes.push([sx * sectorPx, sy * sectorPx, (sx + 1) * sectorPx, (sy + 1) * sectorPx]);
+      }
+      if (boxes.length) return boxes;
+    }
+    if (cityMeta && Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+      return [cityMeta.rendered_bounds_px];
+    }
+    const c = (cityMeta && cityMeta.canvas_px) || 0;
+    return [[0, 0, c, c]];
+  }
+
+  function rebuildHighwayShields() {
+    if (!state.map) return;
+
+    const desired = new Map();
+    if (state.showHighways && state.highways.length && state.cityMeta) {
+      const zoom = state.map.getZoom();
+      const maxZ = state.cityMeta.max_zoom;
+      const majorMinZ = Math.max(state.cityMeta.min_zoom, maxZ - 7);
+      const detailMinZ = getZoomFromMax(3);
+      for (const sh of state.highways) {
+        const isMajor = sh.tier === "major";
+        if (isMajor && zoom < majorMinZ) continue;
+        if (!isMajor && zoom < detailMinZ) continue;
+        desired.set(sh.id, sh);
+      }
+    }
+
+    for (const [id, entry] of state.highwayMarkers.entries()) {
+      if (!desired.has(id)) {
+        state.map.removeLayer(entry.marker);
+        state.highwayMarkers.delete(id);
+      }
+    }
+
+    for (const [id, sh] of desired.entries()) {
+      if (state.highwayMarkers.has(id)) continue;
+      const tierCls = sh.tier === "major" ? "is-major" : "is-detail";
+      let html;
+      if (sh.kind === "interstate") {
+        html = `<span class="tw-hw-shield is-interstate ${tierCls}" aria-hidden="true"><span class="tw-hw-crown"></span><span class="tw-hw-num">${escapeHtml(sh.ref)}</span></span>`;
+      } else if (sh.kind === "us") {
+        html = `<span class="tw-hw-shield is-us ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
+      } else {
+        html = `<span class="tw-hw-shield is-state ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
+      }
+      const icon = L.divIcon({
+        className: "tw-hw-marker",
+        iconSize: null,
+        html
+      });
+      const marker = L.marker(pxToLatLng(sh.px, sh.py), {
+        icon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: -20
+      });
+      marker.addTo(state.map);
+      state.highwayMarkers.set(id, { item: sh, marker });
     }
   }
 
@@ -1461,11 +1552,32 @@
     state.buildingsController.setEnabled(state.showAllBuildings);
   }
 
-  function renderPlacesList() {
-    const filtered = state.places.filter((p) => {
-      if (state.placesFilter === "all") return true;
-      return p.category === state.placesFilter;
+  function getFilteredPlaces() {
+    const q = (state.placesQuery || "").trim().toLowerCase();
+    return state.places.filter((p) => {
+      if (state.placesFilter !== "all" && p.category !== state.placesFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${p.name || ""} ${p.category || ""} ${p.description || ""}`.toLowerCase();
+      return hay.includes(q);
     });
+  }
+
+  function renderPlacesList() {
+    const filtered = getFilteredPlaces();
+    if (dom.placesMeta) {
+      const total = state.places.length;
+      dom.placesMeta.textContent =
+        filtered.length === total
+          ? `Showing ${total.toLocaleString()} curated places`
+          : `Showing ${filtered.length.toLocaleString()} of ${total.toLocaleString()} places`;
+    }
+
+    if (!filtered.length) {
+      dom.placesList.innerHTML = `<div class="panel-submeta">No places matched "${escapeHtml(state.placesQuery)}".</div>`;
+      return;
+    }
 
     dom.placesList.innerHTML = filtered
       .map((p) => {
@@ -1563,7 +1675,7 @@
           ? (ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary).label
           : (item.class || "building");
         const subText = item.description
-          || (isRoad ? "Major Downtown Atlanta corridor" : item.height_m ? `Est. height ${Math.round(item.height_m)} m` : "Named building");
+          || (isRoad ? `Major ${getAreaLabel()} corridor` : item.height_m ? `Est. height ${Math.round(item.height_m)} m` : "Named building");
         return `
           <button class="list-item" type="button" data-search-idx="${idx}">
             <span class="item-main">
@@ -1694,6 +1806,25 @@
       }, 120);
     });
 
+    if (dom.placesFilterInput) {
+      dom.placesFilterInput.addEventListener("input", (evt) => {
+        state.placesQuery = evt.target.value || "";
+        renderPlacesList();
+      });
+    }
+
+    if (dom.btnRandomPlace) {
+      dom.btnRandomPlace.addEventListener("click", () => {
+        const filtered = getFilteredPlaces();
+        if (!filtered.length) return;
+        const curId = state.selectedItem ? state.selectedItem.id : null;
+        const pool = filtered.length > 1 ? filtered.filter((p) => p.id !== curId) : filtered;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        closeAllPopovers(null);
+        selectItem({ ...pick, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
+      });
+    }
+
     dom.searchResults.addEventListener("click", (evt) => {
       const btn = evt.target && evt.target.closest ? evt.target.closest("[data-search-idx]") : null;
       if (!btn || !dom.searchResults.contains(btn)) return;
@@ -1758,6 +1889,12 @@
       dom.toggleNeighborhoods.addEventListener("change", () => {
         state.showNeighborhoods = dom.toggleNeighborhoods.checked;
         rebuildNeighborhoodMarkers();
+      });
+    }
+    if (dom.toggleHighways) {
+      dom.toggleHighways.addEventListener("change", () => {
+        state.showHighways = dom.toggleHighways.checked;
+        rebuildHighwayShields();
       });
     }
     if (dom.toggleTraffic) {
@@ -1849,14 +1986,34 @@
 
     const base = resolveTileBaseUrl(state.activeCity);
     state.activeBaseUrl = base;
-    const [cityMeta, stylesData, placesData] = await Promise.all([
+    const [cityMeta, stylesData, placesData, highwaysData] = await Promise.all([
       fetchJson(`${base}/city_meta.json`),
       fetchJson(`${base}/styles.json`),
-      fetchJson(`${base}/places.json`)
+      fetchJson(`${base}/places.json`),
+      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${encodeURIComponent(getAssetVersion())}`).catch(() => null)
     ]);
 
     state.cityMeta = cityMeta;
     state.geoProjector = window.MiniCitiesGeo ? window.MiniCitiesGeo.createProjector(cityMeta) : null;
+    if (highwaysData && Array.isArray(highwaysData.shields) && state.geoProjector) {
+      const boxes = getRenderedSectorBoxesForShields(cityMeta);
+      const activeShields = [];
+      const routeSet = new Set();
+      for (const sh of highwaysData.shields) {
+        if (typeof sh.lat !== "number" || typeof sh.lon !== "number") continue;
+        const proj = state.geoProjector.projectLatLon(sh.lat, sh.lon, { zRel: sh.z_rel });
+        if (!proj) continue;
+        const inRendered = boxes.some((b) => proj.px >= b[0] && proj.px <= b[2] && proj.py >= b[1] && proj.py <= b[3]);
+        if (!inRendered) continue;
+        activeShields.push({ ...sh, px: proj.px, py: proj.py });
+        routeSet.add(sh.label);
+      }
+      state.highways = activeShields;
+      state.highwayRoutes = Array.from(routeSet);
+    } else {
+      state.highways = [];
+      state.highwayRoutes = [];
+    }
     window.MiniCitiesApp = {
       getProjector: () => state.geoProjector
     };
@@ -1899,9 +2056,14 @@
 
     const counts = cityMeta.counts || {};
     dom.statusText.textContent = `${state.activeCity.areaLabel || "Downtown"} · ${(counts.buildings || 0).toLocaleString()} buildings · ${(counts.trees || 0).toLocaleString()} trees`;
-    dom.majorRoadsCount.textContent = `${state.majorRoadsTotal.toLocaleString()} highways & downtown arteries`;
+    dom.majorRoadsCount.textContent = `${state.majorRoadsTotal.toLocaleString()} highways & major arteries`;
     if (dom.neighborhoodsCount) {
       dom.neighborhoodsCount.textContent = `${state.neighborhoods.length.toLocaleString()} zoom-adaptive districts`;
+    }
+    if (dom.highwaysCount) {
+      dom.highwaysCount.textContent = state.highways.length
+        ? `${state.highways.length} markers across ${state.highwayRoutes.length} routes`
+        : "Not available for this city";
     }
     dom.namedBuildingsCount.textContent = `${state.buildingsTotal.toLocaleString()} officially named buildings`;
     dom.attributionBar.textContent = cityMeta.attribution || "Overture Maps · USGS 3DEP";
@@ -2134,6 +2296,7 @@
       updateZoomReadout();
       rebuildLandmarkMarkers();
       rebuildNeighborhoodMarkers();
+      rebuildHighwayShields();
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
       if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
@@ -2156,6 +2319,7 @@
     updateZoomReadout();
     rebuildLandmarkMarkers();
     rebuildNeighborhoodMarkers();
+    rebuildHighwayShields();
     updateMinimapViewport();
 
     if (initialUrl.hashId) {

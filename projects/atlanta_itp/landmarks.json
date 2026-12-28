@@ -2992,5 +2992,77 @@
     "lat": 33.66124,
     "z_offset_m": 8.0,
     "description": "Historic neighborhood church anchoring the Cedar Grove corridor inside the southeast perimeter."
+  },
+  {
+    "id": "gillem-logistics-center",
+    "name": "Gillem Logistics Center (Former Fort Gillem)",
+    "category": "landmark",
+    "lon": -84.33747,
+    "lat": 33.62599,
+    "z_offset_m": 10.0,
+    "description": "Flagship 900,000+ sq ft distribution complex anchoring the master-planned Gillem Logistics Center on the former U.S. Army Fort Gillem site in Forest Park."
+  },
+  {
+    "id": "decimal-place-farm",
+    "name": "Decimal Place Farm",
+    "category": "park",
+    "lon": -84.32985,
+    "lat": 33.63653,
+    "z_offset_m": 2.0,
+    "description": "Longstanding metro Atlanta urban goat dairy and farmstead tucked inside the Conley / I-285 southeast fringe."
+  },
+  {
+    "id": "clayton-mental-health-center",
+    "name": "Clayton Mental Health Center",
+    "category": "landmark",
+    "lon": -84.33015,
+    "lat": 33.63239,
+    "z_offset_m": 8.0,
+    "description": "Community behavioral health center serving Clayton County along the Forest Park / Conley corridor."
+  },
+  {
+    "id": "living-word-cogic",
+    "name": "Living Word Church of God in Christ",
+    "category": "landmark",
+    "lon": -84.34525,
+    "lat": 33.62834,
+    "z_offset_m": 8.0,
+    "description": "Neighborhood church serving eastern Forest Park near the north perimeter of Gillem Logistics Center."
+  },
+  {
+    "id": "southeastern-freight-conley",
+    "name": "Southeastern Freight Lines - Atlanta",
+    "category": "landmark",
+    "lon": -84.32570,
+    "lat": 33.64225,
+    "z_offset_m": 8.0,
+    "description": "Regional freight distribution terminal anchoring the Moreland Avenue / Conley industrial corridor."
+  },
+  {
+    "id": "club-chef-southeast",
+    "name": "Club Chef Southeast / Castellini",
+    "category": "landmark",
+    "lon": -84.31825,
+    "lat": 33.63802,
+    "z_offset_m": 10.0,
+    "description": "Major 21,400 m² fresh produce processing and regional food distribution hub in Conley."
+  },
+  {
+    "id": "american-insulated-glass",
+    "name": "American Insulated Glass",
+    "category": "landmark",
+    "lon": -84.32537,
+    "lat": 33.64624,
+    "z_offset_m": 8.0,
+    "description": "Architectural glass fabrication plant along the Conley / Moreland Avenue logistics corridor."
+  },
+  {
+    "id": "solid-rock-sanctuary",
+    "name": "Solid Rock Sanctuary",
+    "category": "landmark",
+    "lon": -84.32625,
+    "lat": 33.63945,
+    "z_offset_m": 8.0,
+    "description": "Community church and sanctuary along the Conley corridor just inside the southeast arc of I-285."
   }
 ]

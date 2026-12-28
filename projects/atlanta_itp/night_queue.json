@@ -58,9 +58,18 @@
       "description": "Render Far East Fringe Sector s_7_4 (Clifton Springs / GSU Botanical Garden / MedShare / Oak View / Bouldercrest, 20 active cells), auto-stitch & build s_7_4 traffic shard",
       "mode": "resume",
       "sectors": ["s_7_4"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_7_4"]
+    },
+    {
+      "id": "ring4_s75_conley_gillem_logistics",
+      "description": "Render Far East Fringe Sector s_7_5 (Conley / Gillem Logistics Center / Decimal Place Farm / Forest Park East, 22 active cells), auto-stitch & build s_7_5 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_7_5"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_7_5"]
     }
   ]
 }

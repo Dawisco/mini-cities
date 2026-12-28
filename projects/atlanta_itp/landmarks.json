@@ -2920,5 +2920,77 @@
     "lat": 33.69750,
     "z_offset_m": 8.0,
     "description": "DeKalb County public middle school campus along Snapfinger Road near the east I-285 perimeter."
+  },
+  {
+    "id": "gsu-native-plant-botanical-garden",
+    "name": "GSU Native Plant Botanical Garden",
+    "category": "park",
+    "lon": -84.27435,
+    "lat": 33.68692,
+    "z_offset_m": 2.0,
+    "description": "Georgia State University Perimeter College botanical garden showcasing native Southeastern flora along Panthersville Road."
+  },
+  {
+    "id": "medshare-headquarters",
+    "name": "MedShare Headquarters",
+    "category": "landmark",
+    "lon": -84.26410,
+    "lat": 33.69193,
+    "z_offset_m": 8.0,
+    "description": "Global humanitarian medical-supply nonprofit headquarters on Clifton Springs Road near the east I-285 perimeter."
+  },
+  {
+    "id": "clifton-springs-health-center",
+    "name": "Clifton Springs Health Center",
+    "category": "landmark",
+    "lon": -84.26245,
+    "lat": 33.69325,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County Board of Health and South DeKalb public health clinic complex along Clifton Springs Road."
+  },
+  {
+    "id": "oak-view-elementary-school",
+    "name": "Oak View Elementary School",
+    "category": "landmark",
+    "lon": -84.26905,
+    "lat": 33.68003,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County public elementary school serving the Panthersville and Oakvale Road community."
+  },
+  {
+    "id": "true-love-park",
+    "name": "True Love Park",
+    "category": "park",
+    "lon": -84.27047,
+    "lat": 33.68125,
+    "z_offset_m": 2.0,
+    "description": "DeKalb County neighborhood park and recreation greenspace along Oakvale Road."
+  },
+  {
+    "id": "old-macedonia-cemetery",
+    "name": "Old Macedonia Cemetery",
+    "category": "park",
+    "lon": -84.28479,
+    "lat": 33.66432,
+    "z_offset_m": 2.0,
+    "description": "Historic community cemetery in the South DeKalb / Ellenwood fringe inside I-285."
+  },
+  {
+    "id": "bouldercrest-park",
+    "name": "Bouldercrest Park",
+    "category": "park",
+    "lon": -84.29005,
+    "lat": 33.65639,
+    "z_offset_m": 2.0,
+    "description": "Community park and wooded greenspace along Bouldercrest Road near the southeast arc of I-285."
+  },
+  {
+    "id": "cedar-grove-umc",
+    "name": "Cedar Grove United Methodist Church",
+    "category": "landmark",
+    "lon": -84.30137,
+    "lat": 33.66124,
+    "z_offset_m": 8.0,
+    "description": "Historic neighborhood church anchoring the Cedar Grove corridor inside the southeast perimeter."
   }
 ]

@@ -2911,5 +2911,14 @@
     "lat": 33.62848,
     "z_offset_m": 10.0,
     "description": "Major manufacturing and logistics facility in the Forest Park / Airport East industrial corridor."
+  },
+  {
+    "id": "columbia-middle-school",
+    "name": "Columbia Middle School",
+    "category": "landmark",
+    "lon": -84.25361,
+    "lat": 33.69750,
+    "z_offset_m": 8.0,
+    "description": "DeKalb County public middle school campus along Snapfinger Road near the east I-285 perimeter."
   }
 ]

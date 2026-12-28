@@ -2724,15 +2724,6 @@
     "description": "141-acre protected wooded greenspace and trail corridor along Intrenchment Creek in South DeKalb."
   },
   {
-    "id": "south-dekalb-mall",
-    "name": "South DeKalb Mall",
-    "category": "landmark",
-    "lon": -84.27493,
-    "lat": 33.70865,
-    "z_offset_m": 8.0,
-    "description": "Regional shopping center (The Gallery at South DeKalb) at Candler Road and I-20."
-  },
-  {
     "id": "gsu-perimeter-decatur-campus",
     "name": "GSU Perimeter College - Decatur Campus",
     "category": "landmark",

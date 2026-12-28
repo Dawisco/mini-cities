@@ -10,7 +10,7 @@
   "jobs": [
     {
       "id": "ring4_s64_gresham_panthersville",
-      "description": "Render East Ring Sector s_6_4 (Gresham Park / Intrenchment Creek / South DeKalb Mall / GSU Perimeter Decatur / GBI HQ / Panthersville), auto-stitch & build s_6_4 traffic shard",
+      "description": "Render East Ring Sector s_6_4 (Gresham Park / Intrenchment Creek / GSU Perimeter Decatur / GBI HQ / Panthersville), auto-stitch & build s_6_4 traffic shard",
       "mode": "resume",
       "sectors": ["s_6_4"],
       "auto_stitch": true,

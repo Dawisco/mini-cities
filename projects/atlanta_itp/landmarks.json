@@ -3217,5 +3217,23 @@
     "lat": 33.81458,
     "z_offset_m": 2.0,
     "description": "Historic 1954 public clay-and-hard-court tennis center nestled beside Bobby Jones Golf Course in Buckhead."
+  },
+  {
+    "id": "the-masquerade",
+    "name": "The Masquerade",
+    "category": "landmark",
+    "lon": -84.38988,
+    "lat": 33.75166,
+    "z_offset_m": 14.0,
+    "description": "Legendary Atlanta live music venue featuring its Heaven, Hell, and Purgatory stages at Kenny's Alley in Underground Atlanta."
+  },
+  {
+    "id": "atlanta-marriott-marquis",
+    "name": "Atlanta Marriott Marquis",
+    "category": "landmark",
+    "lon": -84.38485,
+    "lat": 33.7616,
+    "z_offset_m": 140.0,
+    "description": "Iconic 52-story John Portman-designed hotel skyscraper famous for its soaring ribbed atrium in Downtown Atlanta."
   }
 ]

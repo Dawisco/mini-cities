@@ -22,9 +22,18 @@
       "description": "Render East Ring Sector s_6_5 (Constitution Lakes / Doll's Head Trail / Atlanta Expo Center / Forest Park North), auto-stitch & build s_6_5 traffic shard",
       "mode": "resume",
       "sectors": ["s_6_5"],
-      "auto_stitch": true,
+      "auto_stitch": false,
       "rebuild_traffic": true,
       "traffic_sectors": ["s_6_5"]
+    },
+    {
+      "id": "ring4_s66_forest_park_airport_east",
+      "description": "Render East Ring Sector s_6_6 (Forest Park / Airport East / Bill Lee Park / Atlanta Tech South), auto-stitch & build s_6_6 traffic shard",
+      "mode": "resume",
+      "sectors": ["s_6_6"],
+      "auto_stitch": true,
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_6"]
     }
   ]
 }

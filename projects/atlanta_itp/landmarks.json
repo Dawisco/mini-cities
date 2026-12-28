@@ -2839,5 +2839,77 @@
     "lat": 33.65080,
     "z_offset_m": 8.0,
     "description": "Laotian Buddhist temple and community grounds in Conley just inside I-285."
+  },
+  {
+    "id": "forest-park-branch-library",
+    "name": "Forest Park Branch Library",
+    "category": "landmark",
+    "lon": -84.36785,
+    "lat": 33.62313,
+    "z_offset_m": 8.0,
+    "description": "Clayton County Public Library branch serving central Forest Park."
+  },
+  {
+    "id": "bill-lee-park",
+    "name": "Bill Lee Park",
+    "category": "park",
+    "lon": -84.36686,
+    "lat": 33.62153,
+    "z_offset_m": 2.0,
+    "description": "Community park and green space in central Forest Park."
+  },
+  {
+    "id": "forest-park-middle-school",
+    "name": "Forest Park Middle School",
+    "category": "landmark",
+    "lon": -84.35926,
+    "lat": 33.62211,
+    "z_offset_m": 8.0,
+    "description": "Clayton County public middle school serving the Forest Park community."
+  },
+  {
+    "id": "atlanta-technical-college-south",
+    "name": "Atlanta Technical College South",
+    "category": "landmark",
+    "lon": -84.40517,
+    "lat": 33.61288,
+    "z_offset_m": 10.0,
+    "description": "South Metro technical college campus serving the Airport East and Forest Park corridor."
+  },
+  {
+    "id": "first-baptist-church-forest-park",
+    "name": "First Baptist Church of Forest Park",
+    "category": "landmark",
+    "lon": -84.36944,
+    "lat": 33.62290,
+    "z_offset_m": 8.0,
+    "description": "Historic church anchoring Main Street in downtown Forest Park."
+  },
+  {
+    "id": "jones-memorial-cemetery",
+    "name": "Jones Memorial Cemetery",
+    "category": "park",
+    "lon": -84.38190,
+    "lat": 33.62067,
+    "z_offset_m": 2.0,
+    "description": "Historic memorial cemetery along Forest Parkway in western Forest Park."
+  },
+  {
+    "id": "forest-grove-cemetery",
+    "name": "Forest Grove Cemetery",
+    "category": "park",
+    "lon": -84.35480,
+    "lat": 33.62334,
+    "z_offset_m": 2.0,
+    "description": "Historic cemetery in eastern Forest Park just inside the south arc of I-285."
+  },
+  {
+    "id": "clorox-atlanta-main",
+    "name": "The Clorox Company - Atlanta Main",
+    "category": "landmark",
+    "lon": -84.39121,
+    "lat": 33.62848,
+    "z_offset_m": 10.0,
+    "description": "Major manufacturing and logistics facility in the Forest Park / Airport East industrial corridor."
   }
 ]

@@ -6,7 +6,6 @@
   const MAX_BACKOFF_MS = 180000;
   const BLEND_MS = 1800;
   const STALE_DROP_MS = 120000;
-  const DEFAULT_GROUND_MSL_M = 305.0; // Downtown Atlanta ~1,000 ft MSL
   const CANVAS_HALO_PX = 260;
 
   async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
@@ -60,9 +59,10 @@
     };
   }
 
-  function compressVisualAltM(altM, onGround) {
+  function compressVisualAltM(altM, onGround, groundMslM) {
     if (onGround || !Number.isFinite(altM)) return 0;
-    const aglM = Math.max(0, altM - DEFAULT_GROUND_MSL_M);
+    const baseMsl = Number.isFinite(groundMslM) ? groundMslM : 0;
+    const aglM = Math.max(0, altM - baseMsl);
     if (aglM <= 8) return 0;
     if (aglM <= 300) return aglM * 0.42;
     return Math.min(250, 126 + 44 * Math.log1p((aglM - 300) / 320));
@@ -140,7 +140,8 @@
       map,
       cityMeta,
       projector,
-      cityId = "atlanta",
+      cityId,
+      groundMslM,
       radiusNm = 15,
       enabled = true,
       onUpdate = null,
@@ -148,10 +149,18 @@
       onUnavailable = null
     } = options;
 
-    if (!map || !cityMeta || !projector) {
+    if (!map || !cityMeta || !projector || !cityId) {
       if (typeof onUnavailable === "function") onUnavailable();
       return null;
     }
+
+    const effectiveGroundMslM = Number.isFinite(groundMslM)
+      ? groundMslM
+      : Number.isFinite(cityMeta.ground_msl_m)
+      ? cityMeta.ground_msl_m
+      : Number.isFinite(cityMeta.z_min_m) && Number.isFinite(cityMeta.z_mean_rel_m)
+      ? cityMeta.z_min_m + cityMeta.z_mean_rel_m
+      : 0;
 
     const renderedSectorBoxes = getRenderedSectorBoxes(cityMeta, 600);
 
@@ -250,7 +259,7 @@
     function upsertAircraft(ac, nowMs) {
       const id = `ac_${ac.hex || ac.callsign}`;
       const existing = tracked.get(id);
-      const altM = Number.isFinite(ac.alt_m) ? ac.alt_m : DEFAULT_GROUND_MSL_M;
+      const altM = Number.isFinite(ac.alt_m) ? ac.alt_m : effectiveGroundMslM;
       if (existing) {
         const cur = getInterpolatedState(existing, nowMs);
         existing.prevLat = cur.lat;
@@ -594,7 +603,7 @@
         : Number.isFinite(ac.alt_geom_ft)
         ? ac.alt_geom_ft
         : null;
-      const aglFt = altFt !== null ? Math.max(0, Math.round(altFt - DEFAULT_GROUND_MSL_M * 3.28084)) : null;
+      const aglFt = altFt !== null ? Math.max(0, Math.round(altFt - effectiveGroundMslM * 3.28084)) : null;
 
       const metaParts = [];
       if (ac.type) metaParts.push(ac.type);
@@ -661,7 +670,7 @@
       const renderList = [];
       tracked.forEach((entry) => {
         const st = getInterpolatedState(entry, nowMs);
-        const visAltM = compressVisualAltM(st.altM, entry.data.on_ground);
+        const visAltM = compressVisualAltM(st.altM, entry.data.on_ground, effectiveGroundMslM);
         const groundProj = projector.projectLatLon(st.lat, st.lon, { zAboveMeanM: 0 });
         const airProj = projector.projectLatLon(st.lat, st.lon, { zAboveMeanM: visAltM });
 

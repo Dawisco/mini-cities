@@ -28,11 +28,28 @@ CITIES: dict[str, dict[str, Any]] = {
         # (min_lat, min_lon, max_lat, max_lon) covering full Atlanta ITP (I-285 + buffer)
         "bbox": (33.6140, -84.5100, 33.9250, -84.2360),
         "default_aircraft_radius_nm": 15,
-        "marta_gtfs_rt_vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
-        "marta_gtfs_rt_tripupdates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
-        "marta_rail_url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+        "transit": {
+            "provider": "marta",
+            "source_label": "MARTA GTFS-RT",
+            "vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
+            "trip_updates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
+            "routes_file": "data/marta_routes.json",
+            "shapes_file": "data/marta_shapes.json",
+            "rail": {
+                "url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+                "api_key_env": "MARTA_API_KEY",
+                "gps_box": (33.4, -84.8, 34.2, -84.0),
+            },
+        },
         "nws_user_agent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
-    }
+    },
+    "pensacola": {
+        "center": (30.4133, -87.2169),
+        "bbox": (30.3400, -87.3500, 30.5200, -87.0800),
+        "default_aircraft_radius_nm": 15,
+        "transit": None,
+        "nws_user_agent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
+    },
 }
 
 TRANSIT_TTL_S = 15.0
@@ -59,11 +76,9 @@ _CACHE: OrderedDict[str, _CacheEntry] = OrderedDict()
 _KEY_LOCKS: dict[str, threading.Lock] = {}
 _ENV_LOCK = threading.Lock()
 _ENV_FILE_CACHE: dict[str, str] | None = None
-_MARTA_LOOKUP_LOCK = threading.Lock()
-_MARTA_LOOKUP: dict[str, Any] | None = None
-_MARTA_SHAPES: dict[str, Any] | None = None
-_MARTA_LOOKUP_PATH = Path(__file__).resolve().parent / "data" / "marta_routes.json"
-_MARTA_SHAPES_PATH = Path(__file__).resolve().parent / "data" / "marta_shapes.json"
+_TRANSIT_JSON_LOCK = threading.Lock()
+_TRANSIT_JSON_CACHE: dict[str, dict[str, Any]] = {}
+_WEB_ROOT = Path(__file__).resolve().parent
 _ENV_CANDIDATES = (
     Path(__file__).resolve().parents[1] / ".env",
     Path(__file__).resolve().parents[1] / ".env.local",
@@ -121,28 +136,21 @@ def _get_env_secret(key: str) -> str:
     return _load_env_file_cache().get(key, "")
 
 
-def _get_marta_lookup() -> dict[str, Any]:
-    global _MARTA_LOOKUP
-    with _MARTA_LOOKUP_LOCK:
-        if _MARTA_LOOKUP is not None:
-            return _MARTA_LOOKUP
+def _load_transit_json(rel_path: str | None) -> dict[str, Any]:
+    if not rel_path:
+        return {}
+    with _TRANSIT_JSON_LOCK:
+        cached = _TRANSIT_JSON_CACHE.get(rel_path)
+        if cached is not None:
+            return cached
+        full_path = (_WEB_ROOT / rel_path).resolve()
         try:
-            _MARTA_LOOKUP = json.loads(_MARTA_LOOKUP_PATH.read_text(encoding="utf-8"))
+            full_path.relative_to(_WEB_ROOT.resolve())
+            loaded = json.loads(full_path.read_text(encoding="utf-8"))
         except Exception:
-            _MARTA_LOOKUP = {"routes": {}, "rail_corridors": {}, "line_colors": {}}
-        return _MARTA_LOOKUP
-
-
-def _get_marta_shapes() -> dict[str, Any]:
-    global _MARTA_SHAPES
-    with _MARTA_LOOKUP_LOCK:
-        if _MARTA_SHAPES is not None:
-            return _MARTA_SHAPES
-        try:
-            _MARTA_SHAPES = json.loads(_MARTA_SHAPES_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            _MARTA_SHAPES = {"routes": {}, "rail": {}}
-        return _MARTA_SHAPES
+            loaded = {}
+        _TRANSIT_JSON_CACHE[rel_path] = loaded
+        return loaded
 
 
 def _prune_cache_locked() -> None:
@@ -633,17 +641,13 @@ def _interpolate_along_rail_shape(
 
 def _interpolate_rail_trains(
     rail_arrivals: list[dict[str, Any]],
-    marta_lookup: dict[str, Any],
-    marta_shapes: dict[str, Any] | None = None,
+    routes_lookup: dict[str, Any],
+    route_shapes: dict[str, Any] | None = None,
+    gps_box: tuple[float, float, float, float] | None = None,
 ) -> list[dict[str, Any]]:
-    corridors = marta_lookup.get("rail_corridors") or {}
-    rail_shapes = (marta_shapes or {}).get("rail") or {}
-    line_colors = marta_lookup.get("line_colors") or {
-        "RED": "#CE242B",
-        "GOLD": "#D4A723",
-        "BLUE": "#0075B2",
-        "GREEN": "#009D4B",
-    }
+    corridors = routes_lookup.get("rail_corridors") or {}
+    rail_shapes = (route_shapes or {}).get("rail") or {}
+    line_colors = routes_lookup.get("line_colors") or {}
 
     corridor_index: list[tuple[dict[str, Any], set[str], dict[str, int]]] = []
     for cdata in corridors.values():
@@ -708,14 +712,16 @@ def _interpolate_rail_trains(
         st_targ = stations[target_idx]
         frac = max(0.0, min(1.0, 1.0 - (wait_s / seg_travel_s)))
 
-        # Prefer real MARTA track-circuit GPS telemetry snapped to the GTFS rail polyline
+        # Prefer real rail track-circuit GPS telemetry snapped to the GTFS rail polyline
         gps_lat = _to_float(row.get("lat_raw"))
         gps_lon = _to_float(row.get("lon_raw"))
         has_live_gps = (
-            gps_lat is not None
+            gps_box is not None
+            and len(gps_box) == 4
+            and gps_lat is not None
             and gps_lon is not None
-            and 33.4 <= gps_lat <= 34.2
-            and -84.8 <= gps_lon <= -84.0
+            and gps_box[0] <= gps_lat <= gps_box[2]
+            and gps_box[1] <= gps_lon <= gps_box[3]
         )
 
         polys = rail_shapes.get(line_up) or []
@@ -832,8 +838,32 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
     if scope not in allowed_scopes:
         return 400, {"ok": False, "error": "Invalid scope; only 'bbox' is allowed"}
 
+    transit_cfg = city.get("transit")
+    if not transit_cfg or not transit_cfg.get("vehicles_url"):
+        return (
+            200,
+            {
+                "ok": True,
+                "city": city_id,
+                "unsupported": True,
+                "source": None,
+                "fetched_at": int(time.time()),
+                "cached": False,
+                "stale": False,
+                "scope": scope,
+                "total_metro_count": 0,
+                "in_area_count": 0,
+                "rail_configured": False,
+                "rail_status": "unsupported",
+                "rail_demo": False,
+                "vehicles": [],
+                "rail_arrivals": [],
+                "trains": [],
+            },
+        )
+
     def _fetch() -> dict[str, Any]:
-        raw_pb = _http_get_bytes(city["marta_gtfs_rt_vehicles_url"], timeout_s=8.0)
+        raw_pb = _http_get_bytes(transit_cfg["vehicles_url"], timeout_s=8.0)
         feed_ts, all_vehicles = _decode_gtfs_rt_vehicles(raw_pb)
         return {"feed_timestamp": feed_ts, "all_vehicles": all_vehicles}
 
@@ -841,13 +871,14 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
         f"transit:{city_id}", TRANSIT_TTL_S, TRANSIT_MAX_STALE_S, _fetch
     )
 
-    marta_lookup = _get_marta_lookup()
-    routes_map = marta_lookup.get("routes") or {}
-    stops_map = marta_lookup.get("stops") or {}
+    routes_lookup = _load_transit_json(transit_cfg.get("routes_file"))
+    route_shapes = _load_transit_json(transit_cfg.get("shapes_file"))
+    routes_map = routes_lookup.get("routes") or {}
+    stops_map = routes_lookup.get("stops") or {}
 
     tu_by_trip: dict[str, dict[str, Any]] = {}
     tu_by_vehicle: dict[str, dict[str, Any]] = {}
-    tu_url = city.get("marta_gtfs_rt_tripupdates_url")
+    tu_url = transit_cfg.get("trip_updates_url")
     if tu_url:
         try:
             def _fetch_tu() -> dict[str, Any]:
@@ -900,8 +931,10 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
     ]
     vehicles = in_area if scope == "bbox" else [_enrich_vehicle(v) for v in all_vehicles]
 
-    api_key = _get_env_secret("MARTA_API_KEY")
-    rail_configured = bool(api_key)
+    rail_cfg = transit_cfg.get("rail")
+    api_key_env = str(rail_cfg.get("api_key_env") or "") if isinstance(rail_cfg, dict) else ""
+    api_key = _get_env_secret(api_key_env) if api_key_env else ""
+    rail_configured = bool(isinstance(rail_cfg, dict) and rail_cfg.get("url") and api_key)
     rail_status = "unconfigured"
     rail_arrivals: list[dict[str, Any]] = []
     if rail_configured:
@@ -910,17 +943,17 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
                 f"rail:{city_id}",
                 RAIL_TTL_S,
                 TRANSIT_MAX_STALE_S,
-                lambda: {"arrivals": _fetch_marta_rail(city["marta_rail_url"], api_key)},
+                lambda: {"arrivals": _fetch_marta_rail(rail_cfg["url"], api_key)},
             )
             rail_arrivals = rail_data["arrivals"]
             rail_status = "active" if rail_arrivals else "active_empty"
         except Exception as exc:
             rail_status = "pending_or_error"
-            _log_proxy_error(f"marta_rail({city_id})", exc)
+            _log_proxy_error(f"rail({city_id})", exc)
             warning = warning or "Live rail feed temporarily unavailable"
 
     rail_demo = False
-    if demo_rail and not rail_arrivals:
+    if demo_rail and not rail_arrivals and city_id == "atlanta" and routes_lookup.get("rail_corridors"):
         rail_demo = True
         rail_arrivals = [
             {
@@ -965,12 +998,21 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
             },
         ]
 
-    trains = _interpolate_rail_trains(rail_arrivals, marta_lookup, _get_marta_shapes()) if rail_arrivals else []
+    trains = (
+        _interpolate_rail_trains(
+            rail_arrivals,
+            routes_lookup,
+            route_shapes,
+            gps_box=rail_cfg.get("gps_box") if isinstance(rail_cfg, dict) else None,
+        )
+        if rail_arrivals
+        else []
+    )
 
     payload: dict[str, Any] = {
         "ok": True,
         "city": city_id,
-        "source": "MARTA GTFS-RT",
+        "source": transit_cfg.get("source_label") or "GTFS-RT",
         "fetched_at": int(fetched_at),
         "feed_timestamp": data.get("feed_timestamp"),
         "cached": cached,

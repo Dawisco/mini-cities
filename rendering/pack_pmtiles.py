@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import mmap
 import os
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from pmtiles.reader import MmapSource, Reader
+from pmtiles.reader import Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
@@ -106,8 +107,8 @@ def _verify_archive(
     samples: list[tuple[int, int, int, int, Path]],
 ) -> None:
     """Validate PMTiles header and compare sample tiles byte-for-byte against source JPGs."""
-    with archive_path.open("rb") as fh:
-        reader = Reader(MmapSource(fh))
+    with archive_path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        reader = Reader(lambda offset, length: mm[offset : offset + length])
         hdr = reader.header()
         if hdr["version"] != 3:
             raise RuntimeError(f"Unexpected PMTiles version: {hdr['version']}")
@@ -224,6 +225,7 @@ def pack_pmtiles(city_id: str, style: str = "ligne_claire") -> Path:
         "center_lat_e7": 0,
     }
 
+    samples = _pick_sample_tiles(tiles, actual_min_z, actual_max_z, count=5)
     try:
         with tmp_path.open("wb") as fh:
             writer = Writer(fh)
@@ -232,21 +234,20 @@ def pack_pmtiles(city_id: str, style: str = "ligne_claire") -> Path:
                 if idx % 10000 == 0 or idx == len(tiles):
                     print(f"  packed {idx:,}/{len(tiles):,} tiles...", flush=True)
             writer.finalize(header, metadata)
+        _verify_archive(tmp_path, actual_min_z, actual_max_z, len(tiles), samples)
         os.replace(tmp_path, out_path)
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
 
-    # Remove older versioned archives for this style on local disk
+    _update_styles_json(city_dir, style, out_name)
+
+    # Remove older versioned archives for this style on local disk only after verify + swap + manifest update
     removed_old = 0
     for stale in city_dir.glob(f"{style}.*.pmtiles"):
         if stale.resolve() != out_path.resolve():
             stale.unlink(missing_ok=True)
             removed_old += 1
-
-    samples = _pick_sample_tiles(tiles, actual_min_z, actual_max_z, count=5)
-    _verify_archive(out_path, actual_min_z, actual_max_z, len(tiles), samples)
-    _update_styles_json(city_dir, style, out_name)
 
     size_mb = out_path.stat().st_size / (1024 * 1024)
     elapsed = time.perf_counter() - t0

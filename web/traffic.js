@@ -190,9 +190,19 @@
       sharedAssets = null,
       enabled = true,
       maxVehicles = 1400,
+      minZoom,
       onReady,
       onUnavailable
     } = options;
+
+    const minTrafficZoom =
+      typeof minZoom === "number" && Number.isFinite(minZoom)
+        ? minZoom
+        : Math.max(Number(cityMeta && cityMeta.min_zoom) || 0, (Number(cityMeta && cityMeta.max_zoom) || 0) - 4);
+
+    function isZoomSufficient() {
+      return !map || map.getZoom() >= minTrafficZoom;
+    }
 
     const renderBounds =
       Array.isArray(cityMeta && cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4
@@ -288,25 +298,12 @@
     }
 
     function getStats() {
-      if (sectoredMode) {
-        let vc = 0;
-        let lc = 0;
-        sectorFleets.forEach((f) => {
-          vc += f.vehicles.length;
-          lc += f.lanes.length;
-        });
-        return {
-          vehicleCount: vc,
-          laneCount: lc,
-          sectorCount: sectorFleets.size,
-          visibleLastFrame,
-          frameCount,
-          enabled: isEnabled
-        };
-      }
       return {
         vehicleCount: vehicles.length,
         laneCount: trafficData ? trafficData.lanes.length : 0,
+        sectorCount: sectoredMode ? sectorFleets.size : (trafficData ? 1 : 0),
+        zoomGated: !isZoomSufficient(),
+        minZoom: minTrafficZoom,
         visibleLastFrame,
         frameCount,
         enabled: isEnabled
@@ -321,7 +318,7 @@
         layoutDirty = false;
       }
       clearCanvas();
-      if (!isEnabled || isZooming) {
+      if (!isEnabled || isZooming || !isZoomSufficient()) {
         visibleLastFrame = 0;
         return;
       }
@@ -525,7 +522,7 @@
     }
 
     function shouldAnimate() {
-      if (destroyed || !isEnabled || isZooming || document.hidden || !spriteSheet || !spriteMeta) {
+      if (destroyed || !isEnabled || isZooming || !isZoomSufficient() || document.hidden || !spriteSheet || !spriteMeta) {
         return false;
       }
       if (sectoredMode) {
@@ -572,9 +569,16 @@
       isZooming = false;
       layoutDirty = true;
       lastTs = performance.now();
-      if (isEnabled) {
+      if (isEnabled && isZoomSufficient()) {
         drawFrame(0);
         startLoop();
+      } else {
+        stopLoop();
+        clearCanvas();
+        visibleLastFrame = 0;
+      }
+      if (typeof onReady === "function" && spriteMeta) {
+        onReady(getStats());
       }
     }
 
@@ -650,8 +654,14 @@
         }
       }
       if (!changed) return;
-      // Pick the first active fleet into the single-loop pool when 1 sector is active,
-      // or merge offsets across loaded sectors so the zero-alloc renderer handles all of them cleanly.
+      // Merge loaded sectors with a global vehicle budget so total vehicles stay bounded.
+      const globalBudget = Math.max(1, maxVehicles);
+      let totalRawVehicles = 0;
+      sectorFleets.forEach((f) => {
+        totalRawVehicles += f.vehicles.length;
+      });
+      const scaleRatio = totalRawVehicles > globalBudget ? globalBudget / totalRawVehicles : 1.0;
+
       const mergedLanes = [];
       const mergedVehicles = [];
       const mergedEntries = { motorway: [], surface: [], all: [] };
@@ -669,9 +679,22 @@
         for (let i = 0; i < f.entryLanes.all.length; i++) mergedEntries.all.push(f.entryLanes.all[i] + base);
         for (let i = 0; i < f.entryLanes.motorway.length; i++) mergedEntries.motorway.push(f.entryLanes.motorway[i] + base);
         for (let i = 0; i < f.entryLanes.surface.length; i++) mergedEntries.surface.push(f.entryLanes.surface[i] + base);
-        for (let i = 0; i < f.vehicles.length; i++) {
-          const v = f.vehicles[i];
-          mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+        const fv = f.vehicles;
+        if (fv.length === 0) return;
+        if (scaleRatio >= 1.0) {
+          for (let i = 0; i < fv.length; i++) {
+            const v = fv[i];
+            mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+          }
+        } else {
+          const remaining = globalBudget - mergedVehicles.length;
+          if (remaining <= 0) return;
+          const quota = Math.min(fv.length, remaining, Math.max(1, Math.round(fv.length * scaleRatio)));
+          const step = fv.length / quota;
+          for (let i = 0; i < quota; i++) {
+            const v = fv[Math.min(fv.length - 1, Math.floor(i * step))];
+            mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+          }
         }
       });
       trafficData = firstMeta ? { ...firstMeta, lanes: mergedLanes } : null;
@@ -685,9 +708,13 @@
         drawPool[i] = { sx: 0, sy: 0, camD: 0, row: 0, col: 0, alpha: 0 };
       }
       layoutDirty = true;
-      if (isEnabled && vehicles.length > 0) {
+      if (isEnabled && vehicles.length > 0 && isZoomSufficient()) {
         drawFrame(0);
         startLoop();
+      } else {
+        stopLoop();
+        clearCanvas();
+        visibleLastFrame = 0;
       }
       if (typeof onReady === "function") {
         onReady(getStats());
@@ -734,6 +761,9 @@
           sectoredMode = true;
           unsubscribeSectors = sharedAssets.onSectorsChanged(syncSectoredFleets);
           syncSectoredFleets();
+          if (typeof onReady === "function") {
+            onReady(getStats());
+          }
           return;
         }
 

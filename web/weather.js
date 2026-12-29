@@ -92,14 +92,14 @@
   function create(options) {
     const {
       map,
-      cityId = "atlanta",
-      cityCenter = [33.7565, -84.393],
+      cityId,
+      cityCenter = null,
       initialTimeMode = "day",
       initialWeatherMode = "clear",
       onUpdate = null
     } = options;
 
-    if (!map) return null;
+    if (!map || !cityId) return null;
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlWeatherOverride = (urlParams.get("weather") || "").trim().toLowerCase();
@@ -211,6 +211,17 @@
       if (timeMode === "dusk") return { phase: "dusk", solarElevDeg: null };
       if (timeMode === "night") return { phase: "night", solarElevDeg: null };
 
+      if (
+        !Array.isArray(cityCenter) ||
+        cityCenter.length !== 2 ||
+        !Number.isFinite(cityCenter[0]) ||
+        !Number.isFinite(cityCenter[1])
+      ) {
+        if (liveWeather && typeof liveWeather.is_daytime === "boolean") {
+          return { phase: liveWeather.is_daytime ? "day" : "night", solarElevDeg: null };
+        }
+        return { phase: "day", solarElevDeg: null };
+      }
       const elev = computeSolarElevationDeg(new Date(), cityCenter[0], cityCenter[1]);
       if (elev >= 8) {
         return { phase: "day", solarElevDeg: elev };

@@ -194,11 +194,28 @@ def filter_cells_by_mask(
     return active, skipped
 
 
+def get_chunk_z_bounds(cfg: dict) -> tuple[float, float, float]:
+    """Return (z_mean_rel_m, z_min_rel_m, z_max_rel_m) from config without city-specific defaults."""
+    chunk_cfg = cfg.get("chunking") or {}
+    if chunk_cfg.get("z_mean_rel_m") is None:
+        raise ValueError("chunking.z_mean_rel_m must be set in config.")
+    z_mean_rel = float(chunk_cfg["z_mean_rel_m"])
+    z_min_rel = float(chunk_cfg.get("z_min_rel_m", -30.0))
+    z_max_rel = (
+        float(chunk_cfg["z_max_rel_m"])
+        if chunk_cfg.get("z_max_rel_m") is not None
+        else z_mean_rel + 280.0
+    )
+    return z_mean_rel, z_min_rel, z_max_rel
+
+
 def sector_bbox_wgs84(
     cfg: dict,
     sx: int,
     sy: int,
     halo_m: float | None = None,
+    z_min_rel: float | None = None,
+    z_max_rel: float | None = None,
 ) -> tuple[float, float, float, float]:
     """Compute exact WGS84 (west, south, east, north) bbox covering all cells in sector (sx, sy)."""
     chunk_cfg = cfg.get("chunking") or {}
@@ -209,7 +226,9 @@ def sector_bbox_wgs84(
     if not origin or len(origin) != 2:
         raise ValueError("chunking.origin_utm must be set in config to compute sector bounding boxes.")
     global_cx, global_cy = float(origin[0]), float(origin[1])
-    z_mean_rel = float(chunk_cfg.get("z_mean_rel_m", 80.0))
+    z_mean_rel, cfg_z_min, cfg_z_max = get_chunk_z_bounds(cfg)
+    eff_z_min = cfg_z_min if z_min_rel is None else float(z_min_rel)
+    eff_z_max = cfg_z_max if z_max_rel is None else float(z_max_rel)
     eff_halo = float(chunk_cfg.get("cell_halo_m", 220.0)) if halo_m is None else float(halo_m)
 
     cells = sector_cell_coords(sx, sy, sector_cells=sector_cells, grid_n=grid_n)
@@ -217,7 +236,16 @@ def sector_bbox_wgs84(
     maxx = maxy = float("-inf")
     for tx, ty in cells:
         bx0, by0, bx1, by1 = cell_clip_bbox_metric(
-            tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=eff_halo
+            tx,
+            ty,
+            grid_n,
+            world_span_m,
+            global_cx,
+            global_cy,
+            z_mean_rel,
+            halo_m=eff_halo,
+            z_min_rel=eff_z_min,
+            z_max_rel=eff_z_max,
         )
         minx = min(minx, bx0)
         miny = min(miny, by0)

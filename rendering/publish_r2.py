@@ -18,8 +18,9 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -36,13 +37,15 @@ ENV_CANDIDATES = (
 
 @dataclass(frozen=True)
 class UploadItem:
-    local_path: Path
+    local_path: Path | None
     r2_key: str
     content_type: str
     cache_control: str
     phase: int  # 1 = versioned/immutable assets first, 2 = short-TTL manifests last
     size_bytes: int
     immutable: bool
+    phase_order: int = 0
+    body_bytes: bytes | None = None
 
 
 def _load_env_file() -> dict[str, str]:
@@ -80,11 +83,70 @@ def _md5_hex(path: Path) -> str:
     return h.hexdigest()
 
 
+def _sha256_hex(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _iter_bundle_files(city_dir: Path) -> list[tuple[str, Path]]:
+    """Return sorted (posix_rel_path, local_path) for non-PMTiles versioned bundle assets."""
+    found: list[tuple[str, Path]] = []
+
+    depth_sectors_dir = city_dir / "_depth" / "sectors"
+    if depth_sectors_dir.is_dir():
+        for png_path in sorted(depth_sectors_dir.glob("*.png")):
+            if png_path.is_file():
+                found.append((f"_depth/sectors/{png_path.name}", png_path))
+
+    traffic_dir = city_dir / "traffic"
+    if traffic_dir.is_dir():
+        for json_path in sorted(traffic_dir.glob("*.json")):
+            if json_path.is_file():
+                found.append((f"traffic/{json_path.name}", json_path))
+
+    places_dir = city_dir / "places"
+    if places_dir.is_dir():
+        for json_path in sorted(places_dir.glob("*.json")):
+            if json_path.is_file():
+                found.append((f"places/{json_path.name}", json_path))
+
+    for single_name in ("minimap.png", "styles.json", "places.json", "traffic_manifest.json"):
+        p = city_dir / single_name
+        if p.is_file():
+            found.append((single_name, p))
+
+    found.sort(key=lambda item: item[0])
+    return found
+
+
+def _compute_release_id(city_dir: Path, tiles_version: str) -> str:
+    """Compute a deterministic release ID from tiles_version + bundle file contents."""
+    h = hashlib.sha256()
+    for rel_key, path in _iter_bundle_files(city_dir):
+        size = path.stat().st_size
+        h.update(f"{rel_key}\0{size}\0{_sha256_hex(path)}\n".encode("utf-8"))
+    return f"{tiles_version}-{h.hexdigest()[:10]}"
+
+
 def _format_mb(num_bytes: int) -> str:
     return f"{num_bytes / (1024 * 1024):.2f} MB"
 
 
-def _collect_upload_items(city_id: str, style: str, tiles_version: str) -> list[UploadItem]:
+def _collect_upload_items(
+    city_id: str,
+    style: str,
+    tiles_version: str,
+    release_id: str,
+    city_meta: dict[str, Any],
+    *,
+    allow_missing_pmtiles: bool = False,
+) -> list[UploadItem]:
     city_dir = REPO_ROOT / "output" / "tiles" / city_id
     if not city_dir.is_dir():
         raise FileNotFoundError(f"City tiles directory not found: {city_dir}")
@@ -92,7 +154,15 @@ def _collect_upload_items(city_id: str, style: str, tiles_version: str) -> list[
     items: list[UploadItem] = []
     seen_keys: set[str] = set()
 
-    def add(path: Path, rel_key: str, content_type: str, cache_control: str, phase: int, immutable: bool) -> None:
+    def add_file(
+        path: Path,
+        rel_key: str,
+        content_type: str,
+        cache_control: str,
+        phase: int,
+        immutable: bool,
+        phase_order: int = 0,
+    ) -> None:
         if not path.is_file():
             return
         r2_key = f"{city_id}/{rel_key.replace(os.sep, '/')}"
@@ -108,71 +178,100 @@ def _collect_upload_items(city_id: str, style: str, tiles_version: str) -> list[
                 phase=phase,
                 size_bytes=path.stat().st_size,
                 immutable=immutable,
+                phase_order=phase_order,
+            )
+        )
+
+    def add_bytes(
+        body: bytes,
+        rel_key: str,
+        content_type: str,
+        cache_control: str,
+        phase: int,
+        immutable: bool,
+        phase_order: int = 0,
+        source_path: Path | None = None,
+    ) -> None:
+        r2_key = f"{city_id}/{rel_key.replace(os.sep, '/')}"
+        if r2_key in seen_keys:
+            return
+        seen_keys.add(r2_key)
+        items.append(
+            UploadItem(
+                local_path=source_path,
+                r2_key=r2_key,
+                content_type=content_type,
+                cache_control=cache_control,
+                phase=phase,
+                size_bytes=len(body),
+                immutable=immutable,
+                phase_order=phase_order,
+                body_bytes=body,
             )
         )
 
     immutable_cc = "public, max-age=31536000, immutable"
     manifest_cc = "public, max-age=300"
+    assets_prefix = f"v/{release_id}"
 
-    # Phase 1: Versioned PMTiles archive + sector shards + depth maps + minimap
+    # Phase 1a: Versioned PMTiles archive (immutable, zero live keys overwritten)
     pmtiles_name = f"{style}.{tiles_version}.pmtiles"
     pmtiles_path = city_dir / pmtiles_name
-    if not pmtiles_path.is_file():
+    if pmtiles_path.is_file():
+        add_file(pmtiles_path, pmtiles_name, "application/vnd.pmtiles", immutable_cc, phase=1, immutable=True, phase_order=0)
+    elif allow_missing_pmtiles:
+        r2_key = f"{city_id}/{pmtiles_name}"
+        seen_keys.add(r2_key)
+        items.append(
+            UploadItem(
+                local_path=pmtiles_path,
+                r2_key=r2_key,
+                content_type="application/vnd.pmtiles",
+                cache_control=immutable_cc,
+                phase=1,
+                size_bytes=0,
+                immutable=True,
+                phase_order=0,
+            )
+        )
+    else:
         raise FileNotFoundError(
             f"PMTiles archive missing: {pmtiles_path}. Run rendering/pack_pmtiles.py first or omit --skip-pack."
         )
-    add(pmtiles_path, pmtiles_name, "application/vnd.pmtiles", immutable_cc, phase=1, immutable=True)
 
-    depth_sectors_dir = city_dir / "_depth" / "sectors"
-    if depth_sectors_dir.is_dir():
-        for png_path in sorted(depth_sectors_dir.glob("*.png")):
-            add(
-                png_path,
-                f"_depth/sectors/{png_path.name}",
-                "image/png",
-                immutable_cc,
-                phase=1,
-                immutable=True,
-            )
+    # Phase 1b: Immutable versioned bundle under {city}/v/{release_id}/...
+    for rel_key, path in _iter_bundle_files(city_dir):
+        ct = "image/png" if path.suffix.lower() == ".png" else "application/json; charset=utf-8"
+        add_file(path, f"{assets_prefix}/{rel_key}", ct, immutable_cc, phase=1, immutable=True, phase_order=1)
 
-    traffic_dir = city_dir / "traffic"
-    if traffic_dir.is_dir():
-        for json_path in sorted(traffic_dir.glob("*.json")):
-            add(
-                json_path,
-                f"traffic/{json_path.name}",
-                "application/json; charset=utf-8",
-                immutable_cc,
-                phase=1,
-                immutable=True,
-            )
+    # Phase 2a: Atomic cutover pointer — patch city_meta.json in memory without modifying local disk
+    remote_meta = dict(city_meta)
+    remote_meta["assets_prefix"] = assets_prefix
+    remote_meta_bytes = json.dumps(remote_meta, indent=2).encode("utf-8")
+    add_bytes(
+        remote_meta_bytes,
+        "city_meta.json",
+        "application/json; charset=utf-8",
+        manifest_cc,
+        phase=2,
+        immutable=False,
+        phase_order=0,
+        source_path=city_dir / "city_meta.json",
+    )
 
-    places_dir = city_dir / "places"
-    if places_dir.is_dir():
-        for json_path in sorted(places_dir.glob("*.json")):
-            add(
-                json_path,
-                f"places/{json_path.name}",
-                "application/json; charset=utf-8",
-                immutable_cc,
-                phase=1,
-                immutable=True,
-            )
-
-    add(city_dir / "minimap.png", "minimap.png", "image/png", manifest_cc, phase=1, immutable=False)
-
-    # Phase 2: Short-TTL manifests uploaded last for atomic cutover
-    for manifest_name in ("city_meta.json", "styles.json", "places.json", "traffic_manifest.json"):
-        add(
+    # Phase 2b: Root compatibility mirrors uploaded AFTER city_meta.json
+    for manifest_name in ("styles.json", "places.json", "traffic_manifest.json"):
+        add_file(
             city_dir / manifest_name,
             manifest_name,
             "application/json; charset=utf-8",
             manifest_cc,
             phase=2,
             immutable=False,
+            phase_order=1,
         )
 
-    items.sort(key=lambda it: (it.phase, it.r2_key))
+    items.sort(key=lambda it: (it.phase, it.phase_order, it.r2_key))
     return items
 
 
@@ -211,6 +310,14 @@ def _normalize_account_id(raw: str) -> str:
     return val.strip()
 
 
+def _to_utc(dt: datetime | None) -> datetime:
+    if dt is None:
+        return datetime.fromtimestamp(0, tz=timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def _upload_items(
     items: list[UploadItem],
     bucket: str,
@@ -220,23 +327,31 @@ def _upload_items(
     city_id: str,
     style: str,
     active_pmtiles_key: str,
+    active_release_id: str,
     prune_old: bool,
+    prune_grace_hours: float = 24.0,
+    force_rehash_legacy: bool = False,
+    s3_client: Any = None,
 ) -> None:
-    import boto3
     from boto3.s3.transfer import TransferConfig
-    from botocore.config import Config
     from botocore.exceptions import ClientError
 
-    account_id = _normalize_account_id(account_id)
-    endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=endpoint_url,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        region_name="auto",
-        config=Config(signature_version="s3v4", retries={"max_attempts": 4, "mode": "standard"}),
-    )
+    if s3_client is not None:
+        s3 = s3_client
+    else:
+        import boto3
+        from botocore.config import Config
+
+        account_id = _normalize_account_id(account_id)
+        endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
+        s3 = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name="auto",
+            config=Config(signature_version="s3v4", retries={"max_attempts": 4, "mode": "standard"}),
+        )
     transfer_cfg = TransferConfig(
         multipart_threshold=64 * 1024 * 1024,
         multipart_chunksize=32 * 1024 * 1024,
@@ -255,17 +370,41 @@ def _upload_items(
 
         for item in phase_items:
             should_skip = False
+            needs_sha256 = item.body_bytes is None and (
+                item.r2_key.endswith(".pmtiles") or item.size_bytes >= 64 * 1024 * 1024
+            )
+            local_sha256 = ""
+            if needs_sha256:
+                if item.local_path is None:
+                    raise ValueError(f"Upload item missing local_path: {item.r2_key}")
+                local_sha256 = _sha256_hex(item.local_path)
+
             try:
                 head = s3.head_object(Bucket=bucket, Key=item.r2_key)
                 remote_size = int(head.get("ContentLength", -1))
                 remote_etag = str(head.get("ETag", "")).strip('"')
-                if item.size_bytes < 64 * 1024 * 1024 and "-" not in remote_etag:
+                if item.body_bytes is not None:
+                    local_md5 = hashlib.md5(item.body_bytes).hexdigest()
+                    if "-" not in remote_etag and remote_size == len(item.body_bytes) and remote_etag == local_md5:
+                        should_skip = True
+                elif needs_sha256:
+                    remote_meta = head.get("Metadata") or {}
+                    remote_sha256 = str(remote_meta.get("sha256") or "").strip().lower()
+                    if remote_sha256:
+                        if remote_size == item.size_bytes and remote_sha256 == local_sha256:
+                            should_skip = True
+                    elif not force_rehash_legacy and remote_size == item.size_bytes:
+                        should_skip = True
+                        print(
+                            f"  [note] {item.r2_key}: legacy object has no sha256 metadata; matched size only",
+                            flush=True,
+                        )
+                elif item.size_bytes < 64 * 1024 * 1024 and "-" not in remote_etag:
+                    if item.local_path is None:
+                        raise ValueError(f"Upload item missing local_path: {item.r2_key}")
                     local_md5 = _md5_hex(item.local_path)
                     if remote_size == item.size_bytes and remote_etag == local_md5:
                         should_skip = True
-                elif item.immutable and remote_size == item.size_bytes and item.r2_key.endswith(".pmtiles"):
-                    # Versioned PMTiles key with matching size is already uploaded
-                    should_skip = True
             except ClientError as exc:
                 code = str(exc.response.get("Error", {}).get("Code", ""))
                 if code not in ("404", "NoSuchKey", "NotFound"):
@@ -276,48 +415,123 @@ def _upload_items(
                 print(f"  [skip] {item.r2_key} ({_format_mb(item.size_bytes)}, unchanged)", flush=True)
                 continue
 
-            extra_args = {
-                "ContentType": item.content_type,
-                "CacheControl": item.cache_control,
-            }
-            if item.size_bytes >= 16 * 1024 * 1024:
-                print(f"  [upload] {item.r2_key} ({_format_mb(item.size_bytes)}) ...", flush=True)
-                progress = _ProgressPrinter(item.r2_key, item.size_bytes)
-                s3.upload_file(
-                    str(item.local_path),
-                    bucket,
-                    item.r2_key,
-                    ExtraArgs=extra_args,
-                    Config=transfer_cfg,
-                    Callback=progress,
-                )
-            else:
-                s3.upload_file(
-                    str(item.local_path),
-                    bucket,
-                    item.r2_key,
-                    ExtraArgs=extra_args,
-                    Config=transfer_cfg,
+            if item.body_bytes is not None:
+                s3.put_object(
+                    Bucket=bucket,
+                    Key=item.r2_key,
+                    Body=item.body_bytes,
+                    ContentType=item.content_type,
+                    CacheControl=item.cache_control,
                 )
                 print(f"  [upload] {item.r2_key} ({_format_mb(item.size_bytes)})", flush=True)
+            else:
+                if item.local_path is None:
+                    raise ValueError(f"Upload item missing local_path: {item.r2_key}")
+                extra_args: dict[str, Any] = {
+                    "ContentType": item.content_type,
+                    "CacheControl": item.cache_control,
+                }
+                if needs_sha256 and local_sha256:
+                    extra_args["Metadata"] = {"sha256": local_sha256}
+                if item.size_bytes >= 16 * 1024 * 1024:
+                    print(f"  [upload] {item.r2_key} ({_format_mb(item.size_bytes)}) ...", flush=True)
+                    progress = _ProgressPrinter(item.r2_key, item.size_bytes)
+                    s3.upload_file(
+                        str(item.local_path),
+                        bucket,
+                        item.r2_key,
+                        ExtraArgs=extra_args,
+                        Config=transfer_cfg,
+                        Callback=progress,
+                    )
+                else:
+                    s3.upload_file(
+                        str(item.local_path),
+                        bucket,
+                        item.r2_key,
+                        ExtraArgs=extra_args,
+                        Config=transfer_cfg,
+                    )
+                    print(f"  [upload] {item.r2_key} ({_format_mb(item.size_bytes)})", flush=True)
 
             uploaded += 1
             uploaded_bytes += item.size_bytes
 
     if prune_old:
-        prefix = f"{city_id}/{style}."
-        print(f"\n=== Pruning stale R2 PMTiles matching {prefix}*.pmtiles ===", flush=True)
+        cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max(0.0, prune_grace_hours))
         paginator = s3.get_paginator("list_objects_v2")
-        deleted = 0
-        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+
+        # 1) Prune expired PMTiles archives (always keep active + newest previous + anything within grace window)
+        pmtiles_prefix = f"{city_id}/{style}."
+        print(
+            f"\n=== Pruning expired R2 PMTiles matching {pmtiles_prefix}*.pmtiles "
+            f"(keeping active, newest previous, and <{prune_grace_hours:g}h old) ===",
+            flush=True,
+        )
+        old_pmtiles: list[tuple[datetime, str]] = []
+        for page in paginator.paginate(Bucket=bucket, Prefix=pmtiles_prefix):
             for obj in page.get("Contents", []):
                 key = obj["Key"]
                 if key.endswith(".pmtiles") and key != active_pmtiles_key:
-                    s3.delete_object(Bucket=bucket, Key=key)
-                    deleted += 1
-                    print(f"  [delete] {key}", flush=True)
-        if deleted == 0:
-            print("  No stale PMTiles archives found.", flush=True)
+                    old_pmtiles.append((_to_utc(obj.get("LastModified")), key))
+        old_pmtiles.sort(key=lambda pair: pair[0], reverse=True)
+        deleted_pmtiles = 0
+        for idx, (last_mod, key) in enumerate(old_pmtiles):
+            if idx == 0 or last_mod >= cutoff_utc:
+                print(f"  [keep]   {key} (LastModified={last_mod.isoformat()})", flush=True)
+                continue
+            s3.delete_object(Bucket=bucket, Key=key)
+            deleted_pmtiles += 1
+            print(f"  [delete] {key} (LastModified={last_mod.isoformat()})", flush=True)
+        if deleted_pmtiles == 0:
+            print("  No expired PMTiles archives to delete.", flush=True)
+
+        # 2) Prune expired versioned bundle prefixes under {city_id}/v/
+        bundles_prefix = f"{city_id}/v/"
+        print(
+            f"\n=== Pruning expired R2 bundles under {bundles_prefix} "
+            f"(keeping active, newest previous, and <{prune_grace_hours:g}h old) ===",
+            flush=True,
+        )
+        bundles: dict[str, tuple[datetime, list[str]]] = {}
+        for page in paginator.paginate(Bucket=bucket, Prefix=bundles_prefix):
+            for obj in page.get("Contents", []):
+                key = obj["Key"]
+                rest = key[len(bundles_prefix) :]
+                if "/" not in rest:
+                    continue
+                rel_id = rest.split("/", 1)[0]
+                if not rel_id or rel_id == active_release_id:
+                    continue
+                last_mod = _to_utc(obj.get("LastModified"))
+                prev = bundles.get(rel_id)
+                if prev is None:
+                    bundles[rel_id] = (last_mod, [key])
+                else:
+                    bundles[rel_id] = (max(prev[0], last_mod), prev[1] + [key])
+
+        sorted_bundles = sorted(bundles.items(), key=lambda item: item[1][0], reverse=True)
+        deleted_bundle_keys = 0
+        for idx, (rel_id, (max_mod, keys)) in enumerate(sorted_bundles):
+            if idx == 0 or max_mod >= cutoff_utc:
+                print(
+                    f"  [keep]   {bundles_prefix}{rel_id}/ ({len(keys)} object(s), LastModified={max_mod.isoformat()})",
+                    flush=True,
+                )
+                continue
+            for start in range(0, len(keys), 1000):
+                chunk = keys[start : start + 1000]
+                s3.delete_objects(
+                    Bucket=bucket,
+                    Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True},
+                )
+                deleted_bundle_keys += len(chunk)
+            print(
+                f"  [delete] {bundles_prefix}{rel_id}/ ({len(keys)} object(s), LastModified={max_mod.isoformat()})",
+                flush=True,
+            )
+        if deleted_bundle_keys == 0:
+            print("  No expired versioned bundles to delete.", flush=True)
 
     elapsed = time.perf_counter() - t_all
     print(
@@ -331,10 +545,20 @@ def main() -> None:
     parser.add_argument("--city-id", default="atlanta", help="City ID under output/tiles/ (default: atlanta)")
     parser.add_argument("--style", default="ligne_claire", help="Map style ID (default: ligne_claire)")
     parser.add_argument("--bucket", default="", help=f"Override R2 bucket name (default: R2_BUCKET or {DEFAULT_BUCKET})")
-    parser.add_argument("--dry-run", action="store_true", help="Print upload plan without connecting to R2")
+    parser.add_argument("--dry-run", action="store_true", help="Print upload plan without packing or connecting to R2")
     parser.add_argument("--skip-pack", action="store_true", help="Skip automatic PMTiles packing check")
     parser.add_argument("--repack", action="store_true", help="Force repacking PMTiles even if matching archive exists")
-    parser.add_argument("--prune-old", action="store_true", help="Delete older <city>/<style>.*.pmtiles keys in R2 after upload")
+    parser.add_argument(
+        "--prune-old",
+        action="store_true",
+        help="Delete expired older PMTiles and versioned bundles after upload (keeps newest previous + grace window)",
+    )
+    parser.add_argument(
+        "--prune-grace-hours",
+        type=float,
+        default=24.0,
+        help="Grace period in hours before older R2 PMTiles/bundles may be pruned (default: 24)",
+    )
     args = parser.parse_args()
 
     city_dir = REPO_ROOT / "output" / "tiles" / args.city_id
@@ -348,25 +572,58 @@ def main() -> None:
         raise ValueError(f"city_meta.json missing tiles_version: {meta_path}")
 
     pmtiles_path = city_dir / f"{args.style}.{tiles_version}.pmtiles"
-    if args.repack or (not args.skip_pack and not pmtiles_path.is_file()):
-        pack_pmtiles(city_id=args.city_id, style=args.style)
-
-    items = _collect_upload_items(args.city_id, args.style, tiles_version)
-    total_bytes = sum(it.size_bytes for it in items)
+    needs_pack = args.repack or (not args.skip_pack and not pmtiles_path.is_file())
 
     env_file = _load_env_file()
     bucket = args.bucket.strip() or _get_env("R2_BUCKET", env_file, DEFAULT_BUCKET)
 
-    print(f"Publish plan for '{args.city_id}' ({args.style}, tiles_version={tiles_version}) -> r2://{bucket}/")
+    if args.dry_run:
+        if needs_pack:
+            print(f"[dry-run] Would pack PMTiles archive: {pmtiles_path} (repack={args.repack})")
+            print("[dry-run] Note: release_id may change after packing updates styles.json.")
+        release_id = _compute_release_id(city_dir, tiles_version)
+        items = _collect_upload_items(
+            args.city_id,
+            args.style,
+            tiles_version,
+            release_id,
+            meta,
+            allow_missing_pmtiles=True,
+        )
+        total_bytes = sum(it.size_bytes for it in items)
+        print(
+            f"Publish plan for '{args.city_id}' ({args.style}, tiles_version={tiles_version}, "
+            f"release_id={release_id}) -> r2://{bucket}/"
+        )
+        for it in items:
+            print(
+                f"  [P{it.phase}] {it.r2_key:<68} {_format_mb(it.size_bytes):>10}  {it.content_type:<32}  {it.cache_control}"
+            )
+        print(f"Total: {len(items)} file(s), {_format_mb(total_bytes)}")
+        if args.prune_old:
+            print(
+                f"[dry-run] Would prune expired PMTiles ({args.city_id}/{args.style}.*.pmtiles) and bundles "
+                f"({args.city_id}/v/*) older than {args.prune_grace_hours:g}h, keeping active + newest previous."
+            )
+        print("DRY RUN: No files packed, modified, or uploaded.")
+        return
+
+    if needs_pack:
+        pack_pmtiles(city_id=args.city_id, style=args.style)
+
+    release_id = _compute_release_id(city_dir, tiles_version)
+    items = _collect_upload_items(args.city_id, args.style, tiles_version, release_id, meta)
+    total_bytes = sum(it.size_bytes for it in items)
+
+    print(
+        f"Publish plan for '{args.city_id}' ({args.style}, tiles_version={tiles_version}, "
+        f"release_id={release_id}) -> r2://{bucket}/"
+    )
     for it in items:
         print(
-            f"  [P{it.phase}] {it.r2_key:<48} {_format_mb(it.size_bytes):>10}  {it.content_type:<32}  {it.cache_control}"
+            f"  [P{it.phase}] {it.r2_key:<68} {_format_mb(it.size_bytes):>10}  {it.content_type:<32}  {it.cache_control}"
         )
     print(f"Total: {len(items)} file(s), {_format_mb(total_bytes)}")
-
-    if args.dry_run:
-        print("DRY RUN: No files uploaded.")
-        return
 
     account_id = _get_env("R2_ACCOUNT_ID", env_file)
     access_key = _get_env("R2_ACCESS_KEY_ID", env_file)
@@ -395,7 +652,10 @@ def main() -> None:
         city_id=args.city_id,
         style=args.style,
         active_pmtiles_key=active_pmtiles_key,
+        active_release_id=release_id,
         prune_old=args.prune_old,
+        prune_grace_hours=args.prune_grace_hours,
+        force_rehash_legacy=args.repack,
     )
 
 

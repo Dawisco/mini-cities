@@ -21,6 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
 from engine.sectors import (
+    get_chunk_z_bounds,
     parse_sector_id,
     resolve_sector_config,
     sector_cell_coords,
@@ -634,6 +635,10 @@ def _run_blender_calibrated_depth(
     chunk_cfg = cfg.get("chunking", {})
     grid_n = int(chunk_cfg.get("grid_n", 4))
     halo_m = float(chunk_cfg.get("cell_halo_m", 220.0))
+    if chunk_cfg.get("z_mean_rel_m") is not None:
+        _, cfg_z_min_rel, cfg_z_max_rel = get_chunk_z_bounds(cfg)
+    else:
+        cfg_z_min_rel, cfg_z_max_rel = -30.0, None
     cell_res = max(256, depth_res // grid_n)
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
     cell_dir = depth_dir / "_cells_cal"
@@ -641,7 +646,16 @@ def _run_blender_calibrated_depth(
 
     def _run_cell(tx: int, ty: int) -> tuple[int, int, Path]:
         clip_bbox = _cell_clip_bbox_metric(
-            tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+            tx,
+            ty,
+            grid_n,
+            world_span_m,
+            global_cx,
+            global_cy,
+            z_mean_rel,
+            halo_m=halo_m,
+            z_min_rel=cfg_z_min_rel,
+            z_max_rel=cfg_z_max_rel,
         )
         c_scene = cell_dir / f"tmp_scene_{tx}_{ty}.json"
         c_out = cell_dir / f"cal_{tx}_{ty}.png"
@@ -832,8 +846,22 @@ def _run_blender_sector_calibrated_depth(
                     return tx, ty, c_out, False
             except Exception:
                 pass
+        sec_chunk_cfg = sec_cfg.get("chunking") or {}
+        if sec_chunk_cfg.get("z_mean_rel_m") is not None:
+            _, sec_z_min_rel, sec_z_max_rel = get_chunk_z_bounds(sec_cfg)
+        else:
+            sec_z_min_rel, sec_z_max_rel = -30.0, None
         clip_bbox = _cell_clip_bbox_metric(
-            tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+            tx,
+            ty,
+            grid_n,
+            world_span_m,
+            global_cx,
+            global_cy,
+            z_mean_rel,
+            halo_m=halo_m,
+            z_min_rel=sec_z_min_rel,
+            z_max_rel=sec_z_max_rel,
         )
         c_scene = cell_dir / f"tmp_scene_{tx}_{ty}.json"
         try:
@@ -952,11 +980,24 @@ def build_sector_traffic_layers(
 
         # Compute metric clip bbox covering all cells in this sector
         halo_m = float(chunk_cfg.get("cell_halo_m", 220.0))
+        if chunk_cfg.get("z_mean_rel_m") is not None:
+            _, sec_z_min_rel, sec_z_max_rel = get_chunk_z_bounds(cfg)
+        else:
+            sec_z_min_rel, sec_z_max_rel = -30.0, None
         minx = miny = float("inf")
         maxx = maxy = float("-inf")
         for tx, ty in cells:
             cx0, cy0, cx1, cy1 = _cell_clip_bbox_metric(
-                tx, ty, grid_n, world_span_m, global_cx, global_cy, z_mean_rel, halo_m=halo_m
+                tx,
+                ty,
+                grid_n,
+                world_span_m,
+                global_cx,
+                global_cy,
+                z_mean_rel,
+                halo_m=halo_m,
+                z_min_rel=sec_z_min_rel,
+                z_max_rel=sec_z_max_rel,
             )
             minx, miny = min(minx, cx0), min(miny, cy0)
             maxx, maxy = max(maxx, cx1), max(maxy, cy1)
@@ -1091,8 +1132,22 @@ def build_traffic_layer(
     depth_16_path = depth_dir / "depth_calibrated_16.png"
     depth_rg_path = depth_dir / "cam_depth_rg.png"
 
+    cfg_chunk = cfg.get("chunking") or {}
+    if cfg_chunk.get("z_mean_rel_m") is not None:
+        _, full_z_min_rel, full_z_max_rel = get_chunk_z_bounds(cfg)
+    else:
+        full_z_min_rel, full_z_max_rel = -30.0, None
     full_clip = _cell_clip_bbox_metric(
-        0, 0, grid_n=1, world_span_m=world_span_m, global_cx=global_cx, global_cy=global_cy, z_mean_rel=z_mean_rel, halo_m=220.0
+        0,
+        0,
+        grid_n=1,
+        world_span_m=world_span_m,
+        global_cx=global_cx,
+        global_cy=global_cy,
+        z_mean_rel=z_mean_rel,
+        halo_m=220.0,
+        z_min_rel=full_z_min_rel,
+        z_max_rel=full_z_max_rel,
     )
     tmp_scene = depth_dir / f"tmp_traffic_scene_{city_id}.json"
     print(f"Exporting 3D road/tram scene for {city_id}...", flush=True)

@@ -110,20 +110,67 @@ def load_dem_sampler(
             z_min_m = float(z_min_override) if z_min_override is not None else dem_z_min
             z_mean_rel = float(z_mean_override) if z_mean_override is not None else dem_z_mean_rel
 
-        dem_clean = np.where(valid_mask, dem_arr - z_min_m, z_mean_rel)
-        for _ in range(smooth_passes):
-            p = np.pad(dem_clean, 1, mode="edge")
-            dem_clean = (
-                p[:-2, :-2]
-                + p[:-2, 1:-1]
-                + p[:-2, 2:]
-                + p[1:-1, :-2]
-                + p[1:-1, 1:-1]
-                + p[1:-1, 2:]
-                + p[2:, :-2]
-                + p[2:, 1:-1]
-                + p[2:, 2:]
-            ) / 9.0
+        if valid_mask.all():
+            dem_clean = dem_arr - z_min_m
+            for _ in range(smooth_passes):
+                p = np.pad(dem_clean, 1, mode="edge")
+                dem_clean = (
+                    p[:-2, :-2]
+                    + p[:-2, 1:-1]
+                    + p[:-2, 2:]
+                    + p[1:-1, :-2]
+                    + p[1:-1, 1:-1]
+                    + p[1:-1, 2:]
+                    + p[2:, :-2]
+                    + p[2:, 1:-1]
+                    + p[2:, 2:]
+                ) / 9.0
+        else:
+            vals = np.where(valid_mask, dem_arr - z_min_m, 0.0)
+            w = valid_mask.astype(np.float64)
+            # Valid-weight-normalized smoothing so NoData voids never bleed into real terrain.
+            for _ in range(smooth_passes):
+                pv = np.pad(vals * w, 1, mode="edge")
+                pw = np.pad(w, 1, mode="edge")
+                sv = (
+                    pv[:-2, :-2] + pv[:-2, 1:-1] + pv[:-2, 2:]
+                    + pv[1:-1, :-2] + pv[1:-1, 1:-1] + pv[1:-1, 2:]
+                    + pv[2:, :-2] + pv[2:, 1:-1] + pv[2:, 2:]
+                )
+                sw = (
+                    pw[:-2, :-2] + pw[:-2, 1:-1] + pw[:-2, 2:]
+                    + pw[1:-1, :-2] + pw[1:-1, 1:-1] + pw[1:-1, 2:]
+                    + pw[2:, :-2] + pw[2:, 1:-1] + pw[2:, 2:]
+                )
+                has_n = sw > 0.0
+                vals = np.where(has_n & valid_mask, sv / np.where(has_n, sw, 1.0), vals)
+            # Nearest-neighbor dilation into void pixels without fabricating z_mean_rel spikes.
+            filled = valid_mask.copy()
+            for _ in range(12):
+                if filled.all():
+                    break
+                fw = filled.astype(np.float64)
+                pv = np.pad(vals * fw, 1, mode="constant", constant_values=0.0)
+                pw = np.pad(fw, 1, mode="constant", constant_values=0.0)
+                sv = (
+                    pv[:-2, :-2] + pv[:-2, 1:-1] + pv[:-2, 2:]
+                    + pv[1:-1, :-2] + pv[1:-1, 1:-1] + pv[1:-1, 2:]
+                    + pv[2:, :-2] + pv[2:, 1:-1] + pv[2:, 2:]
+                )
+                sw = (
+                    pw[:-2, :-2] + pw[:-2, 1:-1] + pw[:-2, 2:]
+                    + pw[1:-1, :-2] + pw[1:-1, 1:-1] + pw[1:-1, 2:]
+                    + pw[2:, :-2] + pw[2:, 1:-1] + pw[2:, 2:]
+                )
+                grow = (~filled) & (sw > 0.0)
+                if not grow.any():
+                    break
+                vals = np.where(grow, sv / np.where(grow, sw, 1.0), vals)
+                filled = filled | grow
+            if not filled.all():
+                fallback_rel = float(np.median(dem_arr[valid_mask] - z_min_m)) if valid_mask.any() else 0.0
+                vals = np.where(filled, vals, fallback_rel)
+            dem_clean = vals
         dem_crs = str(dem_src.crs)
         dem_bounds = dem_src.bounds
         dem_inv = ~dem_transform

@@ -14,20 +14,50 @@
 import martaRoutes from "../web/data/marta_routes.json";
 import martaShapes from "../web/data/marta_shapes.json";
 
-const CITIES = {
+const TRANSIT_DATASETS = Object.assign(Object.create(null), {
+  atlanta: {
+    routes: martaRoutes,
+    shapes: martaShapes,
+  },
+});
+
+const CITIES = Object.assign(Object.create(null), {
   atlanta: {
     center: [33.7565, -84.393],
     // Full Atlanta ITP (I-285 + buffer) matching projects/atlanta_itp/itp.yaml
     bbox: [33.614, -84.51, 33.925, -84.236],
     defaultAircraftRadiusNm: 15,
-    martaGtfsRtVehiclesUrl:
-      "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
-    martaGtfsRtTripUpdatesUrl:
-      "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
-    martaRailUrl:
-      "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+    transit: {
+      provider: "marta",
+      sourceLabel: "MARTA GTFS-RT",
+      vehiclesUrl:
+        "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
+      tripUpdatesUrl:
+        "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
+      rail: {
+        url: "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+        apiKeyEnv: "MARTA_API_KEY",
+        // (minLat, minLon, maxLat, maxLon) sanity bounds for rail track-circuit GPS
+        gpsBox: [33.4, -84.8, 34.2, -84.0],
+      },
+    },
   },
-};
+  pensacola: {
+    center: [30.4133, -87.2169],
+    bbox: [30.34, -87.35, 30.52, -87.08],
+    defaultAircraftRadiusNm: 15,
+    transit: null,
+  },
+});
+
+const CITY_ID_RE = /^[a-z0-9-]{1,32}$/;
+
+function getCityConfig(cityId) {
+  if (!CITY_ID_RE.test(cityId) || !Object.hasOwn(CITIES, cityId)) {
+    return null;
+  }
+  return CITIES[cityId];
+}
 
 const TTL = {
   transit: 15,
@@ -609,15 +639,10 @@ async function fetchMartaRail(railUrl, apiKey) {
   return arrivals;
 }
 
-function interpolateRailTrains(railArrivals) {
-  const corridors = (martaRoutes && martaRoutes.rail_corridors) || {};
-  const railShapes = (martaShapes && martaShapes.rail) || {};
-  const lineColors = (martaRoutes && martaRoutes.line_colors) || {
-    RED: "#CE242B",
-    GOLD: "#D4A723",
-    BLUE: "#0075B2",
-    GREEN: "#009D4B",
-  };
+function interpolateRailTrains(railArrivals, routesData, shapesData, gpsBox) {
+  const corridors = (routesData && routesData.rail_corridors) || {};
+  const railShapes = (shapesData && shapesData.rail) || {};
+  const lineColors = (routesData && routesData.line_colors) || {};
 
   const corridorIndex = [];
   for (const cdata of Object.values(corridors)) {
@@ -685,12 +710,14 @@ function interpolateRailTrains(railArrivals) {
     const gpsLat = toFiniteFloat(row.lat_raw);
     const gpsLon = toFiniteFloat(row.lon_raw);
     const hasLiveGps =
+      Array.isArray(gpsBox) &&
+      gpsBox.length === 4 &&
       gpsLat !== null &&
       gpsLon !== null &&
-      gpsLat >= 33.4 &&
-      gpsLat <= 34.2 &&
-      gpsLon >= -84.8 &&
-      gpsLon <= -84.0;
+      gpsLat >= gpsBox[0] &&
+      gpsLon >= gpsBox[1] &&
+      gpsLat <= gpsBox[2] &&
+      gpsLon <= gpsBox[3];
 
     const bestPoly = longestPoly(railShapes[lineUp]);
     let lat;
@@ -799,13 +826,42 @@ function interpolateRailTrains(railArrivals) {
 /* ---------------- Endpoint handlers ---------------- */
 
 async function handleTransit(ctx, env, cityId, scope) {
-  const city = CITIES[cityId];
+  const city = getCityConfig(cityId);
   if (!city) {
-    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+    return [400, { ok: false, error: `Unsupported city: ${CITY_ID_RE.test(cityId) ? cityId : "invalid"}` }];
   }
   if (scope !== "bbox") {
     return [400, { ok: false, error: "Invalid scope; only 'bbox' is allowed" }];
   }
+
+  const transitCfg = city.transit;
+  if (!transitCfg || !transitCfg.vehiclesUrl) {
+    return [
+      200,
+      {
+        ok: true,
+        city: cityId,
+        unsupported: true,
+        source: null,
+        fetched_at: Math.floor(Date.now() / 1000),
+        cached: false,
+        stale: false,
+        scope,
+        total_metro_count: 0,
+        in_area_count: 0,
+        rail_configured: false,
+        rail_status: "unsupported",
+        rail_demo: false,
+        vehicles: [],
+        rail_arrivals: [],
+        trains: [],
+      },
+    ];
+  }
+
+  const transitDataset = Object.hasOwn(TRANSIT_DATASETS, cityId) ? TRANSIT_DATASETS[cityId] : null;
+  const routesData = (transitDataset && transitDataset.routes) || null;
+  const shapesData = (transitDataset && transitDataset.shapes) || null;
 
   const vehiclesPromise = cachedFetch(
     ctx,
@@ -813,26 +869,28 @@ async function handleTransit(ctx, env, cityId, scope) {
     TTL.transit,
     MAX_STALE.transit,
     async () => {
-      const rawPb = await fetchBytes(city.martaGtfsRtVehiclesUrl, {}, 8000);
+      const rawPb = await fetchBytes(transitCfg.vehiclesUrl, {}, 8000);
       return decodeGtfsRtVehicles(rawPb);
     }
   );
 
-  const tripUpdatesPromise = city.martaGtfsRtTripUpdatesUrl
+  const tripUpdatesPromise = transitCfg.tripUpdatesUrl
     ? cachedFetch(ctx, `tripupdates:${cityId}`, TTL.transit, MAX_STALE.transit, async () => {
-        const rawTu = await fetchBytes(city.martaGtfsRtTripUpdatesUrl, {}, 8000);
+        const rawTu = await fetchBytes(transitCfg.tripUpdatesUrl, {}, 8000);
         return decodeGtfsRtTripUpdates(rawTu);
       }).catch(() => null)
     : Promise.resolve(null);
 
-  const apiKey = env && env.MARTA_API_KEY ? String(env.MARTA_API_KEY).trim() : "";
-  const railConfigured = Boolean(apiKey);
+  const railCfg = transitCfg.rail || null;
+  const apiKeyEnv = railCfg && railCfg.apiKeyEnv ? String(railCfg.apiKeyEnv) : "";
+  const apiKey = apiKeyEnv && env && env[apiKeyEnv] ? String(env[apiKeyEnv]).trim() : "";
+  const railConfigured = Boolean(railCfg && railCfg.url && apiKey);
   const railPromise = railConfigured
     ? cachedFetch(ctx, `rail:${cityId}`, TTL.rail, MAX_STALE.rail, async () => {
-        const arrivals = await fetchMartaRail(city.martaRailUrl, apiKey);
+        const arrivals = await fetchMartaRail(railCfg.url, apiKey);
         return { arrivals };
       }).catch((err) => {
-        logError(`martaRail(${cityId})`, err);
+        logError(`rail(${cityId})`, err);
         return { error: true };
       })
     : Promise.resolve(null);
@@ -840,8 +898,8 @@ async function handleTransit(ctx, env, cityId, scope) {
   const [vRes, tuRes, railRes] = await Promise.all([vehiclesPromise, tripUpdatesPromise, railPromise]);
   let warning = vRes.warning;
 
-  const routesMap = (martaRoutes && martaRoutes.routes) || {};
-  const stopsMap = (martaRoutes && martaRoutes.stops) || {};
+  const routesMap = (routesData && routesData.routes) || {};
+  const stopsMap = (routesData && routesData.stops) || {};
   const tuByTrip = (tuRes && tuRes.payload && tuRes.payload.by_trip) || {};
   const tuByVehicle = (tuRes && tuRes.payload && tuRes.payload.by_vehicle) || {};
 
@@ -889,11 +947,14 @@ async function handleTransit(ctx, env, cityId, scope) {
     }
   }
 
-  const trains = railArrivals.length > 0 ? interpolateRailTrains(railArrivals) : [];
+  const trains =
+    railArrivals.length > 0
+      ? interpolateRailTrains(railArrivals, routesData, shapesData, railCfg ? railCfg.gpsBox : null)
+      : [];
   const payload = {
     ok: true,
     city: cityId,
-    source: "MARTA GTFS-RT",
+    source: transitCfg.sourceLabel || "GTFS-RT",
     fetched_at: Math.floor(vRes.fetchedAt),
     feed_timestamp: vRes.payload.feed_timestamp ?? null,
     cached: vRes.cached,
@@ -1018,9 +1079,9 @@ function parseOpenSkyAircraft(raw) {
 }
 
 async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
-  const city = CITIES[cityId];
+  const city = getCityConfig(cityId);
   if (!city) {
-    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+    return [400, { ok: false, error: `Unsupported city: ${CITY_ID_RE.test(cityId) ? cityId : "invalid"}` }];
   }
 
   let rad = city.defaultAircraftRadiusNm;
@@ -1186,9 +1247,9 @@ function parseWindMphStr(windStr) {
 }
 
 async function handleWeather(ctx, env, cityId) {
-  const city = CITIES[cityId];
+  const city = getCityConfig(cityId);
   if (!city) {
-    return [400, { ok: false, error: `Unsupported city: ${cityId}` }];
+    return [400, { ok: false, error: `Unsupported city: ${CITY_ID_RE.test(cityId) ? cityId : "invalid"}` }];
   }
 
   const [lat0, lon0] = city.center;

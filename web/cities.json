@@ -36,7 +36,21 @@
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
       "prodBaseUrl": "https://tiles.minicities.net/atlanta",
-      "centerLatLon": [33.7705, -84.3885]
+      "centerLatLon": [33.7705, -84.3885],
+      "groundMslM": 305,
+      "transit": {
+        "enabled": true,
+        "agency": "MARTA",
+        "summaryLabel": "MARTA buses, streetcar & rail",
+        "busLabel": "MARTA Bus",
+        "routePrefix": "MARTA Route",
+        "railLabel": "MARTA Rail",
+        "streetcarLabel": "Atlanta Streetcar",
+        "streetcarLoopLabel": "Downtown Loop",
+        "feedLabel": "MARTA GTFS-Realtime",
+        "shapesUrl": "data/marta_shapes.json",
+        "stationAcronyms": ["GWCC", "CNN"]
+      }
     },
     {
       "id": "pensacola",
@@ -47,6 +61,8 @@
       "flagshipIds": [],
       "status": "coming_soon",
       "centerLatLon": [30.4133, -87.2169],
+      "groundMslM": 10,
+      "transit": null,
       "badge": "Coming soon"
     }
   ]

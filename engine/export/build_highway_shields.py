@@ -262,9 +262,11 @@ def build_highway_shields(config_path: Path, out_path: Path, city_id_override: s
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     city_id = _slugify(city_id_override or cfg.get("city_id") or cfg.get("city") or config_path.parent.name)
     cc = cfg.get("chunking") or {}
-    crs_m = cfg.get("crs_metric", "EPSG:32616")
+    crs_m = cfg.get("crs_metric")
+    if not crs_m:
+        raise ValueError("crs_metric must be set in config.")
     z_min_m = float(cc.get("z_min_m", 0.0))
-    z_mean_rel = float(cc.get("z_mean_rel_m", cc.get("z_mean_rel", 80.0)))
+    z_mean_rel = float(cc.get("z_mean_rel_m", cc.get("z_mean_rel", 0.0)))
 
     gpkg_paths, dem_paths = _discover_sources(config_path, cfg)
 

@@ -49,11 +49,13 @@ def fetch_usgs_naip(
     size_px: int = 1200,
     force_download: bool = False,
     out_path: Path | None = None,
-    crs_metric: str = "EPSG:32616",
+    crs_metric: str | None = None,
     res_m: float | None = None,
     sources_json: Path | None = None,
 ) -> tuple[Path, dict]:
     """Download 4-band RGB+NIR USDA NAIP GeoTIFF in metric CRS with square pixels."""
+    if not crs_metric:
+        raise ValueError("crs_metric is required for fetch_usgs_naip.")
     out_dir = resolve_path("data/original/imagery")
     out_dir.mkdir(parents=True, exist_ok=True)
     if out_path is None:

@@ -107,12 +107,22 @@
     };
   }
 
-  function formatStationName(raw) {
-    return String(raw || "")
+  function escapeRegex(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function formatStationName(raw, stationAcronyms) {
+    let out = String(raw || "")
       .toLowerCase()
-      .replace(/\b\w/g, (c) => c.toUpperCase())
-      .replace(/\bGwcc\b/g, "GWCC")
-      .replace(/\bCnn\b/g, "CNN");
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    if (Array.isArray(stationAcronyms)) {
+      for (let i = 0; i < stationAcronyms.length; i++) {
+        const acr = String(stationAcronyms[i] || "").trim();
+        if (!acr) continue;
+        out = out.replace(new RegExp(`\\b${escapeRegex(acr)}\\b`, "gi"), acr.toUpperCase());
+      }
+    }
+    return out;
   }
 
   function getRenderedSectorBoxes(cityMeta, padPx) {
@@ -157,7 +167,8 @@
       cityMeta,
       projector,
       baseUrl,
-      cityId = "atlanta",
+      cityId,
+      transitConfig = null,
       sharedAssets = null,
       enabled = true,
       onUpdate = null,
@@ -165,10 +176,21 @@
       onUnavailable = null
     } = options;
 
-    if (!map || !cityMeta || !projector) {
+    if (!map || !cityMeta || !projector || !cityId || (transitConfig && transitConfig.enabled === false)) {
       if (typeof onUnavailable === "function") onUnavailable();
       return null;
     }
+
+    const tc = transitConfig && typeof transitConfig === "object" ? transitConfig : {};
+    const agencyLabel = String(tc.agency || "Transit").trim() || "Transit";
+    const busLabel = String(tc.busLabel || `${agencyLabel} Bus`).trim();
+    const routePrefix = String(tc.routePrefix || `${agencyLabel} Route`).trim();
+    const railLabel = String(tc.railLabel || `${agencyLabel} Rail`).trim();
+    const streetcarLabel = String(tc.streetcarLabel || "Streetcar").trim();
+    const streetcarLoopLabel = String(tc.streetcarLoopLabel || "Streetcar Loop").trim();
+    const feedLabel = String(tc.feedLabel || `${agencyLabel} GTFS-Realtime`).trim();
+    const shapesUrl = typeof tc.shapesUrl === "string" && tc.shapesUrl.trim() ? tc.shapesUrl.trim() : null;
+    const stationAcronyms = Array.isArray(tc.stationAcronyms) ? tc.stationAcronyms : [];
 
     const renderedSectorBoxes = getRenderedSectorBoxes(cityMeta, 160);
     const clipBoxes = getRenderedSectorBoxes(cityMeta, 0);
@@ -186,10 +208,11 @@
     let spriteMeta = null;
     let depthMeta = null;
     let depthArray = null;
-    let martaShapes = null;
+    let routeShapes = null;
     const projectedShapesCache = new Map();
     const railTrackCache = new Map();
     let assetsReady = false;
+    let hasEverLoaded = false;
 
     let lastPayloadMeta = {
       busCount: 0,
@@ -262,10 +285,10 @@
     }
 
     function getRailTrack(line) {
-      if (!martaShapes || !martaShapes.rail) return null;
+      if (!routeShapes || !routeShapes.rail) return null;
       const key = String(line || "").toUpperCase();
       if (railTrackCache.has(key)) return cacheGetLru(railTrackCache, key);
-      const polys = martaShapes.rail[key];
+      const polys = routeShapes.rail[key];
       if (!Array.isArray(polys) || !polys.length) {
         cacheSetBounded(railTrackCache, key, null, MAX_RAIL_TRACK_CACHE);
         return null;
@@ -529,6 +552,17 @@
         if (!payload || !payload.ok) {
           throw new Error("Upstream transit feed returned ok=false");
         }
+        if (payload.unsupported) {
+          isEnabled = false;
+          stopLoop();
+          clearPollTimer();
+          clearCanvas();
+          if (typeof onUnavailable === "function") {
+            onUnavailable();
+          }
+          return;
+        }
+        hasEverLoaded = true;
         consecutiveErrors = 0;
         const nowMs = performance.now();
 
@@ -576,6 +610,16 @@
         }
       } catch (_) {
         consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
+        if (!hasEverLoaded && consecutiveErrors >= 5) {
+          isEnabled = false;
+          stopLoop();
+          clearPollTimer();
+          clearCanvas();
+          if (typeof onUnavailable === "function") {
+            onUnavailable();
+          }
+          return;
+        }
         // Keep previously cached positions on transient network hiccup
       } finally {
         pollInFlight = false;
@@ -767,7 +811,7 @@
       if (entry.kind === "rail") {
         const lineName = `${d.line.charAt(0)}${d.line.slice(1).toLowerCase()} Line`;
         const dirWord = { N: "Northbound", S: "Southbound", E: "Eastbound", W: "Westbound" }[d.direction] || d.direction;
-        const stFmt = formatStationName(d.station);
+        const stFmt = formatStationName(d.station, stationAcronyms);
         const ugTag = d.underground ? "Underground tunnel" : "Above-ground corridor";
         const eta = d.waiting_time || "Live";
         const schedPart = d.schedule_status ? ` · ${d.schedule_status}` : "";
@@ -778,9 +822,9 @@
           underground: Boolean(d.underground),
           lineColor: d.line_color,
           name: `${lineName} · Train ${d.train_id}`,
-          category: d.underground ? "MARTA Rail · Underground" : "MARTA Rail",
+          category: d.underground ? `${railLabel} · Underground` : railLabel,
           metaLine: `${dirWord}${d.destination ? ` to ${d.destination}` : ""}${schedPart} · ${eta} @ ${stFmt}`,
-          description: `Live MARTA ${lineName} track-circuit telemetry (${ugTag}).`,
+          description: `Live ${railLabel} ${lineName} track-circuit telemetry (${ugTag}).`,
           px: proj.px,
           py: proj.py
         };
@@ -788,9 +832,9 @@
 
       const isSc = entry.kind === "streetcar";
       const routeNum = d.route_short_name || d.route_id || "Bus";
-      const routeTitle = isSc ? "Atlanta Streetcar" : `MARTA Route ${routeNum}`;
+      const routeTitle = isSc ? streetcarLabel : `${routePrefix} ${routeNum}`;
       const spdMph = Number.isFinite(d.speed_mps) ? `${Math.round(d.speed_mps * 2.23694)} mph` : null;
-      const metaParts = [isSc ? "Downtown Loop" : `Bus #${d.label || d.vehicle_id || d.id}`];
+      const metaParts = [isSc ? streetcarLoopLabel : `Bus #${d.label || d.vehicle_id || d.id}`];
       if (d.schedule_status) metaParts.push(d.schedule_status);
       if (spdMph) metaParts.push(spdMph);
       if (d.route_long_name && !isSc) metaParts.push(d.route_long_name);
@@ -813,18 +857,18 @@
         underground: false,
         lineColor: d.route_color || (isSc ? "#f59e0b" : "#38bdf8"),
         name: routeTitle,
-        category: isSc ? "Atlanta Streetcar" : "MARTA Bus",
+        category: isSc ? streetcarLabel : busLabel,
         metaLine: metaParts.join(" · "),
         description: isSc
-          ? `${nextStopPhrase}Live Atlanta Streetcar GPS position via MARTA GTFS-Realtime feed.`
-          : `${nextStopPhrase}Live MARTA Bus GPS position${d.route_long_name ? ` along ${d.route_long_name}` : ""} (MARTA GTFS-Realtime).`,
+          ? `${nextStopPhrase}Live ${streetcarLabel} GPS position via ${feedLabel} feed.`
+          : `${nextStopPhrase}Live ${busLabel} GPS position${d.route_long_name ? ` along ${d.route_long_name}` : ""} (${feedLabel}).`,
         px: proj.px,
         py: proj.py
       };
     }
 
     function getProjectedRoutePolys(entry) {
-      if (!martaShapes || !entry || !entry.data) return null;
+      if (!routeShapes || !entry || !entry.data) return null;
       const d = entry.data;
       const cacheKey =
         entry.kind === "rail"
@@ -836,8 +880,8 @@
 
       const rawPolys =
         entry.kind === "rail"
-          ? (martaShapes.rail || {})[String(d.line || "").toUpperCase()]
-          : (martaShapes.routes || {})[String(d.route_id || "")];
+          ? (routeShapes.rail || {})[String(d.line || "").toUpperCase()]
+          : (routeShapes.routes || {})[String(d.route_id || "")];
 
       if (!Array.isArray(rawPolys) || !rawPolys.length) {
         cacheSetBounded(projectedShapesCache, cacheKey, null, MAX_PROJECTED_SHAPES_CACHE);
@@ -1177,7 +1221,7 @@
       return {
         enabled: isEnabled,
         assetsReady,
-        shapesLoaded: Boolean(martaShapes),
+        shapesLoaded: Boolean(routeShapes),
         inFlight: pollInFlight,
         consecutiveErrors,
         pollTimerActive: Boolean(pollTimer),
@@ -1204,13 +1248,17 @@
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
+    const shapesPromise = shapesUrl
+      ? fetchJson(`${shapesUrl}?v=${v}`).catch(() => null)
+      : Promise.resolve(null);
+
     const loadAssetsPromise = sharedAssets
       ? Promise.all([
           sharedAssets.spriteMeta,
           sharedAssets.spriteSheet,
           sharedAssets.depth,
           sharedAssets.manifest ? sharedAssets.manifest.catch(() => null) : Promise.resolve(null),
-          fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
+          shapesPromise
         ]).then(([sMeta, sheetImg, depthObj, manifestObj, shapesData]) => [
           sMeta,
           sheetImg,
@@ -1221,7 +1269,7 @@
           fetchJson(`sprites/vehicles_meta.json?v=${v}`),
           loadImage(`sprites/vehicles_sheet.png?v=${v}`),
           fetchJson(`${baseUrl}/traffic.json?v=${tv}`).catch(() => null),
-          fetchJson(`data/marta_shapes.json?v=${v}`).catch(() => null)
+          shapesPromise
         ]).then(async ([sMeta, sheetImg, tData, shapesData]) => {
           let depthObj = null;
           if (tData && tData.depth_map) {
@@ -1248,7 +1296,7 @@
         if (destroyed) return;
         spriteMeta = sMeta;
         spriteSheet = sheetImg;
-        martaShapes = shapesData;
+        routeShapes = shapesData;
         if (depthObj && depthObj.meta) {
           depthMeta = depthObj.meta;
           depthArray = depthObj.array || null;

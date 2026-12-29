@@ -29,6 +29,7 @@ from engine.sectors import (
     cell_clip_bbox_metric as _cell_clip_bbox_metric,
     cell_to_sector,
     filter_cells_by_mask,
+    get_chunk_z_bounds,
     load_mask_polygon_metric,
     parse_sector_id,
     resolve_sector_config,
@@ -199,12 +200,20 @@ def _compute_cell_dynamic_z_and_halo(
     z_mean_rel: float,
     gpkg_path: Path,
     dem_path: Path,
-    crs_metric: str = "EPSG:32616",
+    crs_metric: str,
     min_halo_m: float = 90.0,
     max_halo_m: float = 420.0,
     bldg_cols: list[str] | None = None,
+    cfg_z_min_rel: float | None = None,
+    cfg_z_max_rel: float | None = None,
 ) -> tuple[float, float, float]:
     """Derive per-cell halo and z-range from local buildings & DEM within search radius."""
+    if not crs_metric:
+        raise ValueError("crs_metric is required for _compute_cell_dynamic_z_and_halo.")
+    eff_cfg_z_min = float(cfg_z_min_rel) if cfg_z_min_rel is not None else -30.0
+    eff_cfg_z_max = float(cfg_z_max_rel) if cfg_z_max_rel is not None else (z_mean_rel + 280.0)
+    search_z_lo = min(-80.0, eff_cfg_z_min - 50.0)
+    search_z_hi = max(z_mean_rel + 360.0, eff_cfg_z_max + 80.0)
     search_bbox = _cell_clip_bbox_metric(
         tx,
         ty,
@@ -214,8 +223,8 @@ def _compute_cell_dynamic_z_and_halo(
         global_cy,
         z_mean_rel,
         halo_m=max_halo_m,
-        z_min_rel=-80.0,
-        z_max_rel=z_mean_rel + 360.0,
+        z_min_rel=search_z_lo,
+        z_max_rel=search_z_hi,
     )
     to_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
     x0, y0, x1, y1 = search_bbox
@@ -283,8 +292,14 @@ def _compute_cell_dynamic_z_and_halo(
         except Exception:
             pass
 
-    z_lo = min(-30.0, terrain_min_rel - 25.0)
+    z_lo = min(eff_cfg_z_min, terrain_min_rel - 25.0)
     z_hi = max(z_mean_rel + 120.0, terrain_max_rel + local_max_bldg_h + 40.0)
+    if cfg_z_max_rel is not None and z_hi > float(cfg_z_max_rel):
+        print(
+            f"[warn] Cell ({tx},{ty}) dynamic z_hi={z_hi:.1f}m exceeds chunking.z_max_rel_m={float(cfg_z_max_rel):.1f}m; "
+            "raise chunking.z_max_rel_m and re-prep sector to avoid SW seam clipping.",
+            flush=True,
+        )
     dyn_halo = max(min_halo_m, min(max_halo_m, 1.35 * local_max_bldg_h + 45.0))
     return dyn_halo, z_lo, z_hi
 
@@ -517,6 +532,9 @@ def _stitch_cells(
         "world_span_m": world_span_m,
         "crs_metric": cfg["crs_metric"],
         "origin_utm": [round(global_cx, 3), round(global_cy, 3)],
+        "z_min_m": round(z_min_m, 2),
+        "z_mean_rel_m": round(z_mean_rel, 2),
+        "ground_msl_m": round(z_min_m + z_mean_rel, 2),
         "camera_orientation": "Up on screen is northeast (45° isometric looking from southwest)",
         "camera_projection": affine_basis,
         "counts": agg_counts,
@@ -583,6 +601,10 @@ def main() -> None:
     workers = max(1, min(6, int(args.workers)))
 
     global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+    if chunk_cfg.get("z_mean_rel_m") is not None:
+        _z_mean_cfg, cfg_z_min_rel, cfg_z_max_rel = get_chunk_z_bounds(cfg)
+    else:
+        cfg_z_min_rel, cfg_z_max_rel = None, None
     mask_poly = None if args.ignore_mask else load_mask_polygon_metric(cfg)
 
     if args.cells:
@@ -697,6 +719,8 @@ def main() -> None:
                 crs_metric=cell_cfg["crs_metric"],
                 min_halo_m=min_halo_m,
                 bldg_cols=_get_bldg_cols(gpkg_path),
+                cfg_z_min_rel=cfg_z_min_rel,
+                cfg_z_max_rel=cfg_z_max_rel,
             )
             clip_bbox = _cell_clip_bbox_metric(
                 tx,

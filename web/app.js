@@ -23,6 +23,7 @@
     citiesConfig: null,
     activeCity: null,
     activeBaseUrl: "",
+    activeAssetsBaseUrl: "",
     cityMeta: null,
     stylesData: null,
     activeStyleId: "ligne_claire",
@@ -130,7 +131,18 @@
   };
 
   function getAreaLabel() {
-    return (state.activeCity && (state.activeCity.areaLabel || state.activeCity.name)) || "Atlanta";
+    return (state.activeCity && (state.activeCity.areaLabel || state.activeCity.name)) || "Mini Cities";
+  }
+
+  function isLightHexColor(hex) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || "").trim());
+    if (!m) return false;
+    const toLin = (v) => {
+      const c = parseInt(v, 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    const lum = 0.2126 * toLin(m[1]) + 0.7152 * toLin(m[2]) + 0.0722 * toLin(m[3]);
+    return lum > 0.35;
   }
 
   function escapeHtml(value) {
@@ -148,12 +160,20 @@
       : "3.6";
   }
 
-  async function fetchJson(url) {
-    const res = await fetch(url, { cache: "no-cache" });
+  async function fetchJson(url, opts) {
+    const cacheMode = opts && opts.immutable ? "default" : "no-cache";
+    const res = await fetch(url, { cache: cacheMode });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} loading ${url}`);
     }
     return res.json();
+  }
+
+  function resolveAssetsBaseUrl(base, cityMeta) {
+    const rawPrefix = cityMeta && typeof cityMeta.assets_prefix === "string"
+      ? cityMeta.assets_prefix.trim().replace(/^\/+|\/+$/g, "")
+      : "";
+    return rawPrefix ? `${base}/${rawPrefix}` : base;
   }
 
   function loadImage(url) {
@@ -185,9 +205,12 @@
     return depths;
   }
 
-  function createSharedMotionAssets(baseUrl, cityMeta) {
+  function createSharedMotionAssets(assetsBase, cityMeta, opts) {
     const assetVer = encodeURIComponent(getAssetVersion());
     const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || assetVer);
+    const versionedAssets = Boolean(opts && opts.versionedAssets);
+    const verSuffix = versionedAssets ? "" : `?v=${tileVer}`;
+    const fetchOpts = { immutable: versionedAssets };
     const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`);
     const spriteSheet = loadImage(`sprites/vehicles_sheet.png?v=${assetVer}`);
 
@@ -195,9 +218,17 @@
     const pendingSectors = new Set();
     const listeners = new Set();
     const MAX_LOADED_SECTORS = 6;
+    const MAX_CONCURRENT_LOADS = 2;
+    const MIN_SECTOR_ZOOM = Math.max(
+      Number(cityMeta && cityMeta.min_zoom) || 0,
+      (Number(cityMeta && cityMeta.max_zoom) || 0) - 4
+    );
     let manifestObj = null;
     let legacyDepthObj = null;
     let lastBounds = null;
+    let lastZoom = null;
+    let desiredSectorIds = new Set();
+    let loadQueue = [];
 
     function notifyChange() {
       listeners.forEach((cb) => {
@@ -205,14 +236,32 @@
       });
     }
 
-    function evictIfNeeded(visibleIds) {
-      if (loadedSectors.size <= MAX_LOADED_SECTORS) return;
+    function evictIfNeeded(keepIds) {
+      if (loadedSectors.size <= MAX_LOADED_SECTORS) return false;
+      let evicted = false;
       const candidates = [...loadedSectors.values()]
-        .filter((entry) => !visibleIds.has(entry.id))
+        .filter((entry) => !keepIds.has(entry.id))
         .sort((a, b) => a.lastUsed - b.lastUsed);
       while (loadedSectors.size > MAX_LOADED_SECTORS && candidates.length > 0) {
         const drop = candidates.shift();
         loadedSectors.delete(drop.id);
+        evicted = true;
+      }
+      return evicted;
+    }
+
+    function pumpLoadQueue() {
+      while (pendingSectors.size < MAX_CONCURRENT_LOADS && loadQueue.length > 0) {
+        const nextSec = loadQueue.shift();
+        if (
+          !nextSec ||
+          !desiredSectorIds.has(nextSec.id) ||
+          loadedSectors.has(nextSec.id) ||
+          pendingSectors.has(nextSec.id)
+        ) {
+          continue;
+        }
+        loadSectorEntry(nextSec);
       }
     }
 
@@ -222,9 +271,10 @@
       pendingSectors.add(sid);
       try {
         const [tData, depthImg] = await Promise.all([
-          fetchJson(`${baseUrl}/${secMeta.traffic_file}?v=${tileVer}`),
-          loadImage(`${baseUrl}/${secMeta.depth_map}?v=${tileVer}`)
+          fetchJson(`${assetsBase}/${secMeta.traffic_file}${verSuffix}`, fetchOpts),
+          loadImage(`${assetsBase}/${secMeta.depth_map}${verSuffix}`)
         ]);
+        if (!desiredSectorIds.has(sid)) return;
         const dRes = Number(tData.depth_res || secMeta.depth_res);
         const dMin = Number(tData.depth_min_m ?? secMeta.depth_min_m);
         const dMax = Number(tData.depth_max_m ?? secMeta.depth_max_m);
@@ -246,34 +296,67 @@
           depthArray: decodeDepthRg(depthImg, dRes, dMin, dMax),
           lastUsed: performance.now()
         });
+        evictIfNeeded(desiredSectorIds);
         notifyChange();
       } catch (_) {
         // Leave unloaded; will retry on next viewport change
       } finally {
         pendingSectors.delete(sid);
+        pumpLoadQueue();
       }
     }
 
-    function updateViewport(bx0, by0, bx1, by1) {
+    function updateViewport(bx0, by0, bx1, by1, zoom) {
       lastBounds = [bx0, by0, bx1, by1];
+      if (typeof zoom === "number" && Number.isFinite(zoom)) {
+        lastZoom = zoom;
+      }
       if (!manifestObj || !manifestObj.sectors) return;
-      const visibleIds = new Set();
-      const now = performance.now();
+      const effectiveZoom = typeof zoom === "number" && Number.isFinite(zoom) ? zoom : lastZoom;
+      if (typeof effectiveZoom === "number" && effectiveZoom < MIN_SECTOR_ZOOM) {
+        desiredSectorIds = new Set();
+        loadQueue = [];
+        if (loadedSectors.size > 0) {
+          loadedSectors.clear();
+          notifyChange();
+        }
+        return;
+      }
+      const viewCx = (bx0 + bx1) * 0.5;
+      const viewCy = (by0 + by1) * 0.5;
+      const intersecting = [];
       Object.values(manifestObj.sectors).forEach((sec) => {
         const b = sec.bounds_px;
         if (!b || b.length !== 4) return;
         const intersects = !(b[2] < bx0 || b[0] > bx1 || b[3] < by0 || b[1] > by1);
-        if (intersects) {
-          visibleIds.add(sec.id);
-          const existing = loadedSectors.get(sec.id);
-          if (existing) {
-            existing.lastUsed = now;
-          } else {
-            loadSectorEntry(sec);
-          }
-        }
+        if (!intersects) return;
+        const secCx = (b[0] + b[2]) * 0.5;
+        const secCy = (b[1] + b[3]) * 0.5;
+        const dx = secCx - viewCx;
+        const dy = secCy - viewCy;
+        intersecting.push({ sec, distSq: dx * dx + dy * dy });
       });
-      evictIfNeeded(visibleIds);
+      intersecting.sort((a, b) => a.distSq - b.distSq);
+      const selected = intersecting.slice(0, MAX_LOADED_SECTORS);
+      const nextDesired = new Set();
+      const nextQueue = [];
+      const now = performance.now();
+      for (let i = 0; i < selected.length; i++) {
+        const sec = selected[i].sec;
+        nextDesired.add(sec.id);
+        const existing = loadedSectors.get(sec.id);
+        if (existing) {
+          existing.lastUsed = now;
+        } else {
+          nextQueue.push(sec);
+        }
+      }
+      desiredSectorIds = nextDesired;
+      loadQueue = nextQueue;
+      if (evictIfNeeded(desiredSectorIds)) {
+        notifyChange();
+      }
+      pumpLoadQueue();
     }
 
     function sampleDepth(px, py) {
@@ -299,12 +382,12 @@
       return null;
     }
 
-    const manifest = fetchJson(`${baseUrl}/traffic_manifest.json?v=${tileVer}`)
+    const manifest = fetchJson(`${assetsBase}/traffic_manifest.json${verSuffix}`, fetchOpts)
       .then((m) => {
         if (m && m.mode === "sectored" && m.sectors) {
           manifestObj = m;
           if (lastBounds) {
-            updateViewport(lastBounds[0], lastBounds[1], lastBounds[2], lastBounds[3]);
+            updateViewport(lastBounds[0], lastBounds[1], lastBounds[2], lastBounds[3], lastZoom);
           }
           return m;
         }
@@ -314,13 +397,13 @@
 
     const trafficData = manifest.then((m) => {
       if (m) return null;
-      return fetchJson(`${baseUrl}/traffic.json?v=${tileVer}`).catch(() => null);
+      return fetchJson(`${assetsBase}/traffic.json${verSuffix}`, fetchOpts).catch(() => null);
     });
 
     const depth = trafficData.then(async (tData) => {
       if (!tData || !tData.depth_map) return null;
       try {
-        const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tileVer}`);
+        const depthImg = await loadImage(`${assetsBase}/${tData.depth_map}${verSuffix}`);
         legacyDepthObj = {
           meta: {
             canvas_px: tData.canvas_px,
@@ -348,6 +431,7 @@
       depth,
       sampleDepth,
       updateViewport,
+      minSectorZoom: MIN_SECTOR_ZOOM,
       onSectorsChanged(cb) {
         listeners.add(cb);
         return () => listeners.delete(cb);
@@ -398,8 +482,11 @@
     const vp = getViewportPixelBounds();
     if (!vp) return;
     const [bx0, by0, bx1, by1] = vp;
-    const base = state.activeBaseUrl || state.activeCity.baseUrl;
+    const assetsBase = state.activeAssetsBaseUrl || state.activeBaseUrl || state.activeCity.baseUrl;
+    const versionedAssets = Boolean(state.activeAssetsBaseUrl && state.activeAssetsBaseUrl !== state.activeBaseUrl);
     const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
+    const shardSuffix = versionedAssets ? "" : `?v=${tileVer}`;
+    const shardFetchOpts = { immutable: versionedAssets };
     const visibleIds = new Set();
     const now = performance.now();
     const loads = [];
@@ -417,7 +504,7 @@
       if (state.pendingPlaceShards.has(meta.id)) return;
       state.pendingPlaceShards.add(meta.id);
       loads.push(
-        fetchJson(`${base}/${meta.file}?v=${tileVer}`)
+        fetchJson(`${assetsBase}/${meta.file}${shardSuffix}`, shardFetchOpts)
           .then((data) => {
             state.loadedPlaceShards.set(meta.id, {
               id: meta.id,
@@ -939,7 +1026,7 @@
     const pyVal = typeof item.py === "number" ? item.py : (item.label_point ? item.label_point[1] : null);
 
     dom.selectedCategory.textContent = isTransit
-      ? (item.category || "MARTA Transit")
+      ? (item.category || "Live Transit")
       : isAircraft
       ? (item.category || "Live Aircraft")
       : isPark
@@ -956,7 +1043,7 @@
     dom.selectedCategory.classList.toggle("is-aircraft", isAircraft);
     if (isTransit && item.lineColor && !item.underground) {
       dom.selectedCategory.style.background = item.lineColor;
-      dom.selectedCategory.style.color = item.lineColor === "#D4A723" ? "#111827" : "#ffffff";
+      dom.selectedCategory.style.color = isLightHexColor(item.lineColor) ? "#111827" : "#ffffff";
     } else {
       dom.selectedCategory.style.background = "";
       dom.selectedCategory.style.color = "";
@@ -1986,11 +2073,20 @@
 
     const base = resolveTileBaseUrl(state.activeCity);
     state.activeBaseUrl = base;
-    const [cityMeta, stylesData, placesData, highwaysData] = await Promise.all([
+    const [cityMeta, highwaysData] = await Promise.all([
       fetchJson(`${base}/city_meta.json`),
-      fetchJson(`${base}/styles.json`),
-      fetchJson(`${base}/places.json`),
       fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${encodeURIComponent(getAssetVersion())}`).catch(() => null)
+    ]);
+
+    const assetsBase = resolveAssetsBaseUrl(base, cityMeta);
+    state.activeAssetsBaseUrl = assetsBase;
+    const versionedAssets = assetsBase !== base;
+    const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || getAssetVersion());
+    const manifestSuffix = versionedAssets ? "" : `?v=${tileVer}`;
+    const manifestFetchOpts = { immutable: versionedAssets };
+    const [stylesData, placesData] = await Promise.all([
+      fetchJson(`${assetsBase}/styles.json${manifestSuffix}`, manifestFetchOpts),
+      fetchJson(`${assetsBase}/places.json${manifestSuffix}`, manifestFetchOpts)
     ]);
 
     state.cityMeta = cityMeta;
@@ -2083,8 +2179,7 @@
     if (cityMeta.camera_orientation) {
       dom.compassCopy.textContent = `${cityMeta.camera_orientation}. North points up-left (45°).`;
     }
-    const tileVer = encodeURIComponent(cityMeta.tiles_version || getAssetVersion());
-    dom.minimapImg.src = `${base}/minimap.png?v=${tileVer}`;
+    dom.minimapImg.src = `${assetsBase}/minimap.png${manifestSuffix}`;
 
     const maxZ = cityMeta.max_zoom;
     const canvasPx = cityMeta.canvas_px;
@@ -2153,14 +2248,18 @@
       availableStyles[0];
     state.tileLayer = buildTileLayer(initialStyle).addTo(map);
 
+    const transitCfg = state.activeCity && state.activeCity.transit;
+    const transitEnabledForCity = Boolean(transitCfg && typeof transitCfg === "object" && transitCfg.enabled !== false);
     const needMotionAssets =
       (window.MiniCitiesTraffic && dom.toggleTraffic) ||
-      (window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector);
-    const sharedAssets = needMotionAssets ? createSharedMotionAssets(base, cityMeta) : null;
+      (transitEnabledForCity && window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector);
+    const sharedAssets = needMotionAssets
+      ? createSharedMotionAssets(assetsBase, cityMeta, { versionedAssets })
+      : null;
     state.sharedMotion = sharedAssets;
     if (sharedAssets) {
       const vp0 = getViewportPixelBounds();
-      if (vp0) sharedAssets.updateViewport(vp0[0], vp0[1], vp0[2], vp0[3]);
+      if (vp0) sharedAssets.updateViewport(vp0[0], vp0[1], vp0[2], vp0[3], map.getZoom());
     }
     if (state.placesSharded) {
       syncPlaceShardsForViewport();
@@ -2178,14 +2277,21 @@
       state.trafficController = window.MiniCitiesTraffic.create({
         map,
         cityMeta,
-        baseUrl: base,
+        baseUrl: assetsBase,
         sharedAssets,
         enabled: state.showTraffic,
+        minZoom: sharedAssets ? sharedAssets.minSectorZoom : undefined,
         onReady(stats) {
           state.showTraffic = stats.enabled;
           dom.toggleTraffic.checked = stats.enabled;
           if (dom.trafficCount) {
-            dom.trafficCount.textContent = `${stats.vehicleCount.toLocaleString()} vehicles · ${stats.laneCount.toLocaleString()} lanes`;
+            if (stats.zoomGated) {
+              dom.trafficCount.textContent = `Zoom in to z${stats.minZoom}+ to view`;
+            } else if (stats.laneCount === 0 && stats.sectorCount === 0) {
+              dom.trafficCount.textContent = "Loading nearby sectors…";
+            } else {
+              dom.trafficCount.textContent = `${stats.vehicleCount.toLocaleString()} vehicles · ${stats.laneCount.toLocaleString()} lanes`;
+            }
           }
         },
         onUnavailable() {
@@ -2199,14 +2305,25 @@
       });
     }
 
-    if (window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector) {
+    if (dom.toggleTransit && !transitEnabledForCity) {
+      state.showTransit = false;
+      dom.toggleTransit.checked = false;
+      dom.toggleTransit.disabled = true;
+      if (dom.transitCount) {
+        dom.transitCount.textContent = "Not available for this city";
+      }
+    } else if (window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector) {
+      if (dom.transitCount) {
+        dom.transitCount.textContent = transitCfg.summaryLabel || "Live buses, streetcar & rail";
+      }
       state.showTransit = dom.toggleTransit.checked;
       state.transitController = window.MiniCitiesTransit.create({
         map,
         cityMeta,
         projector: state.geoProjector,
-        baseUrl: base,
+        baseUrl: assetsBase,
         cityId: state.activeCity.id,
+        transitConfig: transitCfg,
         sharedAssets,
         enabled: state.showTransit,
         onUpdate(stats) {
@@ -2246,6 +2363,7 @@
         cityMeta,
         projector: state.geoProjector,
         cityId: state.activeCity.id,
+        groundMslM: typeof state.activeCity.groundMslM === "number" ? state.activeCity.groundMslM : undefined,
         radiusNm: 15,
         enabled: state.showAircraft,
         onUpdate(stats) {
@@ -2289,7 +2407,7 @@
       state.weatherController = window.MiniCitiesWeather.create({
         map,
         cityId: state.activeCity.id,
-        cityCenter: state.activeCity.centerLatLon || [33.7565, -84.393],
+        cityCenter: Array.isArray(state.activeCity.centerLatLon) ? state.activeCity.centerLatLon : null,
         initialTimeMode: "day",
         initialWeatherMode: "clear",
         onUpdate(wState) {
@@ -2333,14 +2451,14 @@
       rebuildHighwayShields();
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
-      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
+      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3], map.getZoom());
       if (state.placesSharded) syncPlaceShardsForViewport();
       scheduleUrlSync();
     });
     map.on("moveend", () => {
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
-      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3]);
+      if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3], map.getZoom());
       if (state.placesSharded) syncPlaceShardsForViewport();
       scheduleUrlSync();
     });

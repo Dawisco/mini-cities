@@ -961,7 +961,7 @@
     "lon": -84.442,
     "lat": 33.6627,
     "z_offset_m": 16.0,
-    "description": "Historic 1900 Main Campus in College Park — one of the largest independent college-preparatory academies in the United States."
+    "description": "Historic 1900 Main Campus in College Park \u2014 one of the largest independent college-preparatory academies in the United States."
   },
   {
     "id": "east-point-marta",
@@ -979,7 +979,7 @@
     "lon": -84.4516,
     "lat": 33.6851,
     "z_offset_m": 4.0,
-    "description": "Iconic 1974 concrete banked bicycle racing track nestled inside Sumner Park — one of the few outdoor velodromes in the Southeast."
+    "description": "Iconic 1974 concrete banked bicycle racing track nestled inside Sumner Park \u2014 one of the few outdoor velodromes in the Southeast."
   },
   {
     "id": "sykes-park",
@@ -1024,7 +1024,7 @@
     "lon": -84.3745,
     "lat": 33.6927,
     "z_offset_m": 2.0,
-    "description": "7.1-acre public edible forest and community orchard in Browns Mill — the largest municipal food forest in the United States."
+    "description": "7.1-acre public edible forest and community orchard in Browns Mill \u2014 the largest municipal food forest in the United States."
   },
   {
     "id": "browns-mill-golf-course",
@@ -1052,7 +1052,7 @@
     "lon": -84.3542,
     "lat": 33.6782,
     "z_offset_m": 2.0,
-    "description": "216-acre old-growth upland oak-hickory forest preserve in Southeast Atlanta — the largest forested parkland acquisition in City of Atlanta history."
+    "description": "216-acre old-growth upland oak-hickory forest preserve in Southeast Atlanta \u2014 the largest forested parkland acquisition in City of Atlanta history."
   },
   {
     "id": "southside-park",
@@ -1115,7 +1115,7 @@
     "lon": -84.3468,
     "lat": 33.7021,
     "z_offset_m": 8.0,
-    "description": "Iconic 1949 Art Deco-era four-screen drive-in movie theater and weekend flea market on Moreland Avenue — Atlanta's last surviving drive-in."
+    "description": "Iconic 1949 Art Deco-era four-screen drive-in movie theater and weekend flea market on Moreland Avenue \u2014 Atlanta's last surviving drive-in."
   },
   {
     "id": "old-atlanta-prison-farm",
@@ -1124,7 +1124,7 @@
     "lon": -84.3351,
     "lat": 33.6974,
     "z_offset_m": 10.0,
-    "description": "Historic 1918–1995 municipal honor farm ruins and wooded South River Forest grounds along Key Road in Southeast Atlanta."
+    "description": "Historic 1918\u20131995 municipal honor farm ruins and wooded South River Forest grounds along Key Road in Southeast Atlanta."
   },
   {
     "id": "benteen-park",
@@ -1675,7 +1675,7 @@
     "lon": -84.4802,
     "lat": 33.789,
     "z_offset_m": 10.0,
-    "description": "Atlanta Public Schools single-gender academy for grades 6–12 sharing a Northwest Atlanta campus with B.E.S.T. Academy."
+    "description": "Atlanta Public Schools single-gender academy for grades 6\u201312 sharing a Northwest Atlanta campus with B.E.S.T. Academy."
   },
   {
     "id": "northwest-library-scotts-crossing",
@@ -1810,7 +1810,7 @@
     "lon": -84.391,
     "lat": 33.8685,
     "z_offset_m": 2.0,
-    "description": "268-acre North Buckhead park—Atlanta's largest—home to a public 18-hole golf course, walking trails, and amphitheater.",
+    "description": "268-acre North Buckhead park\u2014Atlanta's largest\u2014home to a public 18-hole golf course, walking trails, and amphitheater.",
     "flagship": true
   },
   {
@@ -1960,7 +1960,7 @@
   },
   {
     "id": "le-meridien-perimeter",
-    "name": "Le Méridien Atlanta Perimeter",
+    "name": "Le M\u00e9ridien Atlanta Perimeter",
     "category": "landmark",
     "lon": -84.3386,
     "lat": 33.9278,
@@ -2966,7 +2966,7 @@
     "lon": -84.31825,
     "lat": 33.63802,
     "z_offset_m": 10.0,
-    "description": "Major 21,400 m² fresh produce processing and regional food distribution hub in Conley."
+    "description": "Major 21,400 m\u00b2 fresh produce processing and regional food distribution hub in Conley."
   },
   {
     "id": "american-insulated-glass",
@@ -3255,5 +3255,404 @@
     "lat": 33.7616,
     "z_offset_m": 140.0,
     "description": "Iconic 52-story John Portman-designed hotel skyscraper famous for its soaring ribbed atrium in Downtown Atlanta."
+  },
+  {
+    "id": "northpark-town-center",
+    "name": "Northpark Town Center",
+    "category": "landmark",
+    "lon": -84.35184,
+    "lat": 33.93376,
+    "z_offset_m": 70.0,
+    "description": "Major Perimeter North office complex anchored by the twin 18-story 400 and 600 Northpark towers along GA 400."
+  },
+  {
+    "id": "ups-corporate-headquarters",
+    "name": "UPS Corporate Headquarters",
+    "category": "landmark",
+    "lon": -84.35978,
+    "lat": 33.94348,
+    "z_offset_m": 18.0,
+    "description": "Global headquarters campus of United Parcel Service tucked into a wooded corporate park in Sandy Springs."
+  },
+  {
+    "id": "marta-north-springs-station",
+    "name": "MARTA North Springs Station",
+    "category": "landmark",
+    "lon": -84.3571,
+    "lat": 33.94523,
+    "z_offset_m": 14.0,
+    "description": "Northern terminus of MARTA's Red Line heavy rail corridor with a multi-level GA 400 park-and-ride deck."
+  },
+  {
+    "id": "big-trees-forest-preserve",
+    "name": "Big Trees Forest Preserve",
+    "category": "park",
+    "lon": -84.36315,
+    "lat": 33.96475,
+    "z_offset_m": 2.0,
+    "description": "30-acre wooded wildlife and tree sanctuary in Sandy Springs featuring shaded creekside walking trails."
+  },
+  {
+    "id": "dunwoody-nature-center",
+    "name": "Dunwoody Nature Center",
+    "category": "park",
+    "lon": -84.333,
+    "lat": 33.95666,
+    "z_offset_m": 2.0,
+    "description": "22-acre environmental education park and wooded nature preserve along Wildcat Creek in Dunwoody."
+  },
+  {
+    "id": "cheek-spruill-farmhouse",
+    "name": "Cheek-Spruill Farmhouse",
+    "category": "landmark",
+    "lon": -84.33423,
+    "lat": 33.9466,
+    "z_offset_m": 10.0,
+    "description": "Historic 1906 farmhouse landmark anchoring the intersection at the heart of Dunwoody Village."
+  },
+  {
+    "id": "north-fulton-county-courthouse",
+    "name": "North Fulton County Courthouse",
+    "category": "landmark",
+    "lon": -84.36267,
+    "lat": 33.96581,
+    "z_offset_m": 12.0,
+    "description": "North Fulton government annex and county courthouse complex on Roswell Road in Sandy Springs."
+  },
+  {
+    "id": "dunwoody-library",
+    "name": "Dunwoody Library",
+    "category": "landmark",
+    "lon": -84.32634,
+    "lat": 33.96237,
+    "z_offset_m": 10.0,
+    "description": "DeKalb County Public Library branch serving the Dunwoody community near Dunwoody Village."
+  },
+  {
+    "id": "smoke-rise-country-club",
+    "name": "Smoke Rise Country Club",
+    "category": "park",
+    "lon": -84.18717,
+    "lat": 33.83543,
+    "z_offset_m": 2.0,
+    "description": "186-acre private golf course and wooded country club community north of Stone Mountain."
+  },
+  {
+    "id": "melwood-cemetery",
+    "name": "Melwood Cemetery",
+    "category": "park",
+    "lon": -84.20763,
+    "lat": 33.82324,
+    "z_offset_m": 2.0,
+    "description": "31-acre historic memorial park and wooded cemetery along East Ponce de Leon Avenue."
+  },
+  {
+    "id": "stone-mountain-high-school",
+    "name": "Stone Mountain High School",
+    "category": "landmark",
+    "lon": -84.20207,
+    "lat": 33.8096,
+    "z_offset_m": 12.0,
+    "description": "DeKalb County public high school campus west of Stone Mountain Village."
+  },
+  {
+    "id": "dekalb-county-schools-hq",
+    "name": "DeKalb County Schools Complex",
+    "category": "landmark",
+    "lon": -84.1947,
+    "lat": 33.83257,
+    "z_offset_m": 12.0,
+    "description": "Administrative and instructional headquarters complex for the DeKalb County School District."
+  },
+  {
+    "id": "william-mckinley-peters-park",
+    "name": "William McKinley Peters Park",
+    "category": "park",
+    "lon": -84.20683,
+    "lat": 33.83669,
+    "z_offset_m": 2.0,
+    "description": "Community neighborhood park and greenspace along Mountain Industrial Boulevard near Tucker."
+  },
+  {
+    "id": "stone-mountain",
+    "name": "Stone Mountain",
+    "category": "landmark",
+    "lon": -84.1452,
+    "lat": 33.80549,
+    "z_offset_m": 16.0,
+    "flagship": true,
+    "description": "Iconic 1,686-foot exposed quartz monzonite dome rising 825 feet above the Piedmont plain, crowned by the Summit Skyride pavilion."
+  },
+  {
+    "id": "stone-mountain-village-historic-district",
+    "name": "Stone Mountain Village",
+    "category": "landmark",
+    "lon": -84.17042,
+    "lat": 33.80757,
+    "z_offset_m": 12.0,
+    "description": "19th-century historic granite town center along Main Street anchored by the 1857 railroad depot."
+  },
+  {
+    "id": "discovering-stone-mountain-museum",
+    "name": "Discovering Stone Mountain Museum",
+    "category": "landmark",
+    "lon": -84.16222,
+    "lat": 33.81266,
+    "z_offset_m": 12.0,
+    "description": "Geology and local history museum at the base of the Stone Mountain Walk-Up Trail."
+  },
+  {
+    "id": "stone-mountain-sue-kellogg-library",
+    "name": "Stone Mountain-Sue Kellogg Library",
+    "category": "landmark",
+    "lon": -84.17115,
+    "lat": 33.8062,
+    "z_offset_m": 10.0,
+    "description": "DeKalb County Public Library branch located in historic downtown Stone Mountain Village."
+  },
+  {
+    "id": "wade-walker-county-park",
+    "name": "Wade Walker County Park",
+    "category": "park",
+    "lon": -84.16586,
+    "lat": 33.78234,
+    "z_offset_m": 2.0,
+    "description": "174-acre DeKalb County regional park with trails, athletic fields, and the Wade Walker Family YMCA."
+  },
+  {
+    "id": "stone-mountain-cemetery",
+    "name": "Stone Mountain Cemetery",
+    "category": "park",
+    "lon": -84.17098,
+    "lat": 33.81383,
+    "z_offset_m": 2.0,
+    "description": "15-acre historic 19th-century municipal cemetery on the north edge of Stone Mountain Village."
+  },
+  {
+    "id": "mccurdy-park",
+    "name": "McCurdy Park",
+    "category": "park",
+    "lon": -84.17636,
+    "lat": 33.80779,
+    "z_offset_m": 2.0,
+    "description": "11-acre wooded community park in Stone Mountain with walking paths and recreation fields."
+  },
+  {
+    "id": "randolph-medlock-park",
+    "name": "Randolph Medlock Park",
+    "category": "park",
+    "lon": -84.17101,
+    "lat": 33.79959,
+    "z_offset_m": 2.0,
+    "description": "10-acre neighborhood park and creekside greenspace just south of Stone Mountain Village."
+  },
+  {
+    "id": "southland-golf-country-club",
+    "name": "Southland Golf & Country Club",
+    "category": "park",
+    "lon": -84.15354,
+    "lat": 33.77421,
+    "z_offset_m": 2.0,
+    "description": "18-hole championship golf course and clubhouse south of Stone Mountain along South Stone Mountain-Lithonia Road."
+  },
+  {
+    "id": "redan-high-school",
+    "name": "Redan High School",
+    "category": "landmark",
+    "lon": -84.17824,
+    "lat": 33.7586,
+    "z_offset_m": 12.0,
+    "description": "DeKalb County public high school campus serving the Redan and Stone Mountain communities."
+  },
+  {
+    "id": "mary-mcleod-bethune-middle-school",
+    "name": "Mary McLeod Bethune Middle School",
+    "category": "landmark",
+    "lon": -84.20244,
+    "lat": 33.73448,
+    "z_offset_m": 12.0,
+    "description": "Public middle school campus on Covington Highway in East DeKalb."
+  },
+  {
+    "id": "wallace-park",
+    "name": "Wallace Park",
+    "category": "park",
+    "lon": -84.58392,
+    "lat": 33.79746,
+    "z_offset_m": 2.0,
+    "description": "28-acre Cobb County park in Mableton with athletic fields, playgrounds, and wooded walking trails."
+  },
+  {
+    "id": "riverside-epicenter",
+    "name": "Riverside EpiCenter",
+    "category": "landmark",
+    "lon": -84.55724,
+    "lat": 33.77188,
+    "z_offset_m": 14.0,
+    "description": "Community performing arts, event, and recreation complex along Riverside Parkway near Six Flags."
+  },
+  {
+    "id": "south-cobb-aquatic-center",
+    "name": "South Cobb Aquatic Center",
+    "category": "park",
+    "lon": -84.58045,
+    "lat": 33.7764,
+    "z_offset_m": 10.0,
+    "description": "Cobb County indoor public swimming and aquatic recreation center in Austell."
+  },
+  {
+    "id": "six-flags-over-georgia",
+    "name": "Six Flags Over Georgia",
+    "category": "landmark",
+    "lon": -84.54995,
+    "lat": 33.76834,
+    "z_offset_m": 38.0,
+    "flagship": true,
+    "description": "290-acre flagship regional theme park along I-20 West opened in 1967, home to Goliath, Mind Bender, and Twisted Cyclone."
+  },
+  {
+    "id": "fulton-county-airport-brown-field",
+    "name": "Fulton County Airport (Brown Field)",
+    "category": "landmark",
+    "lon": -84.52168,
+    "lat": 33.77719,
+    "z_offset_m": 16.0,
+    "description": "Charlie Brown Field (FTY), a busy general aviation and corporate reliever airport west of I-285 along the Chattahoochee River."
+  },
+  {
+    "id": "sweetwater-creek-state-park",
+    "name": "Sweetwater Creek State Park",
+    "category": "park",
+    "lon": -84.62345,
+    "lat": 33.74769,
+    "z_offset_m": 2.0,
+    "flagship": true,
+    "description": "2,450-acre Georgia state park of wooded ridges, rapids, and lake trails surrounding the historic New Manchester Mill ruins."
+  },
+  {
+    "id": "new-manchester-mill-ruins",
+    "name": "New Manchester Mill Ruins",
+    "category": "landmark",
+    "lon": -84.62286,
+    "lat": 33.74721,
+    "z_offset_m": 14.0,
+    "description": "Five-story 1849 brick textile mill ruins standing along the rocky shoals of Sweetwater Creek."
+  },
+  {
+    "id": "google-data-center-douglas",
+    "name": "Google Data Center (Douglas County)",
+    "category": "landmark",
+    "lon": -84.58694,
+    "lat": 33.75206,
+    "z_offset_m": 35.0,
+    "description": "Major hyperscale Google data center campus in Lithia Springs along the I-20 West corridor."
+  },
+  {
+    "id": "mercer-university-douglas",
+    "name": "Mercer University Douglas Campus",
+    "category": "landmark",
+    "lon": -84.60608,
+    "lat": 33.77113,
+    "z_offset_m": 12.0,
+    "description": "Regional academic center of Mercer University serving Douglas County near Lithia Springs."
+  },
+  {
+    "id": "campbellton-creek-nature-park",
+    "name": "Campbellton Creek Nature Park",
+    "category": "park",
+    "lon": -84.58213,
+    "lat": 33.70458,
+    "z_offset_m": 2.0,
+    "description": "86-acre wooded nature preserve and wetlands park along Campbellton Creek in the City of South Fulton."
+  },
+  {
+    "id": "south-fulton-city-hall",
+    "name": "City of South Fulton City Hall",
+    "category": "landmark",
+    "lon": -84.56416,
+    "lat": 33.73785,
+    "z_offset_m": 12.0,
+    "description": "Municipal headquarters for the City of South Fulton on Fulton Industrial Boulevard."
+  },
+  {
+    "id": "sandtown-park",
+    "name": "Sandtown Park",
+    "category": "park",
+    "lon": -84.56028,
+    "lat": 33.70352,
+    "z_offset_m": 2.0,
+    "description": "35-acre City of South Fulton community park and recreation center off Campbellton Road."
+  },
+  {
+    "id": "westlake-high-school",
+    "name": "Westlake High School",
+    "category": "landmark",
+    "lon": -84.57657,
+    "lat": 33.68894,
+    "z_offset_m": 14.0,
+    "description": "Fulton County public high school and athletic stadium campus in South Fulton."
+  },
+  {
+    "id": "sandtown-middle-school",
+    "name": "Sandtown Middle School",
+    "category": "landmark",
+    "lon": -84.56114,
+    "lat": 33.69928,
+    "z_offset_m": 12.0,
+    "description": "Public middle school campus adjacent to Sandtown Park in South Fulton."
+  },
+  {
+    "id": "ralph-j-bunche-middle-school",
+    "name": "Ralph J. Bunche Middle School",
+    "category": "landmark",
+    "lon": -84.53016,
+    "lat": 33.70134,
+    "z_offset_m": 12.0,
+    "description": "Atlanta Public Schools middle school campus along Niskey Lake Road in Southwest Atlanta."
+  },
+  {
+    "id": "riverdale-town-center-amphitheater",
+    "name": "Riverdale Town Center & City Hall",
+    "category": "landmark",
+    "lon": -84.41716,
+    "lat": 33.55808,
+    "z_offset_m": 12.0,
+    "description": "Civic plaza, City Hall, and open-air amphitheater anchoring downtown Riverdale in Clayton County."
+  },
+  {
+    "id": "riverdale-regional-park",
+    "name": "Riverdale Regional Park",
+    "category": "park",
+    "lon": -84.41904,
+    "lat": 33.5697,
+    "z_offset_m": 2.0,
+    "description": "Community park and athletic complex in central Riverdale off Georgia Highway 85."
+  },
+  {
+    "id": "southern-regional-medical-center",
+    "name": "Southern Regional Medical Center",
+    "category": "landmark",
+    "lon": -84.38959,
+    "lat": 33.57953,
+    "z_offset_m": 20.0,
+    "description": "Major Clayton County hospital and medical center campus in Riverdale."
+  },
+  {
+    "id": "southern-crescent-stadium",
+    "name": "Southern Crescent Stadium",
+    "category": "landmark",
+    "lon": -84.39813,
+    "lat": 33.5883,
+    "z_offset_m": 14.0,
+    "description": "Clayton County high school athletics and football stadium along Highway 85."
+  },
+  {
+    "id": "riverdale-library",
+    "name": "Riverdale Branch Library",
+    "category": "landmark",
+    "lon": -84.4039,
+    "lat": 33.56898,
+    "z_offset_m": 10.0,
+    "description": "Clayton County Library System branch serving Riverdale along Valley Hill Road."
   }
 ]

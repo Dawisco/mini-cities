@@ -28,7 +28,10 @@
         "hartsfield-jackson-domestic-terminal",
         "omni-hotel-the-battery",
         "concourse-king-queen-v",
-        "city-green-city-springs"
+        "city-green-city-springs",
+        "stone-mountain",
+        "six-flags-over-georgia",
+        "sweetwater-creek-state-park"
       ],
       "status": "ready",
       "baseUrl": "/tiles/atlanta",

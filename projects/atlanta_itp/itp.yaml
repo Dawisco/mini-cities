@@ -49,7 +49,9 @@ detail_guides:
       cache_dir: "data/original/lidar/ept_GA_Statewide_B3_2018"
     - url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Central_5_2018"
       cache_dir: "data/original/lidar/ept_GA_Central_5_2018"
-  lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2/B3 + GA_Central_5 2018)"
+    - url: "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/GA_Central_6_2018"
+      cache_dir: "data/original/lidar/ept_GA_Central_6_2018"
+  lidar_label: "USGS 3DEP Lidar Point Cloud via AWS EPT (GA_Statewide_B2/B3 + GA_Central_5/6 2018)"
   naip_res_m: 2.25
   min_expected_ndsm_m: 5.0
   max_expected_ndsm_m: 500.0

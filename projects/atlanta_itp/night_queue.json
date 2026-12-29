@@ -9,204 +9,94 @@
   "require_ac_power": true,
   "jobs": [
     {
-      "id": "rect1_s47",
-      "description": "Phase 1 (I-285 seal 1/7): s_4_7 (33/56 pending, 15 inside I-285)",
+      "id": "rect2_s61",
+      "description": "Phase 2 (1/10): s_6_1 Stone Mountain Park & Village (48 cells)",
       "mode": "resume",
-      "sectors": ["s_4_7"],
+      "sectors": ["s_6_1"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_6_1"]
     },
     {
-      "id": "rect1_s63",
-      "description": "Phase 1 (I-285 seal 2/7): s_6_3 (14/64 pending, 11 inside I-285)",
+      "id": "rect2_s07",
+      "description": "Phase 2 (2/10): s_0_7 Sweetwater Creek State Park & Lithia Springs (56 cells)",
       "mode": "resume",
-      "sectors": ["s_6_3"],
+      "sectors": ["s_0_7"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_7"]
     },
     {
-      "id": "rect1_s57",
-      "description": "Phase 1 (I-285 seal 3/7): s_5_7 (38/56 pending, 10 inside I-285)",
+      "id": "rect2_s06",
+      "description": "Phase 2 (3/10): s_0_6 Austell / Mableton / Six Flags West (64 cells)",
       "mode": "resume",
-      "sectors": ["s_5_7"],
+      "sectors": ["s_0_6"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_6"]
     },
     {
-      "id": "rect1_s62",
-      "description": "Phase 1 (I-285 seal 4/7): s_6_2 (61/64 pending, 4 inside I-285)",
+      "id": "rect2_s01",
+      "description": "Phase 2 (4/10): s_0_1 Sandy Springs North / Dunwoody / Northpark / UPS HQ (48 cells)",
       "mode": "resume",
-      "sectors": ["s_6_2"],
+      "sectors": ["s_0_1"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_0_1"]
     },
     {
-      "id": "rect1_s73",
-      "description": "Phase 1 (I-285 seal 5/7): s_7_3 (23/24 pending, 2 inside I-285)",
+      "id": "rect2_s51",
+      "description": "Phase 2 (5/10): s_5_1 Tucker / Smoke Rise (48 cells)",
       "mode": "resume",
-      "sectors": ["s_7_3"],
+      "sectors": ["s_5_1"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_5_1"]
     },
     {
-      "id": "rect1_s02",
-      "description": "Phase 1 (I-285 seal 6/7): s_0_2 (40/64 pending, 1 inside I-285)",
+      "id": "rect2_s71",
+      "description": "Phase 2 (6/10): s_7_1 Redan / Southland (18 cells)",
       "mode": "resume",
-      "sectors": ["s_0_2"],
+      "sectors": ["s_7_1"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_7_1"]
     },
     {
-      "id": "rect1_s03",
-      "description": "Phase 1 (I-285 seal 7/7): s_0_3 (5/64 pending, 1 inside I-285)",
+      "id": "rect2_s72",
+      "description": "Phase 2 (7/10): s_7_2 Redan South (24 cells)",
       "mode": "resume",
-      "sectors": ["s_0_3"],
+      "sectors": ["s_7_2"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_7_2"]
     },
     {
-      "id": "rect1_s04",
-      "description": "Phase 1 (I-285 buffer): s_0_4 (19/64 pending)",
+      "id": "rect2_s17",
+      "description": "Phase 2 (8/10): s_1_7 South Fulton / Campbellton Creek (56 cells)",
       "mode": "resume",
-      "sectors": ["s_0_4"],
+      "sectors": ["s_1_7"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_1_7"]
     },
     {
-      "id": "rect1_s05",
-      "description": "Phase 1 (I-285 buffer): s_0_5 (61/64 pending)",
+      "id": "rect2_s27",
+      "description": "Phase 2 (9/10): s_2_7 Sandtown / Westlake (56 cells)",
       "mode": "resume",
-      "sectors": ["s_0_5"],
+      "sectors": ["s_2_7"],
       "auto_stitch": false,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_2_7"]
     },
     {
-      "id": "rect1_s11",
-      "description": "Phase 1 (I-285 buffer): s_1_1 (34/48 pending)",
+      "id": "rect2_s77",
+      "description": "Phase 2 (10/10, final): s_7_7 Riverdale (21 cells, auto-stitch)",
       "mode": "resume",
-      "sectors": ["s_1_1"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s31",
-      "description": "Phase 1 (I-285 buffer): s_3_1 (7/48 pending)",
-      "mode": "resume",
-      "sectors": ["s_3_1"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s41",
-      "description": "Phase 1 (I-285 buffer): s_4_1 (38/48 pending)",
-      "mode": "resume",
-      "sectors": ["s_4_1"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s74",
-      "description": "Phase 1 (I-285 buffer): s_7_4 (4/24 pending)",
-      "mode": "resume",
-      "sectors": ["s_7_4"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s26",
-      "description": "Phase 1 (I-285 buffer): s_2_6 (31/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_2_6"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s36",
-      "description": "Phase 1 (I-285 buffer): s_3_6 (3/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_3_6"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s37",
-      "description": "Phase 1 (I-285 buffer): s_3_7 (50/56 pending)",
-      "mode": "resume",
-      "sectors": ["s_3_7"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s21",
-      "description": "Phase 1 (infill): s_2_1 (3/48 pending)",
-      "mode": "resume",
-      "sectors": ["s_2_1"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s42",
-      "description": "Phase 1 (infill): s_4_2 (1/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_4_2"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s52",
-      "description": "Phase 1 (infill): s_5_2 (28/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_5_2"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s15",
-      "description": "Phase 1 (infill): s_1_5 (15/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_1_5"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s75",
-      "description": "Phase 1 (infill): s_7_5 (2/24 pending)",
-      "mode": "resume",
-      "sectors": ["s_7_5"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s16",
-      "description": "Phase 1 (infill): s_1_6 (62/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_1_6"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s66",
-      "description": "Phase 1 (infill): s_6_6 (16/64 pending)",
-      "mode": "resume",
-      "sectors": ["s_6_6"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s76",
-      "description": "Phase 1 (infill): s_7_6 (23/24 pending)",
-      "mode": "resume",
-      "sectors": ["s_7_6"],
-      "auto_stitch": false,
-      "rebuild_traffic": false
-    },
-    {
-      "id": "rect1_s67",
-      "description": "Phase 1 (infill, final): s_6_7 (55/56 pending, auto-stitch)",
-      "mode": "resume",
-      "sectors": ["s_6_7"],
+      "sectors": ["s_7_7"],
       "auto_stitch": true,
-      "rebuild_traffic": false
+      "rebuild_traffic": true,
+      "traffic_sectors": ["s_7_7"]
     }
   ]
 }

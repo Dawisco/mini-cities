@@ -1185,7 +1185,7 @@ kbd {
 .tw-atmosphere-layer {
   position: absolute;
   inset: 0;
-  z-index: 385;
+  z-index: 450;
   pointer-events: none;
   overflow: hidden;
 }

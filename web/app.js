@@ -41,6 +41,9 @@
     majorRoadsTotal: 0,
     loadedPlaceShards: new Map(),
     pendingPlaceShards: new Set(),
+    failedPlaceShards: new Map(),
+    pendingHashId: null,
+    pendingHashPan: true,
     sharedMotion: null,
     map: null,
     tileLayer: null,
@@ -157,7 +160,7 @@
   function getAssetVersion() {
     return window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
       ? window.MiniCitiesGeo.getAssetVersion()
-      : "3.6";
+      : "5.5";
   }
 
   async function fetchJson(url, opts) {
@@ -216,6 +219,8 @@
 
     const loadedSectors = new Map();
     const pendingSectors = new Set();
+    const failedSectors = new Map();
+    const FAILURE_COOLDOWN_MS = 30000;
     const listeners = new Set();
     const MAX_LOADED_SECTORS = 6;
     const MAX_CONCURRENT_LOADS = 2;
@@ -257,7 +262,8 @@
           !nextSec ||
           !desiredSectorIds.has(nextSec.id) ||
           loadedSectors.has(nextSec.id) ||
-          pendingSectors.has(nextSec.id)
+          pendingSectors.has(nextSec.id) ||
+          (failedSectors.get(nextSec.id) || 0) > performance.now()
         ) {
           continue;
         }
@@ -278,6 +284,7 @@
         const dRes = Number(tData.depth_res || secMeta.depth_res);
         const dMin = Number(tData.depth_min_m ?? secMeta.depth_min_m);
         const dMax = Number(tData.depth_max_m ?? secMeta.depth_max_m);
+        failedSectors.delete(sid);
         loadedSectors.set(sid, {
           id: sid,
           bounds_px: secMeta.bounds_px,
@@ -299,7 +306,7 @@
         evictIfNeeded(desiredSectorIds);
         notifyChange();
       } catch (_) {
-        // Leave unloaded; will retry on next viewport change
+        failedSectors.set(sid, performance.now() + FAILURE_COOLDOWN_MS);
       } finally {
         pendingSectors.delete(sid);
         pumpLoadQueue();
@@ -347,7 +354,7 @@
         const existing = loadedSectors.get(sec.id);
         if (existing) {
           existing.lastUsed = now;
-        } else {
+        } else if ((failedSectors.get(sec.id) || 0) <= now) {
           nextQueue.push(sec);
         }
       }
@@ -475,6 +482,12 @@
     if (state.buildingsController) {
       state.buildingsController.refresh();
     }
+    if (state.pendingHashId) {
+      const hashId = state.pendingHashId;
+      const allowPan = state.pendingHashPan;
+      state.pendingHashId = null;
+      resolveInitialHash(hashId, allowPan);
+    }
   }
 
   async function syncPlaceShardsForViewport() {
@@ -487,6 +500,7 @@
     const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
     const shardSuffix = versionedAssets ? "" : `?v=${tileVer}`;
     const shardFetchOpts = { immutable: versionedAssets };
+    const PLACE_SHARD_COOLDOWN_MS = 30000;
     const visibleIds = new Set();
     const now = performance.now();
     const loads = [];
@@ -502,10 +516,12 @@
         return;
       }
       if (state.pendingPlaceShards.has(meta.id)) return;
+      if ((state.failedPlaceShards.get(meta.id) || 0) > now) return;
       state.pendingPlaceShards.add(meta.id);
       loads.push(
         fetchJson(`${assetsBase}/${meta.file}${shardSuffix}`, shardFetchOpts)
           .then((data) => {
+            state.failedPlaceShards.delete(meta.id);
             state.loadedPlaceShards.set(meta.id, {
               id: meta.id,
               lastUsed: performance.now(),
@@ -520,7 +536,10 @@
             });
             return true;
           })
-          .catch(() => false)
+          .catch(() => {
+            state.failedPlaceShards.set(meta.id, performance.now() + PLACE_SHARD_COOLDOWN_MS);
+            return false;
+          })
           .finally(() => state.pendingPlaceShards.delete(meta.id))
       );
     });
@@ -1094,7 +1113,7 @@
         state.map.getZoom(),
         typeof opts.minZoom === "number" ? opts.minZoom : getFocusZoom(isRoad)
       );
-      state.map.flyTo(pxToLatLng(pxVal, pyVal), targetZoom, { duration: 0.45 });
+      state.map.setView(pxToLatLng(pxVal, pyVal), targetZoom, { animate: true, duration: 0.45 });
     }
     syncUrlState();
   }
@@ -1242,7 +1261,22 @@
         const sy = Number(m[2]);
         boxes.push([sx * sectorPx, sy * sectorPx, (sx + 1) * sectorPx, (sy + 1) * sectorPx]);
       }
-      if (boxes.length) return boxes;
+      if (boxes.length) {
+        if (Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+          const rb = cityMeta.rendered_bounds_px;
+          const clipped = [];
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            const cx0 = Math.max(b[0], rb[0]);
+            const cy0 = Math.max(b[1], rb[1]);
+            const cx1 = Math.min(b[2], rb[2]);
+            const cy1 = Math.min(b[3], rb[3]);
+            if (cx1 > cx0 && cy1 > cy0) clipped.push([cx0, cy0, cx1, cy1]);
+          }
+          return clipped;
+        }
+        return boxes;
+      }
     }
     if (cityMeta && Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
       return [cityMeta.rendered_bounds_px];
@@ -1738,10 +1772,12 @@
       }
     }
 
+    const totalRoads = state.majorRoadsTotal || state.majorRoads.length;
+    const totalBuildings = state.buildingsTotal || state.buildings.length;
     const combined = query ? [...curatedHits, ...roadHits, ...buildingHits].slice(0, 35) : curatedHits;
     dom.searchMeta.textContent = query
       ? `${combined.length} matching place${combined.length === 1 ? "" : "s"}`
-      : `Showing ${curatedHits.length} curated landmarks & parks — type to search ${state.majorRoads.length} roads & ${state.buildings.length.toLocaleString()} buildings`;
+      : `Showing ${curatedHits.length} curated landmarks & parks — type to search ${totalRoads.toLocaleString()} roads & ${totalBuildings.toLocaleString()} buildings`;
 
     if (!combined.length) {
       state.lastSearchResults = [];
@@ -1823,7 +1859,7 @@
   function resetView() {
     const center = state.activeCity.defaultCenterPx || getCanvasCenterPx();
     const z = getDefaultZoom();
-    state.map.flyTo(pxToLatLng(center[0], center[1]), z, { duration: 0.45 });
+    state.map.setView(pxToLatLng(center[0], center[1]), z, { animate: true, duration: 0.45 });
   }
 
   async function copyShareUrl() {
@@ -1865,13 +1901,23 @@
       resetView();
       closeAllPopovers(null);
     });
-    document.getElementById("btn-fullscreen").addEventListener("click", () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
+    const btnFullscreen = document.getElementById("btn-fullscreen");
+    if (btnFullscreen) {
+      const canFullscreen =
+        typeof document.documentElement.requestFullscreen === "function" &&
+        document.fullscreenEnabled !== false;
+      if (!canFullscreen) {
+        btnFullscreen.hidden = true;
       } else {
-        document.exitFullscreen().catch(() => {});
+        btnFullscreen.addEventListener("click", () => {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          } else if (typeof document.exitFullscreen === "function") {
+            document.exitFullscreen().catch(() => {});
+          }
+        });
       }
-    });
+    }
 
     dom.selectedClose.addEventListener("click", () => selectItem(null));
     dom.selectedCenter.addEventListener("click", () => {
@@ -1879,7 +1925,7 @@
         const [cx, cy] = getCanvasCenterPx();
         const px = typeof state.selectedItem.px === "number" ? state.selectedItem.px : (state.selectedItem.label_point ? state.selectedItem.label_point[0] : cx);
         const py = typeof state.selectedItem.py === "number" ? state.selectedItem.py : (state.selectedItem.label_point ? state.selectedItem.label_point[1] : cy);
-        state.map.flyTo(pxToLatLng(px, py), Math.max(state.map.getZoom(), getFocusZoom(state.selectedItem.kind === "road")), { duration: 0.4 });
+        state.map.setView(pxToLatLng(px, py), Math.max(state.map.getZoom(), getFocusZoom(state.selectedItem.kind === "road")), { animate: true, duration: 0.4 });
       }
     });
     dom.selectedCopy.addEventListener("click", copyShareUrl);
@@ -2054,6 +2100,31 @@
     });
   }
 
+  function resolveInitialHash(hashId, allowPan) {
+    if (!hashId) return false;
+    const placeMatch = state.places.find((p) => p.id === hashId);
+    const roadMatch = !placeMatch ? state.majorRoads.find((r) => r.id === hashId) : null;
+    const bldgMatch = !placeMatch && !roadMatch ? state.buildings.find((b) => b.id === hashId) : null;
+    const match = placeMatch || roadMatch || bldgMatch;
+    if (!match) return false;
+    if (roadMatch) {
+      state.showMajorRoads = true;
+      dom.toggleRoads.checked = true;
+      toggleMajorRoadsLayer();
+    }
+    selectItem(
+      {
+        ...match,
+        kind: placeMatch ? "curated" : roadMatch ? "road" : "building",
+        category: roadMatch ? "road" : match.category || "building",
+        px: roadMatch && match.label_point ? match.label_point[0] : match.px,
+        py: roadMatch && match.label_point ? match.label_point[1] : match.py
+      },
+      { pan: allowPan, minZoom: getFocusZoom(Boolean(roadMatch)) }
+    );
+    return true;
+  }
+
   async function init() {
     applyTheme(safeStorageGet("minicities_theme", "dark"));
     const initialUrl = parseInitialUrlState();
@@ -2190,6 +2261,7 @@
       zoomControl: false,
       attributionControl: false,
       maxBoundsViscosity: 1.0,
+      bounceAtZoomLimits: false,
       zoomSnap: 0.25,
       zoomDelta: 1,
       wheelPxPerZoomLevel: 90
@@ -2241,6 +2313,7 @@
       if (map.getZoom() < nextMinZ) {
         map.setZoom(nextMinZ, { animate: false });
       }
+      map.panInsideBounds(mapBounds, { animate: false });
     });
 
     const initialStyle =
@@ -2475,24 +2548,10 @@
     updateMinimapViewport();
 
     if (initialUrl.hashId) {
-      const roadMatch = state.majorRoads.find((r) => r.id === initialUrl.hashId);
-      const match =
-        state.places.find((p) => p.id === initialUrl.hashId) ||
-        roadMatch ||
-        state.buildings.find((b) => b.id === initialUrl.hashId);
-      if (match) {
-        if (roadMatch) {
-          state.showMajorRoads = true;
-          dom.toggleRoads.checked = true;
-          toggleMajorRoadsLayer();
-        }
-        selectItem({
-          ...match,
-          kind: roadMatch ? "road" : match.description ? "curated" : "building",
-          category: roadMatch ? "road" : match.category || "building",
-          px: roadMatch && match.label_point ? match.label_point[0] : match.px,
-          py: roadMatch && match.label_point ? match.label_point[1] : match.py
-        }, { pan: !initialUrl.at, minZoom: getFocusZoom(Boolean(roadMatch)) });
+      const resolved = resolveInitialHash(initialUrl.hashId, !initialUrl.at);
+      if (!resolved && state.placesSharded) {
+        state.pendingHashId = initialUrl.hashId;
+        state.pendingHashPan = !initialUrl.at;
       }
     }
   }

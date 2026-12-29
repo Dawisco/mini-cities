@@ -177,7 +177,7 @@
         return content.trim();
       }
     }
-    return "5.4";
+    return "5.5";
   }
 
   window.MiniCitiesGeo = {

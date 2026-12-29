@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,43 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
-from engine.io_utils import atomic_write_json, rename_with_retry
+from engine.io_utils import atomic_write_json, pid_is_running, rename_with_retry
+
+
+_TILE_TEMP_PID_RE = re.compile(r"\.(?:tmp|old)_(\d+)$")
+
+
+def _cleanup_orphan_tile_temps(style_dir: Path) -> int:
+    """Remove orphaned sibling .tmp_<pid> and .old_<pid> tile directories from dead PIDs."""
+    parent = style_dir.parent
+    if not parent.is_dir():
+        return 0
+    removed = 0
+    own_pid = os.getpid()
+    seen: set[Path] = set()
+    for pattern in (f".{style_dir.name}.tmp_*", f".{style_dir.name}.old_*"):
+        for candidate in parent.glob(pattern):
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            m = _TILE_TEMP_PID_RE.search(candidate.name)
+            if not m:
+                continue
+            pid = int(m.group(1))
+            if pid == own_pid or pid_is_running(pid):
+                continue
+            try:
+                if candidate.is_dir():
+                    shutil.rmtree(candidate, ignore_errors=True)
+                else:
+                    candidate.unlink(missing_ok=True)
+                if not candidate.exists():
+                    removed += 1
+            except OSError:
+                continue
+    if removed:
+        print(f"Cleaned up {removed} orphaned tile temp dir(s) for '{style_dir.name}'.", flush=True)
+    return removed
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.dem import load_multi_dem_lonlat_sampler
 from rendering.common.projection import (
@@ -163,6 +200,7 @@ def _stream_leaflet_pyramid(
     ext = "jpg" if tile_format.lower() in ("jpg", "jpeg") else "png"
 
     style_dir.parent.mkdir(parents=True, exist_ok=True)
+    _cleanup_orphan_tile_temps(style_dir)
     tmp_dir = style_dir.parent / f".{style_dir.name}.tmp_{os.getpid()}"
     if tmp_dir.exists():
         shutil.rmtree(tmp_dir)

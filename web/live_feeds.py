@@ -109,6 +109,8 @@ def _load_env_file_cache() -> dict[str, str]:
         if _ENV_FILE_CACHE is not None:
             return _ENV_FILE_CACHE
         loaded: dict[str, str] = {}
+        key_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+        export_re = re.compile(r"^export\s+")
         for env_path in _ENV_CANDIDATES:
             if not env_path.is_file():
                 continue
@@ -117,9 +119,39 @@ def _load_env_file_cache() -> dict[str, str]:
                     line = raw_line.strip()
                     if not line or line.startswith("#") or "=" not in line:
                         continue
+                    line = export_re.sub("", line, count=1)
                     k, v = line.split("=", 1)
                     k_clean = k.strip()
-                    v_clean = v.strip().strip('"').strip("'").strip()
+                    if not key_re.match(k_clean):
+                        continue
+                    raw_val = v.strip()
+                    if not raw_val:
+                        continue
+                    if raw_val[0] in ('"', "'"):
+                        quote = raw_val[0]
+                        if quote == '"':
+                            chars: list[str] = []
+                            i = 1
+                            closed = False
+                            while i < len(raw_val):
+                                ch = raw_val[i]
+                                if ch == "\\" and i + 1 < len(raw_val) and raw_val[i + 1] in ('"', "\\"):
+                                    chars.append(raw_val[i + 1])
+                                    i += 2
+                                    continue
+                                if ch == quote:
+                                    closed = True
+                                    break
+                                chars.append(ch)
+                                i += 1
+                            v_clean = "".join(chars) if closed else raw_val[1:].strip()
+                        else:
+                            end_idx = raw_val.find("'", 1)
+                            v_clean = raw_val[1:end_idx] if end_idx != -1 else raw_val[1:].strip()
+                    else:
+                        if raw_val.startswith("#"):
+                            continue
+                        v_clean = re.split(r"\s+#", raw_val, maxsplit=1)[0].strip()
                     if k_clean and v_clean and k_clean not in loaded:
                         loaded[k_clean] = v_clean
             except Exception:

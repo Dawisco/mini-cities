@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import importlib.metadata
 import json
 import math
 import os
 import platform
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
+
+if os.name == "nt":
+    from ctypes import wintypes
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -30,6 +35,91 @@ _DEFAULT_PROVENANCE_PACKAGES = (
     "laspy",
     "numpy",
 )
+
+
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_ENV_EXPORT_RE = re.compile(r"^export\s+")
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+
+
+def _configure_io_kernel32() -> Any | None:
+    if os.name != "nt":
+        return None
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    return k32
+
+
+_IO_KERNEL32 = _configure_io_kernel32()
+
+
+def pid_is_running(pid: int) -> bool:
+    """Return True if process `pid` is currently running."""
+    if pid <= 0:
+        return False
+    if os.name == "nt" and _IO_KERNEL32 is not None:
+        handle = _IO_KERNEL32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD(0)
+            if _IO_KERNEL32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == _STILL_ACTIVE
+            return False
+        finally:
+            _IO_KERNEL32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def parse_env_line(raw_line: str) -> tuple[str, str] | None:
+    """Parse one .env line, handling quotes, optional `export`, and inline `# comments`."""
+    line = raw_line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    line = _ENV_EXPORT_RE.sub("", line, count=1)
+    k, v = line.split("=", 1)
+    key = k.strip()
+    if not _ENV_KEY_RE.match(key):
+        return None
+    raw_val = v.strip()
+    if not raw_val:
+        return None
+    if raw_val[0] in ('"', "'"):
+        quote = raw_val[0]
+        if quote == '"':
+            chars: list[str] = []
+            i = 1
+            closed = False
+            while i < len(raw_val):
+                ch = raw_val[i]
+                if ch == "\\" and i + 1 < len(raw_val) and raw_val[i + 1] in ('"', "\\"):
+                    chars.append(raw_val[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    closed = True
+                    break
+                chars.append(ch)
+                i += 1
+            val = "".join(chars) if closed else raw_val[1:].strip()
+        else:
+            end_idx = raw_val.find("'", 1)
+            val = raw_val[1:end_idx] if end_idx != -1 else raw_val[1:].strip()
+    else:
+        if raw_val.startswith("#"):
+            return None
+        val = re.split(r"\s+#", raw_val, maxsplit=1)[0].strip()
+    return (key, val) if val else None
 
 
 def get_provenance_versions(

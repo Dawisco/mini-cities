@@ -10,6 +10,7 @@ import argparse
 import json
 import mmap
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -23,7 +24,39 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine.io_utils import atomic_write_json, replace_with_retry
+from engine.io_utils import atomic_write_json, pid_is_running, replace_with_retry
+
+
+_PMTILES_TMP_PID_RE = re.compile(r"^\..*\.pmtiles\.(\d+)\.tmp$")
+
+
+def _cleanup_orphan_pmtiles_tmps(city_dir: Path, style: str) -> int:
+    """Remove orphaned PMTiles .tmp files left behind by dead PIDs."""
+    removed = 0
+    reclaimed = 0
+    own_pid = os.getpid()
+    for candidate in city_dir.glob(f".{style}.*.pmtiles.*.tmp"):
+        if not candidate.is_file():
+            continue
+        m = _PMTILES_TMP_PID_RE.match(candidate.name)
+        if not m:
+            continue
+        pid = int(m.group(1))
+        if pid == own_pid or pid_is_running(pid):
+            continue
+        try:
+            reclaimed += candidate.stat().st_size
+            candidate.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            continue
+    if removed:
+        print(
+            f"Cleaned up {removed} orphaned PMTiles temp file(s) "
+            f"({reclaimed / (1024 * 1024):.2f} MB reclaimed).",
+            flush=True,
+        )
+    return removed
 
 
 def _collect_tiles(style_dir: Path, min_zoom: int, max_zoom: int) -> list[tuple[int, int, int, int, Path]]:
@@ -172,6 +205,8 @@ def pack_pmtiles(city_id: str, style: str = "ligne_claire") -> Path:
         raise FileNotFoundError(f"Missing city_meta.json: {meta_path}")
     if not style_dir.is_dir():
         raise FileNotFoundError(f"Missing style tile directory: {style_dir}")
+
+    _cleanup_orphan_pmtiles_tmps(city_dir, style)
 
     city_meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
     tiles_version = str(city_meta.get("tiles_version") or "").strip()

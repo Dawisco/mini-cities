@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from engine.io_utils import parse_env_line
 from rendering.pack_pmtiles import pack_pmtiles
 
 DEFAULT_BUCKET = "minicities-tiles"
@@ -54,13 +55,11 @@ def _load_env_file() -> dict[str, str]:
         if not env_path.is_file():
             continue
         for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
+            parsed = parse_env_line(raw_line)
+            if parsed is None:
                 continue
-            k, v = line.split("=", 1)
-            key = k.strip()
-            val = v.strip().strip('"').strip("'").strip()
-            if key and val and key not in loaded:
+            key, val = parsed
+            if key not in loaded:
                 loaded[key] = val
     return loaded
 
@@ -318,6 +317,124 @@ def _to_utc(dt: datetime | None) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _abort_stale_multipart_uploads(
+    s3: Any,
+    bucket: str,
+    prefix: str,
+    max_age_hours: float = 24.0,
+) -> int:
+    """Abort incomplete multipart uploads older than max_age_hours under prefix."""
+    from botocore.exceptions import ClientError
+
+    cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max(0.0, max_age_hours))
+    aborted = 0
+    key_marker: str | None = None
+    upload_id_marker: str | None = None
+    try:
+        while True:
+            kwargs: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
+            if key_marker:
+                kwargs["KeyMarker"] = key_marker
+            if upload_id_marker:
+                kwargs["UploadIdMarker"] = upload_id_marker
+            resp = s3.list_multipart_uploads(**kwargs)
+            for u in resp.get("Uploads") or []:
+                initiated = _to_utc(u.get("Initiated"))
+                if initiated < cutoff_utc:
+                    key = str(u["Key"])
+                    upload_id = str(u["UploadId"])
+                    s3.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+                    aborted += 1
+                    print(
+                        f"  [abort-mpu] {key} (initiated={initiated.isoformat()})",
+                        flush=True,
+                    )
+            if not resp.get("IsTruncated"):
+                break
+            key_marker = resp.get("NextKeyMarker")
+            upload_id_marker = resp.get("NextUploadIdMarker")
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in ("AccessDenied", "403", "NotImplemented", "MethodNotAllowed"):
+            print(
+                f"  [note] Skipping stale multipart upload cleanup ({code}).",
+                flush=True,
+            )
+            return 0
+        raise
+    if aborted:
+        print(f"  Aborted {aborted} stale multipart upload(s) under '{prefix}'.", flush=True)
+    return aborted
+
+
+def _ensure_abort_multipart_lifecycle(s3: Any, bucket: str, days: int = 7) -> bool:
+    """Ensure R2 bucket lifecycle configuration aborts incomplete multipart uploads."""
+    from botocore.exceptions import ClientError
+
+    rules: list[dict[str, Any]] = []
+    try:
+        existing = s3.get_bucket_lifecycle_configuration(Bucket=bucket)
+        raw_rules = existing.get("Rules")
+        if isinstance(raw_rules, list):
+            rules = list(raw_rules)
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in ("AccessDenied", "403"):
+            print(
+                f"  [note] S3 token cannot manage lifecycle rules ({code}). Set manually in: "
+                f"Cloudflare Dashboard -> R2 -> {bucket} -> Settings -> Object lifecycle rules -> "
+                f"Abort incomplete multipart uploads after {int(days)} days",
+                flush=True,
+            )
+            return False
+        if code not in ("NoSuchLifecycleConfiguration", "404", "NotFound"):
+            raise
+
+    for rule in rules:
+        if (
+            isinstance(rule, dict)
+            and rule.get("Status") == "Enabled"
+            and isinstance(rule.get("AbortIncompleteMultipartUpload"), dict)
+        ):
+            cur_days = rule["AbortIncompleteMultipartUpload"].get("DaysAfterInitiation")
+            print(
+                f"  [lifecycle] Existing AbortIncompleteMultipartUpload rule enabled "
+                f"(ID={rule.get('ID')}, days={cur_days}).",
+                flush=True,
+            )
+            return True
+
+    rules.append(
+        {
+            "ID": "abort-incomplete-multipart",
+            "Status": "Enabled",
+            "Filter": {"Prefix": ""},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": int(days)},
+        }
+    )
+    try:
+        s3.put_bucket_lifecycle_configuration(
+            Bucket=bucket,
+            LifecycleConfiguration={"Rules": rules},
+        )
+        print(
+            f"  [lifecycle] Configured abort-incomplete-multipart rule ({int(days)} days) on '{bucket}'.",
+            flush=True,
+        )
+        return True
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in ("AccessDenied", "403"):
+            print(
+                f"  [note] S3 token cannot write lifecycle rules ({code}). Set manually in: "
+                f"Cloudflare Dashboard -> R2 -> {bucket} -> Settings -> Object lifecycle rules -> "
+                f"Abort incomplete multipart uploads after {int(days)} days",
+                flush=True,
+            )
+            return False
+        raise
+
+
 def _upload_items(
     items: list[UploadItem],
     bucket: str,
@@ -331,6 +448,8 @@ def _upload_items(
     prune_old: bool,
     prune_grace_hours: float = 24.0,
     force_rehash_legacy: bool = False,
+    abort_stale_mpu_hours: float = 24.0,
+    ensure_lifecycle: bool = False,
     s3_client: Any = None,
 ) -> None:
     from boto3.s3.transfer import TransferConfig
@@ -362,6 +481,10 @@ def _upload_items(
     skipped = 0
     uploaded_bytes = 0
     t_all = time.perf_counter()
+
+    _abort_stale_multipart_uploads(s3, bucket, prefix=f"{city_id}/", max_age_hours=abort_stale_mpu_hours)
+    if ensure_lifecycle:
+        _ensure_abort_multipart_lifecycle(s3, bucket, days=7)
 
     for phase in (1, 2):
         phase_items = [it for it in items if it.phase == phase]
@@ -559,6 +682,11 @@ def main() -> None:
         default=24.0,
         help="Grace period in hours before older R2 PMTiles/bundles may be pruned (default: 24)",
     )
+    parser.add_argument(
+        "--ensure-lifecycle",
+        action="store_true",
+        help="Ensure R2 bucket lifecycle rule aborts incomplete multipart uploads after 7 days (requires admin token)",
+    )
     args = parser.parse_args()
 
     city_dir = REPO_ROOT / "output" / "tiles" / args.city_id
@@ -604,6 +732,10 @@ def main() -> None:
             print(
                 f"[dry-run] Would prune expired PMTiles ({args.city_id}/{args.style}.*.pmtiles) and bundles "
                 f"({args.city_id}/v/*) older than {args.prune_grace_hours:g}h, keeping active + newest previous."
+            )
+        if args.ensure_lifecycle:
+            print(
+                f"[dry-run] Would ensure R2 bucket '{bucket}' lifecycle rule aborts incomplete multipart uploads after 7 days."
             )
         print("DRY RUN: No files packed, modified, or uploaded.")
         return
@@ -656,6 +788,7 @@ def main() -> None:
         prune_old=args.prune_old,
         prune_grace_hours=args.prune_grace_hours,
         force_rehash_legacy=args.repack,
+        ensure_lifecycle=args.ensure_lifecycle,
     )
 
 

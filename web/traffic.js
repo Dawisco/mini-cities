@@ -612,7 +612,7 @@
     const v = encodeURIComponent(
       window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
         ? window.MiniCitiesGeo.getAssetVersion()
-        : "3.6"
+        : "5.6"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
@@ -623,6 +623,47 @@
       let changed = false;
       for (const entry of active) {
         activeIds.add(entry.id);
+        if (!sectorFleets.has(entry.id)) changed = true;
+      }
+      if (!changed) {
+        for (const sid of sectorFleets.keys()) {
+          if (!activeIds.has(sid)) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) return;
+
+      // Return live vehicles in surviving sectors back to sector-local lane indices before rebuilding.
+      const prevRanges = [];
+      sectorFleets.forEach((f) => {
+        if (f.laneOffset >= 0 && f.lanes.length > 0) {
+          prevRanges.push({ f, start: f.laneOffset, end: f.laneOffset + f.lanes.length });
+        }
+      });
+      const liveBySector = new Map();
+      for (let i = 0; i < vehicles.length; i++) {
+        const vObj = vehicles[i];
+        let owner = null;
+        for (let r = 0; r < prevRanges.length; r++) {
+          const rng = prevRanges[r];
+          if (vObj.laneIdx >= rng.start && vObj.laneIdx < rng.end) {
+            owner = rng;
+            break;
+          }
+        }
+        if (!owner || !activeIds.has(owner.f.id)) continue;
+        vObj.laneIdx = Math.max(0, Math.min(owner.f.lanes.length - 1, vObj.laneIdx - owner.start));
+        let bucket = liveBySector.get(owner.f.id);
+        if (!bucket) {
+          bucket = [];
+          liveBySector.set(owner.f.id, bucket);
+        }
+        bucket.push(vObj);
+      }
+
+      for (const entry of active) {
         if (sectorFleets.has(entry.id)) continue;
         const tData = entry.trafficData;
         const lanesArr = tData.lanes || [];
@@ -635,30 +676,33 @@
           else eLanes.surface.push(li);
         }
         const fVehicles = buildFleet(lanesArr, spriteMeta.types || [], maxVehicles);
-        const fBuckets = new Array(lanesArr.length);
-        for (let i = 0; i < lanesArr.length; i++) fBuckets[i] = [];
         sectorFleets.set(entry.id, {
           id: entry.id,
           trafficData: tData,
           lanes: lanesArr,
           entryLanes: eLanes,
           vehicles: fVehicles,
-          laneBuckets: fBuckets
+          reserve: [],
+          laneOffset: -1,
+          everMerged: false
         });
-        changed = true;
       }
       for (const sid of [...sectorFleets.keys()]) {
         if (!activeIds.has(sid)) {
           sectorFleets.delete(sid);
-          changed = true;
         }
       }
-      if (!changed) return;
-      // Merge loaded sectors with a global vehicle budget so total vehicles stay bounded.
+
+      // Merge loaded sectors with a global vehicle budget while preserving live positions.
       const globalBudget = Math.max(1, maxVehicles);
       let totalRawVehicles = 0;
       sectorFleets.forEach((f) => {
-        totalRawVehicles += f.vehicles.length;
+        if (!f.everMerged) {
+          totalRawVehicles += f.vehicles ? f.vehicles.length : 0;
+        } else {
+          const live = liveBySector.get(f.id);
+          totalRawVehicles += (live ? live.length : 0) + f.reserve.length;
+        }
       });
       const scaleRatio = totalRawVehicles > globalBudget ? globalBudget / totalRawVehicles : 1.0;
 
@@ -669,6 +713,7 @@
       sectorFleets.forEach((f) => {
         if (!firstMeta) firstMeta = f.trafficData;
         const base = mergedLanes.length;
+        f.laneOffset = base;
         for (let i = 0; i < f.lanes.length; i++) {
           const ln = f.lanes[i];
           mergedLanes.push({
@@ -679,33 +724,88 @@
         for (let i = 0; i < f.entryLanes.all.length; i++) mergedEntries.all.push(f.entryLanes.all[i] + base);
         for (let i = 0; i < f.entryLanes.motorway.length; i++) mergedEntries.motorway.push(f.entryLanes.motorway[i] + base);
         for (let i = 0; i < f.entryLanes.surface.length; i++) mergedEntries.surface.push(f.entryLanes.surface[i] + base);
-        const fv = f.vehicles;
-        if (fv.length === 0) return;
-        if (scaleRatio >= 1.0) {
-          for (let i = 0; i < fv.length; i++) {
-            const v = fv[i];
-            mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+
+        const remaining = globalBudget - mergedVehicles.length;
+        if (remaining <= 0) {
+          if (!f.everMerged) {
+            if (f.vehicles) {
+              for (let i = 0; i < f.vehicles.length; i++) f.reserve.push(f.vehicles[i]);
+            }
+            f.vehicles = null;
+            f.everMerged = true;
+          } else {
+            const live = liveBySector.get(f.id);
+            if (live) {
+              for (let i = 0; i < live.length; i++) f.reserve.push(live[i]);
+            }
           }
+          return;
+        }
+
+        let chosen = [];
+        if (!f.everMerged) {
+          const fv = f.vehicles || [];
+          const poolSize = fv.length;
+          const quota =
+            scaleRatio >= 1.0
+              ? Math.min(poolSize, remaining)
+              : Math.min(poolSize, remaining, Math.max(1, Math.round(poolSize * scaleRatio)));
+          if (quota >= poolSize) {
+            for (let i = 0; i < poolSize; i++) chosen.push(fv[i]);
+          } else {
+            const step = poolSize / quota;
+            const picked = new Set();
+            for (let i = 0; i < quota; i++) {
+              const idx = Math.min(poolSize - 1, Math.floor(i * step));
+              if (!picked.has(idx)) {
+                picked.add(idx);
+                chosen.push(fv[idx]);
+              }
+            }
+            for (let i = 0; i < poolSize; i++) {
+              if (!picked.has(i)) f.reserve.push(fv[i]);
+            }
+          }
+          f.vehicles = null;
+          f.everMerged = true;
         } else {
-          const remaining = globalBudget - mergedVehicles.length;
-          if (remaining <= 0) return;
-          const quota = Math.min(fv.length, remaining, Math.max(1, Math.round(fv.length * scaleRatio)));
-          const step = fv.length / quota;
-          for (let i = 0; i < quota; i++) {
-            const v = fv[Math.min(fv.length - 1, Math.floor(i * step))];
-            mergedVehicles.push({ ...v, laneIdx: v.laneIdx + base });
+          const live = liveBySector.get(f.id) || [];
+          const poolSize = live.length + f.reserve.length;
+          if (poolSize === 0) return;
+          const quota =
+            scaleRatio >= 1.0
+              ? Math.min(poolSize, remaining)
+              : Math.min(poolSize, remaining, Math.max(1, Math.round(poolSize * scaleRatio)));
+          if (quota <= live.length) {
+            chosen = live.slice(0, quota);
+            for (let i = quota; i < live.length; i++) {
+              f.reserve.push(live[i]);
+            }
+          } else {
+            chosen = live;
+            const need = Math.min(f.reserve.length, quota - live.length);
+            if (need > 0) {
+              const resumed = f.reserve.splice(0, need);
+              for (let i = 0; i < resumed.length; i++) chosen.push(resumed[i]);
+            }
           }
         }
+
+        for (let i = 0; i < chosen.length; i++) {
+          const vObj = chosen[i];
+          vObj.laneIdx += base;
+          mergedVehicles.push(vObj);
+        }
       });
+
       trafficData = firstMeta ? { ...firstMeta, lanes: mergedLanes } : null;
       depthArray = firstMeta ? true : null;
       entryLanes = mergedEntries;
       vehicles = mergedVehicles;
       laneBuckets = new Array(mergedLanes.length);
       for (let i = 0; i < mergedLanes.length; i++) laneBuckets[i] = [];
-      drawPool = new Array(vehicles.length);
-      for (let i = 0; i < vehicles.length; i++) {
-        drawPool[i] = { sx: 0, sy: 0, camD: 0, row: 0, col: 0, alpha: 0 };
+      while (drawPool.length < vehicles.length) {
+        drawPool.push({ sx: 0, sy: 0, camD: 0, row: 0, col: 0, alpha: 0 });
       }
       layoutDirty = true;
       if (isEnabled && vehicles.length > 0 && isZoomSufficient()) {

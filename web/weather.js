@@ -2,6 +2,9 @@
   "use strict";
 
   const POLL_INTERVAL_MS = 300000; // 5 minutes
+  const FETCH_TIMEOUT_MS = 8000;
+  const DAYLIGHT_TICK_MS = 60000;
+  const RAIN_BAND_ALPHAS = [0.22, 0.32, 0.44];
   const VALID_CATEGORIES = new Set([
     "clear",
     "partly_cloudy",
@@ -30,12 +33,40 @@
     NNW: 337.5
   };
 
-  async function fetchJson(url) {
-    const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} loading ${url}`);
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+    let timerId = 0;
+    let signal = null;
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
+    } else if (typeof AbortController !== "undefined") {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timerId = window.setTimeout(() => controller.abort(), timeoutMs);
     }
-    return res.json();
+    try {
+      const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
+      const res = await fetch(url, opts);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} loading ${url}`);
+      }
+      return await res.json();
+    } finally {
+      if (timerId) window.clearTimeout(timerId);
+    }
+  }
+
+  function createRadialSprite(size, innerRgba, outerRgba) {
+    const off = document.createElement("canvas");
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext("2d");
+    const r = size * 0.5;
+    const grad = octx.createRadialGradient(r, r, r * 0.15, r, r, r);
+    grad.addColorStop(0, innerRgba);
+    grad.addColorStop(1, outerRgba);
+    octx.fillStyle = grad;
+    octx.fillRect(0, 0, size, size);
+    return off;
   }
 
   function computeSolarElevationDeg(date, latDeg, lonDeg) {
@@ -116,6 +147,9 @@
 
     let liveWeather = null;
     let pollTimer = 0;
+    let daylightTimer = 0;
+    let pollInFlight = false;
+    let lastResolvedPhase = null;
     let rafId = 0;
     let lastFrameMs = performance.now();
     let lightningAlpha = 0;
@@ -137,6 +171,11 @@
     mapEl.appendChild(atmoLayer);
 
     const ctx = canvas.getContext("2d");
+    const cloudSprite = createRadialSprite(128, "rgba(15, 23, 42, 1)", "rgba(15, 23, 42, 0)");
+    const fogSprite = createRadialSprite(128, "rgba(241, 245, 249, 0.22)", "rgba(241, 245, 249, 0)");
+    let fogGrad = null;
+    let fogGradW = 0;
+    let fogGradH = 0;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = 0;
     let viewH = 0;
@@ -164,7 +203,7 @@
           y: Math.random() * Math.max(600, viewH),
           len: 12 + Math.random() * 16,
           speed: 440 + Math.random() * 240,
-          alpha: 0.18 + Math.random() * 0.28
+          band: i % 3
         });
       }
       flakes.length = 0;
@@ -234,6 +273,7 @@
 
     function applyDaylightVisuals() {
       const { phase } = resolveDaylightPhase();
+      lastResolvedPhase = phase;
       const cat = getEffectiveCategory();
       tintEl.dataset.phase = phase;
       tintEl.dataset.weather = cat;
@@ -284,34 +324,33 @@
           if (c.x - c.rx > viewW + 40) c.x = -c.rx - 40;
           if (c.y - c.ry > viewH + 40) c.y = -c.ry - 40;
 
-          const grad = ctx.createRadialGradient(c.x, c.y, c.ry * 0.15, c.x, c.y, c.rx);
-          grad.addColorStop(0, `rgba(15, 23, 42, ${(cloudStrength * c.alpha).toFixed(3)})`);
-          grad.addColorStop(1, "rgba(15, 23, 42, 0)");
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.ellipse(c.x, c.y, c.rx, c.ry, -0.25, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.save();
+          ctx.globalAlpha = cloudStrength * c.alpha;
+          ctx.translate(c.x, c.y);
+          ctx.rotate(-0.25);
+          ctx.drawImage(cloudSprite, -c.rx, -c.ry, c.rx * 2, c.ry * 2);
+          ctx.restore();
         }
       }
 
       // 2. Fog / haze veil
       if (cat === "fog") {
+        if (!fogGrad || fogGradW !== viewW || fogGradH !== viewH) {
+          fogGrad = ctx.createLinearGradient(0, 0, viewW, viewH);
+          fogGrad.addColorStop(0, "rgba(226, 232, 240, 0.28)");
+          fogGrad.addColorStop(0.5, "rgba(203, 213, 225, 0.20)");
+          fogGrad.addColorStop(1, "rgba(226, 232, 240, 0.30)");
+          fogGradW = viewW;
+          fogGradH = viewH;
+        }
         const drift = Math.sin(nowMs * 0.00035) * 30;
-        const fogGrad = ctx.createLinearGradient(0, 0, viewW, viewH);
-        fogGrad.addColorStop(0, "rgba(226, 232, 240, 0.28)");
-        fogGrad.addColorStop(0.5, "rgba(203, 213, 225, 0.20)");
-        fogGrad.addColorStop(1, "rgba(226, 232, 240, 0.30)");
         ctx.fillStyle = fogGrad;
         ctx.fillRect(0, 0, viewW, viewH);
 
         for (let i = 0; i < 4; i++) {
           const fx = ((i * 0.32 * viewW + drift) % (viewW + 240)) - 120;
           const fy = (i + 0.5) * (viewH / 4);
-          const g = ctx.createRadialGradient(fx, fy, 20, fx, fy, 260);
-          g.addColorStop(0, "rgba(241, 245, 249, 0.22)");
-          g.addColorStop(1, "rgba(241, 245, 249, 0)");
-          ctx.fillStyle = g;
-          ctx.fillRect(fx - 260, fy - 260, 520, 520);
+          ctx.drawImage(fogSprite, fx - 260, fy - 260, 520, 520);
         }
       }
 
@@ -319,12 +358,11 @@
       if (cat === "rain" || cat === "storm") {
         const activeDrops = cat === "storm" ? drops.length : Math.floor(drops.length * 0.65);
         const speedMult = cat === "storm" ? 1.25 : 1.0;
-        ctx.lineCap = "round";
+        const slantFactor = 0.22 + slantX;
         for (let i = 0; i < activeDrops; i++) {
           const d = drops[i];
           const dy = d.speed * speedMult * dtSec;
-          const dx = dy * (0.22 + slantX);
-          d.x += dx;
+          d.x += dy * slantFactor;
           d.y += dy;
           if (d.y > viewH + 24) {
             d.y = -20 - Math.random() * 40;
@@ -332,14 +370,23 @@
           }
           if (d.x > viewW + 40) d.x -= viewW + 80;
           if (d.x < -40) d.x += viewW + 80;
+        }
 
-          ctx.strokeStyle = `rgba(219, 234, 254, ${d.alpha.toFixed(2)})`;
-          ctx.lineWidth = cat === "storm" ? 1.35 : 1.1;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#dbeafe";
+        ctx.lineWidth = cat === "storm" ? 1.35 : 1.1;
+        for (let b = 0; b < RAIN_BAND_ALPHAS.length; b++) {
+          ctx.globalAlpha = RAIN_BAND_ALPHAS[b];
           ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
-          ctx.lineTo(d.x + d.len * (0.22 + slantX), d.y + d.len);
+          for (let i = 0; i < activeDrops; i++) {
+            const d = drops[i];
+            if (d.band !== b) continue;
+            ctx.moveTo(d.x, d.y);
+            ctx.lineTo(d.x + d.len * slantFactor, d.y + d.len);
+          }
           ctx.stroke();
         }
+        ctx.globalAlpha = 1.0;
 
         // Gentle occasional lightning sheet flash on storm
         if (cat === "storm") {
@@ -348,8 +395,10 @@
             nextLightningMs = nowMs + 6500 + Math.random() * 7500;
           }
           if (lightningAlpha > 0.005) {
-            ctx.fillStyle = `rgba(224, 242, 254, ${lightningAlpha.toFixed(3)})`;
+            ctx.fillStyle = "#e0f2fe";
+            ctx.globalAlpha = lightningAlpha;
             ctx.fillRect(0, 0, viewW, viewH);
+            ctx.globalAlpha = 1.0;
             lightningAlpha *= Math.pow(0.06, dtSec);
           }
         }
@@ -357,8 +406,10 @@
 
       // 4. Snowflakes
       if (cat === "snow") {
-        ctx.fillStyle = "rgba(241, 245, 249, 0.10)";
+        ctx.fillStyle = "#f1f5f9";
+        ctx.globalAlpha = 0.1;
         ctx.fillRect(0, 0, viewW, viewH);
+        ctx.fillStyle = "#f8fafc";
         for (let i = 0; i < flakes.length; i++) {
           const f = flakes[i];
           f.y += f.speed * dtSec;
@@ -370,11 +421,12 @@
           if (f.x > viewW + 10) f.x = -10;
           if (f.x < -10) f.x = viewW + 10;
 
+          ctx.globalAlpha = f.alpha;
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(248, 250, 252, ${f.alpha.toFixed(2)})`;
           ctx.fill();
         }
+        ctx.globalAlpha = 1.0;
       }
 
       ctx.restore();
@@ -421,14 +473,25 @@
     }
 
     async function pollWeather() {
-      if (destroyed) return;
+      if (destroyed || pollInFlight) return;
+      pollInFlight = true;
       try {
-        const payload = await fetchJson(`/api/weather?city=${encodeURIComponent(cityId)}`);
+        const payload = await fetchJson(`/api/weather?city=${encodeURIComponent(cityId)}`, FETCH_TIMEOUT_MS);
         if (destroyed || !payload || !payload.ok) return;
         liveWeather = payload;
         notifyUpdate();
       } catch (_) {
         // Keep last known weather state on transient fetch error
+      } finally {
+        pollInFlight = false;
+      }
+    }
+
+    function checkDaylightTransition() {
+      if (destroyed || document.hidden || timeMode !== "live") return;
+      const { phase } = resolveDaylightPhase();
+      if (phase !== lastResolvedPhase) {
+        notifyUpdate();
       }
     }
 
@@ -465,6 +528,9 @@
 
     function onVisibilityChange() {
       syncLoop();
+      if (!document.hidden) {
+        checkDaylightTransition();
+      }
     }
 
     map.on("resize", onResize);
@@ -487,6 +553,8 @@
       }
     }, POLL_INTERVAL_MS);
 
+    daylightTimer = window.setInterval(checkDaylightTransition, DAYLIGHT_TICK_MS);
+
     return {
       setTimeMode(mode) {
         if (!["day", "dusk", "night", "live"].includes(mode)) return;
@@ -506,6 +574,7 @@
         destroyed = true;
         stopLoop();
         if (pollTimer) window.clearInterval(pollTimer);
+        if (daylightTimer) window.clearInterval(daylightTimer);
         map.off("resize", onResize);
         window.removeEventListener("resize", onResize);
         document.removeEventListener("visibilitychange", onVisibilityChange);

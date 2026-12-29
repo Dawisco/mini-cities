@@ -10,6 +10,10 @@
   const MAX_PROJECTED_SHAPES_CACHE = 64;
   const MAX_RAIL_TRACK_CACHE = 16;
 
+  function compareTransitDrawDesc(a, b) {
+    return b.proj.camD - a.proj.camD;
+  }
+
   function cacheGetLru(map, key) {
     const val = map.get(key);
     map.delete(key);
@@ -143,7 +147,22 @@
         const sy = Number(m[2]);
         boxes.push([sx * sectorPx - pad, sy * sectorPx - pad, (sx + 1) * sectorPx + pad, (sy + 1) * sectorPx + pad]);
       }
-      if (boxes.length) return boxes;
+      if (boxes.length) {
+        if (Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
+          const rb = cityMeta.rendered_bounds_px;
+          const clipped = [];
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            const cx0 = Math.max(b[0], rb[0] - pad);
+            const cy0 = Math.max(b[1], rb[1] - pad);
+            const cx1 = Math.min(b[2], rb[2] + pad);
+            const cy1 = Math.min(b[3], rb[3] + pad);
+            if (cx1 > cx0 && cy1 > cy0) clipped.push([cx0, cy0, cx1, cy1]);
+          }
+          return clipped;
+        }
+        return boxes;
+      }
     }
     if (cityMeta && Array.isArray(cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4) {
       const b = cityMeta.rendered_bounds_px;
@@ -226,7 +245,10 @@
     };
 
     const tracked = new Map();
-    let hitTargets = [];
+    const drawPool = [];
+    const drawList = [];
+    const hitPool = [];
+    const hitTargets = [];
 
     const pane = map.getPane("transitPane") || map.createPane("transitPane");
     pane.style.zIndex = "365";
@@ -591,6 +613,14 @@
           }
         });
 
+        if (tracked.size > 0) {
+          startLoop();
+        } else {
+          stopLoop();
+          clearCanvas();
+          hitTargets.length = 0;
+        }
+
         const fetchedAt = Number.isFinite(payload.fetched_at) ? payload.fetched_at : null;
         const isStale = Boolean(payload.stale);
         lastPayloadMeta = {
@@ -696,7 +726,7 @@
       void ny;
     }
 
-    function drawBusCallout(sx, sy, label, accentColor, isSelected, compact) {
+    function drawBusCallout(sx, sy, label, accentColor, isSelected, compact, outBox) {
       ctx.save();
       ctx.font = compact ? "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace" : "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       const padX = compact ? 4.5 : 6;
@@ -734,10 +764,15 @@
       ctx.fillText(label, sx, y + h * 0.5 + 0.5);
       ctx.restore();
 
-      return { x, y, w, h: h + 4 };
+      const box = outBox || { x: 0, y: 0, w: 0, h: 0 };
+      box.x = x;
+      box.y = y;
+      box.w = w;
+      box.h = h + 4;
+      return box;
     }
 
-    function drawRailCallout(sx, sy, line, lineColor, underground, isSelected, compact) {
+    function drawRailCallout(sx, sy, line, lineColor, underground, isSelected, compact, outBox) {
       ctx.save();
       const lineText = compact ? line[0] : line;
       const ugText = compact ? "UG" : "Underground";
@@ -803,7 +838,12 @@
       }
       ctx.restore();
 
-      return { x, y, w: totalW, h: h + 4 };
+      const box = outBox || { x: 0, y: 0, w: 0, h: 0 };
+      box.x = x;
+      box.y = y;
+      box.w = totalW;
+      box.h = h + 4;
+      return box;
     }
 
     function buildSelectPayload(entry, proj) {
@@ -970,7 +1010,7 @@
         layoutDirty = false;
       }
       clearCanvas();
-      hitTargets = [];
+      hitTargets.length = 0;
 
       if (!isEnabled || isZooming) return;
 
@@ -992,7 +1032,9 @@
       const cellPx = spriteMeta.cell_px;
       const angleStep = spriteMeta.angle_step_rad || (Math.PI * 2) / cols;
 
-      const drawList = [];
+      const hasDepth = Boolean(depthArray || (sharedAssets && typeof sharedAssets.sampleDepth === "function"));
+      drawList.length = 0;
+      let drawCount = 0;
       tracked.forEach((entry) => {
         const pos = getInterpolatedLatLon(entry, nowMs);
         const proj = projector.projectLatLon(pos.lat, pos.lon);
@@ -1006,7 +1048,6 @@
         }
 
         let occluded = false;
-        const hasDepth = Boolean(depthArray || (sharedAssets && typeof sharedAssets.sampleDepth === "function"));
         if (entry.kind !== "rail" && hasDepth) {
           const dVal = sampleDepth(proj.px, proj.py);
           if (Number.isFinite(dVal)) {
@@ -1020,10 +1061,22 @@
         const worldRad = projector.bearingDegToWorldRad(
           Number.isFinite(pos.bearingDeg) ? pos.bearingDeg : entry.bearingDeg
         );
-        drawList.push({ entry, proj, sx, sy, worldRad, occluded });
+        let slot = drawPool[drawCount];
+        if (!slot) {
+          slot = { entry: null, proj: null, sx: 0, sy: 0, worldRad: 0, occluded: false };
+          drawPool.push(slot);
+        }
+        slot.entry = entry;
+        slot.proj = proj;
+        slot.sx = sx;
+        slot.sy = sy;
+        slot.worldRad = worldRad;
+        slot.occluded = occluded;
+        drawList.push(slot);
+        drawCount++;
       });
 
-      drawList.sort((a, b) => b.proj.camD - a.proj.camD);
+      drawList.sort(compareTransitDrawDesc);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
@@ -1082,50 +1135,57 @@
       }
 
       // Pass 2: Callout pills (drawn above sprites for readability)
+      let hitCount = 0;
       for (let i = 0; i < drawList.length; i++) {
         const item = drawList[i];
         const isSel = item.entry.id === selectedId;
         if (item.occluded && !isSel) continue;
 
-        let pillBox = null;
+        let h = hitPool[hitCount];
+        if (!h) {
+          h = { id: "", sx: 0, sy: 0, pillBox: { x: 0, y: 0, w: 0, h: 0 }, entry: null, proj: null };
+          hitPool.push(h);
+        }
+
         if (item.entry.kind === "rail") {
           const d = item.entry.data;
-          pillBox = drawRailCallout(
+          drawRailCallout(
             item.sx,
             item.sy - Math.max(9, 10 * scaleZ),
             d.line || "RAIL",
             d.line_color || "#38bdf8",
             Boolean(d.underground),
             isSel,
-            compactLabels
+            compactLabels,
+            h.pillBox
           );
         } else {
           const d = item.entry.data;
           const label = d.route_short_name || d.route_id || "BUS";
           const accent = item.entry.kind === "streetcar" ? "#f59e0b" : "#38bdf8";
-          pillBox = drawBusCallout(
+          drawBusCallout(
             item.sx,
             item.sy - Math.max(8, drawPx * 0.34),
             label,
             accent,
             isSel,
-            compactLabels
+            compactLabels,
+            h.pillBox
           );
         }
 
-        hitTargets.push({
-          id: item.entry.id,
-          sx: item.sx,
-          sy: item.sy,
-          pillBox,
-          entry: item.entry,
-          proj: item.proj
-        });
+        h.id = item.entry.id;
+        h.sx = item.sx;
+        h.sy = item.sy;
+        h.entry = item.entry;
+        h.proj = item.proj;
+        hitTargets.push(h);
+        hitCount++;
       }
     }
 
     function shouldAnimate() {
-      return !destroyed && isEnabled && !isZooming && !document.hidden && assetsReady;
+      return !destroyed && isEnabled && !isZooming && !document.hidden && assetsReady && tracked.size > 0;
     }
 
     function stopLoop() {
@@ -1244,7 +1304,7 @@
     const v = encodeURIComponent(
       window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
         ? window.MiniCitiesGeo.getAssetVersion()
-        : "3.6"
+        : "5.6"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 

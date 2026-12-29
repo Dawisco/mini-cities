@@ -83,6 +83,51 @@ def http_get_json(
     return resp.json()
 
 
+def _is_transient_windows_lock_error(exc: OSError) -> bool:
+    """Return True for transient Windows/OneDrive file-lock errors (WinError 5 / 32)."""
+    return isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32)
+
+
+def replace_with_retry(
+    src: Path | str,
+    dst: Path | str,
+    *,
+    attempts: int = 8,
+    initial_delay_s: float = 0.05,
+    max_delay_s: float = 1.0,
+) -> None:
+    """Atomically replace `dst` with `src`, retrying transient PermissionError/WinError 5/32."""
+    max_attempts = max(1, int(attempts))
+    for attempt in range(max_attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if attempt + 1 >= max_attempts or not _is_transient_windows_lock_error(exc):
+                raise
+            time.sleep(min(max_delay_s, initial_delay_s * (2**attempt)))
+
+
+def rename_with_retry(
+    src: Path | str,
+    dst: Path | str,
+    *,
+    attempts: int = 8,
+    initial_delay_s: float = 0.05,
+    max_delay_s: float = 1.0,
+) -> None:
+    """Rename `src` to `dst`, retrying transient PermissionError/WinError 5/32."""
+    max_attempts = max(1, int(attempts))
+    for attempt in range(max_attempts):
+        try:
+            os.rename(src, dst)
+            return
+        except OSError as exc:
+            if attempt + 1 >= max_attempts or not _is_transient_windows_lock_error(exc):
+                raise
+            time.sleep(min(max_delay_s, initial_delay_s * (2**attempt)))
+
+
 def atomic_write_json(
     path: Path,
     payload: Any,
@@ -103,7 +148,7 @@ def atomic_write_json(
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
@@ -274,7 +319,7 @@ def stream_download(
             if validator is not None:
                 validator(tmp)
 
-            os.replace(tmp, dest)
+            replace_with_retry(tmp, dest)
             return dest, hasher.hexdigest()
         except Exception as exc:
             tmp.unlink(missing_ok=True)
@@ -433,7 +478,7 @@ def download_arcgis_image_tiled(
         with tmp_merged.open("rb") as fh:
             for chunk in iter(lambda: fh.read(65536), b""):
                 hasher.update(chunk)
-        os.replace(tmp_merged, dest)
+        replace_with_retry(tmp_merged, dest)
         return dest, hasher.hexdigest()
     finally:
         tmp_merged.unlink(missing_ok=True)

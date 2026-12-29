@@ -20,6 +20,7 @@ from shapely import make_valid
 from shapely.geometry import box
 
 from engine import compute_bboxes, load_config, resolve_path
+from engine.io_utils import replace_with_retry
 
 PARK_KEEP_CLASSES = {
     "park",
@@ -430,7 +431,7 @@ def run_processing(cfg: dict) -> dict:
             layer_counts[layer_name] = int(len(gdf))
             if len(gdf) > 0:
                 pyogrio.write_dataframe(gdf, tmp_gpkg, layer=layer_name, driver="GPKG")
-        os.replace(tmp_gpkg, gpkg_path)
+        replace_with_retry(tmp_gpkg, gpkg_path)
     except Exception:
         tmp_gpkg.unlink(missing_ok=True)
         raise
@@ -469,7 +470,7 @@ def run_processing(cfg: dict) -> dict:
                         )
         if same_crs:
             shutil.copy2(raw_dem, tmp_dem)
-        os.replace(tmp_dem, out_dem)
+        replace_with_retry(tmp_dem, out_dem)
     except Exception:
         tmp_dem.unlink(missing_ok=True)
         raise

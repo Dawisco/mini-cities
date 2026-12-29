@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -241,7 +242,20 @@ def combine_dem_samplers(samplers_list: list):
                 out[mask] = s(xs[mask], ys[mask])
                 unassigned[mask] = False
         if unassigned.any():
-            out[unassigned] = samplers_list[0](xs[unassigned], ys[unassigned])
+            n_miss = int(unassigned.sum())
+            miss_idx = int(np.flatnonzero(unassigned)[0])
+            fallback_z = getattr(samplers_list[0], "z_mean_rel", None)
+            print(
+                f"[warn] combine_dem_samplers coverage miss for {n_miss} point(s) "
+                f"(first=({float(xs[miss_idx]):.1f}, {float(ys[miss_idx]):.1f})); "
+                f"falling back to {'z_mean_rel' if fallback_z is not None else 'samplers_list[0]'}.",
+                file=sys.stderr,
+                flush=True,
+            )
+            if fallback_z is not None and math.isfinite(float(fallback_z)):
+                out[unassigned] = float(fallback_z)
+            else:
+                out[unassigned] = samplers_list[0](xs[unassigned], ys[unassigned])
         return out
 
     return sample_z_rel
@@ -251,8 +265,14 @@ def load_multi_dem_lonlat_sampler(
     dem_path: Path | Sequence[Path],
     z_min_m: float,
     z_mean_rel: float,
+    *,
+    on_out_of_bounds: str = "warn",
 ):
     """Load one or more DEMs and return nearest-pixel sample_z_ground(lon, lat) -> z_rel."""
+    if on_out_of_bounds not in ("warn", "raise"):
+        raise ValueError(
+            f"Invalid on_out_of_bounds={on_out_of_bounds!r} (expected 'warn' or 'raise')"
+        )
     dem_paths = [Path(dem_path)] if isinstance(dem_path, (str, Path)) else [Path(p) for p in dem_path]
     if not dem_paths:
         raise ValueError("load_multi_dem_lonlat_sampler requires at least one DEM path")
@@ -265,11 +285,15 @@ def load_multi_dem_lonlat_sampler(
             to_dem = Transformer.from_crs("EPSG:4326", str(dem_src.crs), always_xy=True)
             dem_entries.append((dem_arr, dem_nodata, dem_src.bounds, ~dem_src.transform, to_dem))
 
+    oob_points: list[tuple[float, float]] = []
+
     def _sample_z_ground(lon: float, lat: float) -> float:
+        in_any_bounds = False
         for dem_arr, dem_nodata, bounds, dem_inv, to_dem in dem_entries:
             dx, dy = to_dem.transform(lon, lat)
             if not (bounds.left <= dx <= bounds.right and bounds.bottom <= dy <= bounds.top):
                 continue
+            in_any_bounds = True
             h, w = dem_arr.shape
             col, row = dem_inv * (dx, dy)
             ci = min(w - 1, max(0, int(round(col))))
@@ -277,16 +301,25 @@ def load_multi_dem_lonlat_sampler(
             val = float(dem_arr[ri, ci])
             if (dem_nodata is None or val != dem_nodata) and math.isfinite(val):
                 return val - z_min_m
-        # Fallback: edge-clamp the first DEM if no DEM strictly covers the point
-        dem_arr, dem_nodata, _bounds, dem_inv, to_dem = dem_entries[0]
-        dx, dy = to_dem.transform(lon, lat)
-        h, w = dem_arr.shape
-        col, row = dem_inv * (dx, dy)
-        ci = min(w - 1, max(0, int(round(col))))
-        ri = min(h - 1, max(0, int(round(row))))
-        val = float(dem_arr[ri, ci])
-        if (dem_nodata is not None and val == dem_nodata) or not math.isfinite(val):
-            return z_mean_rel
-        return val - z_min_m
+        if not in_any_bounds:
+            oob_points.append((float(lon), float(lat)))
+            if on_out_of_bounds == "raise":
+                raise ValueError(
+                    f"Point (lon={lon:.6f}, lat={lat:.6f}) lies outside all {len(dem_entries)} loaded DEM(s)."
+                )
+            print(
+                f"[warn] DEM coverage miss at (lon={lon:.6f}, lat={lat:.6f}): "
+                f"outside all {len(dem_entries)} loaded DEM(s); falling back to z_mean_rel={z_mean_rel:.2f}m.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return float(z_mean_rel)
+        print(
+            f"[warn] DEM NoData at (lon={lon:.6f}, lat={lat:.6f}); falling back to z_mean_rel={z_mean_rel:.2f}m.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return float(z_mean_rel)
 
+    _sample_z_ground.oob_points = oob_points
     return _sample_z_ground

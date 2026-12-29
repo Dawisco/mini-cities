@@ -22,7 +22,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
-from engine.io_utils import atomic_write_json
+from engine.io_utils import atomic_write_json, rename_with_retry
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.dem import load_multi_dem_lonlat_sampler
 from rendering.geometry.export_scene import export_scene
@@ -110,12 +110,12 @@ def _atomic_swap_dir(src_dir: Path, dst_dir: Path) -> None:
         shutil.rmtree(backup_dir)
     had_dst = dst_dir.exists()
     if had_dst:
-        dst_dir.rename(backup_dir)
+        rename_with_retry(dst_dir, backup_dir)
     try:
-        src_dir.rename(dst_dir)
+        rename_with_retry(src_dir, dst_dir)
     except Exception:
         if had_dst and backup_dir.exists() and not dst_dir.exists():
-            backup_dir.rename(dst_dir)
+            rename_with_retry(backup_dir, dst_dir)
         raise
     if had_dst and backup_dir.exists():
         shutil.rmtree(backup_dir, ignore_errors=True)

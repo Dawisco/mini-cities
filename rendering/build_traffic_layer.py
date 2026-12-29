@@ -844,8 +844,12 @@ def _run_blender_sector_calibrated_depth(
             try:
                 if json.loads(c_log.read_text(encoding="utf-8")).get("status") == "ok":
                     return tx, ty, c_out, False
-            except Exception:
-                pass
+            except Exception as exc:
+                print(
+                    f"[warn] Corrupt/unreadable calibrated depth log {c_log}: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
         sec_chunk_cfg = sec_cfg.get("chunking") or {}
         if sec_chunk_cfg.get("z_mean_rel_m") is not None:
             _, sec_z_min_rel, sec_z_max_rel = get_chunk_z_bounds(sec_cfg)
@@ -1028,8 +1032,10 @@ def build_sector_traffic_layers(
         lanes, graph_stats = _build_and_prune_lane_graph(
             lanes, depth_m, canvas_px, DEPTH_BIAS_M, core_size_m, bounds_px=bounds_px
         )
-        assert graph_stats["open_dead_ends"] == 0, f"Sector {sid} open dead ends remain: {graph_stats}"
-        assert graph_stats["open_orphans"] == 0, f"Sector {sid} open orphans remain: {graph_stats}"
+        if graph_stats["open_dead_ends"] != 0:
+            raise RuntimeError(f"Sector {sid} open dead ends remain: {graph_stats}")
+        if graph_stats["open_orphans"] != 0:
+            raise RuntimeError(f"Sector {sid} open orphans remain: {graph_stats}")
 
         shard_payload = {
             "sector_id": sid,
@@ -1079,7 +1085,12 @@ def build_sector_traffic_layers(
                 "depth_grid_n": int(d.get("depth_grid_n", grid_n)),
                 "lane_count": len(d.get("lanes", [])),
             }
-        except Exception:
+        except Exception as exc:
+            print(
+                f"[warn] Skipping corrupt/unreadable traffic shard {p}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
             continue
 
     manifest_path = city_tiles_root / "traffic_manifest.json"
@@ -1288,8 +1299,10 @@ def build_traffic_layer(
     depth_m = _unpack_rg_depth(depth_rg_path, DEPTH_MIN_M, DEPTH_MAX_M)
     core_size_m = list(scene_data.get("core_size_m") or [world_span_m, world_span_m])
     lanes, graph_stats = _build_and_prune_lane_graph(lanes, depth_m, canvas_px, DEPTH_BIAS_M, core_size_m)
-    assert graph_stats["open_dead_ends"] == 0, f"Open dead ends remain: {graph_stats}"
-    assert graph_stats["open_orphans"] == 0, f"Open orphans remain: {graph_stats}"
+    if graph_stats["open_dead_ends"] != 0:
+        raise RuntimeError(f"Open dead ends remain: {graph_stats}")
+    if graph_stats["open_orphans"] != 0:
+        raise RuntimeError(f"Open orphans remain: {graph_stats}")
 
     traffic_payload = {
         "city_id": city_id,

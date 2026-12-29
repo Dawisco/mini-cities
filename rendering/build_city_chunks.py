@@ -89,7 +89,8 @@ def _cell_is_complete(cell_png: Path, cell_depth_png: Path, cell_log: Path) -> b
         return False
     try:
         cdata = json.loads(cell_log.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as exc:
+        print(f"[warn] Corrupt/unreadable cell log {cell_log}: {exc}", file=sys.stderr, flush=True)
         return False
     return cdata.get("status") == "ok"
 
@@ -143,50 +144,23 @@ def _cell_has_features(
     return False
 
 
-def _compute_dynamic_z_and_halo(
-    gpkg_path: Path,
-    dem_path: Path,
-    z_min_m: float,
-    z_mean_rel: float,
-    base_halo_m: float,
-) -> tuple[float, float, float]:
-    """Derive cell halo and z-range dynamically from max building height & terrain relief."""
-    max_bldg_h = 0.0
-    if gpkg_path.exists():
+def _parse_cell_specs(specs: list[str], grid_n: int) -> list[tuple[int, int]]:
+    """Parse 'tx,ty' CLI specs strictly and validate 0 <= tx, ty < grid_n."""
+    cells: list[tuple[int, int]] = []
+    for raw in specs:
+        parts = [p.strip() for p in str(raw).split(",")]
+        if len(parts) != 2:
+            raise ValueError(f"Invalid --cells spec {raw!r} (expected 'tx,ty')")
         try:
-            avail = {name for name, _ in pyogrio.list_layers(gpkg_path)}
-            if "buildings" in avail:
-                info = pyogrio.read_info(gpkg_path, layer="buildings")
-                fields = set(info.get("fields", []))
-                cols = [c for c in ("effective_height_m", "height") if c in fields]
-                if cols:
-                    df = pyogrio.read_dataframe(gpkg_path, layer="buildings", columns=cols, read_geometry=False)
-                    for c in cols:
-                        vals = np.asarray(df[c], dtype=np.float64)
-                        vals = vals[np.isfinite(vals)]
-                        if vals.size:
-                            max_bldg_h = max(max_bldg_h, float(vals.max()))
-        except Exception:
-            pass
-
-    terrain_min_rel = -5.0
-    terrain_max_rel = z_mean_rel
-    if dem_path.exists():
-        try:
-            with rasterio.open(dem_path) as dem_src:
-                arr = dem_src.read(1).astype(np.float64)
-                nd = dem_src.nodata
-                valid = np.isfinite(arr) if nd is None else (np.isfinite(arr) & (arr != nd))
-                if valid.any():
-                    terrain_min_rel = float(arr[valid].min() - z_min_m)
-                    terrain_max_rel = float(arr[valid].max() - z_min_m)
-        except Exception:
-            pass
-
-    z_lo = min(-30.0, terrain_min_rel - 25.0)
-    z_hi = max(z_mean_rel + 280.0, terrain_max_rel + max_bldg_h + 40.0)
-    dyn_halo = max(base_halo_m, min(420.0, 0.75 * max_bldg_h + 60.0))
-    return dyn_halo, z_lo, z_hi
+            tx, ty = int(parts[0]), int(parts[1])
+        except ValueError as exc:
+            raise ValueError(f"Invalid --cells spec {raw!r} (expected integer 'tx,ty')") from exc
+        if not (0 <= tx < grid_n and 0 <= ty < grid_n):
+            raise ValueError(
+                f"Cell ({tx},{ty}) out of range for grid_n={grid_n} (expected 0..{grid_n - 1})"
+            )
+        cells.append((tx, ty))
+    return cells
 
 
 def _compute_cell_dynamic_z_and_halo(
@@ -261,8 +235,12 @@ def _compute_cell_dynamic_z_and_halo(
                     vals = vals[np.isfinite(vals)]
                     if vals.size:
                         local_max_bldg_h = max(local_max_bldg_h, float(vals.max()))
-        except Exception:
-            pass
+        except Exception as exc:
+            print(
+                f"[warn] Cell ({tx},{ty}) failed reading building heights from {gpkg_path}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
 
     terrain_min_rel = -5.0
     terrain_max_rel = z_mean_rel
@@ -289,8 +267,12 @@ def _compute_cell_dynamic_z_and_halo(
                     if valid.any():
                         terrain_min_rel = float(arr[valid].min() - z_min_m)
                         terrain_max_rel = float(arr[valid].max() - z_min_m)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(
+                f"[warn] Cell ({tx},{ty}) failed reading DEM window from {dem_path}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
 
     z_lo = min(eff_cfg_z_min, terrain_min_rel - 25.0)
     z_hi = max(z_mean_rel + 120.0, terrain_max_rel + local_max_bldg_h + 40.0)
@@ -608,7 +590,7 @@ def main() -> None:
     mask_poly = None if args.ignore_mask else load_mask_polygon_metric(cfg)
 
     if args.cells:
-        raw_cells = [(int(c.split(",")[0]), int(c.split(",")[1])) for c in args.cells]
+        raw_cells = _parse_cell_specs(args.cells, grid_n)
     elif args.sector:
         seen: set[tuple[int, int]] = set()
         raw_cells = []
@@ -682,7 +664,12 @@ def main() -> None:
                         info = pyogrio.read_info(gpkg_p, layer="buildings")
                         fields = set(info.get("fields", []))
                         cols = [c for c in ("effective_height_m", "height") if c in fields]
-                except Exception:
+                except Exception as exc:
+                    print(
+                        f"[warn] Failed reading building columns from {gpkg_p}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                     cols = []
             with bldg_cols_lock:
                 bldg_cols_cache.setdefault(gpkg_p, cols)

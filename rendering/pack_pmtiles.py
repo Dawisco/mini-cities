@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine.io_utils import atomic_write_json
+from engine.io_utils import atomic_write_json, replace_with_retry
 
 
 def _collect_tiles(style_dir: Path, min_zoom: int, max_zoom: int) -> list[tuple[int, int, int, int, Path]]:
@@ -235,7 +235,7 @@ def pack_pmtiles(city_id: str, style: str = "ligne_claire") -> Path:
                     print(f"  packed {idx:,}/{len(tiles):,} tiles...", flush=True)
             writer.finalize(header, metadata)
         _verify_archive(tmp_path, actual_min_z, actual_max_z, len(tiles), samples)
-        os.replace(tmp_path, out_path)
+        replace_with_retry(tmp_path, out_path)
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)

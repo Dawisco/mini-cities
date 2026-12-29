@@ -21,6 +21,7 @@ from engine.io_utils import (
     download_arcgis_image_tiled,
     get_provenance_versions,
     read_cache_manifest,
+    replace_with_retry,
     stream_download,
     write_cache_manifest,
 )
@@ -98,7 +99,7 @@ def fetch_overture_type(
         tmp_pq = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
         try:
             gdf.to_parquet(tmp_pq)
-            os.replace(tmp_pq, out_path)
+            replace_with_retry(tmp_pq, out_path)
         except Exception:
             tmp_pq.unlink(missing_ok=True)
             raise

@@ -116,25 +116,6 @@ def cell_clip_bbox_metric(
     )
 
 
-def metric_to_cell_coords(
-    x_m: float,
-    y_m: float,
-    grid_n: int,
-    world_span_m: float,
-    global_cx: float,
-    global_cy: float,
-) -> tuple[float, float]:
-    """Convert metric (E, N) coordinates at z=z_mean_rel into continuous (tx, ty) cell coordinates."""
-    inv_sqrt2 = 1.0 / math.sqrt(2.0)
-    dx = x_m - global_cx
-    dy = y_m - global_cy
-    v = 0.5 * (dx + dy)
-    u = (dx - dy) * inv_sqrt2
-    tx = (u / world_span_m + 0.5) * grid_n
-    ty = (0.5 - v / world_span_m) * grid_n
-    return tx, ty
-
-
 def load_mask_polygon_metric(cfg: dict):
     """Load chunking.mask_geojson, project to crs_metric, and buffer by chunking.mask_buffer_m."""
     chunk_cfg = cfg.get("chunking") or {}

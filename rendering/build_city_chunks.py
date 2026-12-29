@@ -23,13 +23,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine import compute_bboxes, load_config, resolve_path
+from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
 from engine.sectors import (
     cell_clip_bbox_metric as _cell_clip_bbox_metric,
     cell_to_sector,
     filter_cells_by_mask,
-    get_chunk_z_bounds,
     load_mask_polygon_metric,
     parse_sector_id,
     resolve_sector_config,
@@ -43,44 +42,17 @@ from rendering.build_city_tiles import (
     _verify_png,
 )
 from rendering.common.blender_runner import run_blender_script
+from rendering.common.projection import (
+    DEFAULT_ATTRIBUTION,
+    ISO_STANDOFF_DIST_M,
+    get_chunk_frame,
+    project_rel_point,
+)
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
 
 _FEATURE_CHECK_LAYERS = ("buildings", "roads", "rail", "water", "parks_land", "pedestrian")
-
-
-def _compute_global_frame(cfg: dict) -> tuple[float, float, float, float]:
-    """Return immutable global metric origin (cx, cy) and elevation baseline (z_min, z_mean_rel).
-
-    When chunking.origin_utm, chunking.z_min_m, and chunking.z_mean_rel_m are locked in config,
-    uses them directly so multi-sector grids never drift across per-sector DEMs.
-    """
-    chunk_cfg = cfg.get("chunking") or {}
-    origin = chunk_cfg.get("origin_utm")
-    if origin is not None and len(origin) == 2:
-        global_cx, global_cy = float(origin[0]), float(origin[1])
-    else:
-        core_bbox, _ = compute_bboxes(cfg)
-        core_poly = gpd.GeoSeries([box(*core_bbox)], crs="EPSG:4326").to_crs(cfg["crs_metric"]).iloc[0]
-        minx, miny, maxx, maxy = core_poly.bounds
-        global_cx = (minx + maxx) / 2.0
-        global_cy = (miny + maxy) / 2.0
-
-    if chunk_cfg.get("z_min_m") is not None and chunk_cfg.get("z_mean_rel_m") is not None:
-        z_min_m = float(chunk_cfg["z_min_m"])
-        z_mean_rel = float(chunk_cfg["z_mean_rel_m"])
-        return global_cx, global_cy, z_min_m, z_mean_rel
-
-    dem_path = resolve_path(cfg["outputs"]["dem"])
-    with rasterio.open(dem_path) as dem_src:
-        dem_arr = dem_src.read(1).astype(np.float64)
-        nd = dem_src.nodata
-        valid = np.isfinite(dem_arr) if nd is None else (np.isfinite(dem_arr) & (dem_arr != nd))
-        z_min_m = float(dem_arr[valid].min()) if valid.any() else 0.0
-        z_mean_rel = float(dem_arr[valid].mean() - z_min_m) if valid.any() else 10.0
-
-    return global_cx, global_cy, z_min_m, z_mean_rel
 
 
 def _cell_is_complete(cell_png: Path, cell_depth_png: Path, cell_log: Path) -> bool:
@@ -286,16 +258,6 @@ def _compute_cell_dynamic_z_and_halo(
     return dyn_halo, z_lo, z_hi
 
 
-def _project_from_basis(basis: dict, x_rel: float, y_rel: float, z_rel: float) -> tuple[float, float]:
-    ox, oy = basis["origin_px"]
-    dx_x, dx_y = basis["dx_per_m"]
-    dy_x, dy_y = basis["dy_per_m"]
-    dz_x, dz_y = basis["dz_per_m"]
-    px = ox + dx_x * x_rel + dy_x * y_rel + dz_x * z_rel
-    py = oy + dx_y * x_rel + dy_y * y_rel + dz_y * z_rel
-    return round(px, 2), round(py, 2)
-
-
 def _stitch_cells(
     cfg: dict,
     city_id: str,
@@ -321,7 +283,7 @@ def _stitch_cells(
     affine_basis = None
     buildings_owned: dict[str, dict] = {}
     buildings_fallback: dict[str, dict] = {}
-    agg_counts = {"buildings": 0, "building_parts": 0, "trees": 0}
+    agg_counts = {"buildings": 0, "building_parts": 0}
 
     for ty in range(grid_n):
         for tx in range(grid_n):
@@ -462,7 +424,7 @@ def _stitch_cells(
         _prepare_landmarks_rel(curated_in, scene_stub, lm_dem_path, curated_rel_path)
         rendered_cell_set = set(cell_paths.keys())
         for lm in json.loads(curated_rel_path.read_text(encoding="utf-8")):
-            px, py = _project_from_basis(affine_basis, float(lm["x_rel"]), float(lm["y_rel"]), float(lm["z_rel"]))
+            px, py = project_rel_point(float(lm["x_rel"]), float(lm["y_rel"]), float(lm["z_rel"]), affine_basis)
             if rendered_cells < grid_n * grid_n:
                 cell_x = int(math.floor(px / cell_px))
                 cell_y = int(math.floor(py / cell_px))
@@ -517,11 +479,12 @@ def _stitch_cells(
         "z_min_m": round(z_min_m, 2),
         "z_mean_rel_m": round(z_mean_rel, 2),
         "ground_msl_m": round(z_min_m + z_mean_rel, 2),
+        "iso_standoff_dist_m": ISO_STANDOFF_DIST_M,
         "camera_orientation": "Up on screen is northeast (45° isometric looking from southwest)",
         "camera_projection": affine_basis,
         "counts": agg_counts,
         "cells_rendered": f"{rendered_cells}/{grid_n * grid_n}",
-        "attribution": "Overture Maps (ODbL / CDLA Permissive 2.0) · USGS 3DEP (Public Domain)",
+        "attribution": str(cfg.get("attribution") or DEFAULT_ATTRIBUTION),
     }
     atomic_write_json(city_tiles_root / "city_meta.json", city_meta, indent=2)
 
@@ -573,20 +536,21 @@ def main() -> None:
 
     t_all = time.perf_counter()
     cfg = load_config(args.config)
-    chunk_cfg = cfg.get("chunking", {})
-    world_span_m = args.world_span or float(chunk_cfg.get("world_span_m", 2048.0))
-    grid_n = args.grid_n or int(chunk_cfg.get("grid_n", 4))
-    sector_cells = int(chunk_cfg.get("sector_cells", grid_n))
-    cell_px = args.cell_px or int(chunk_cfg.get("cell_px", 1024))
-    min_halo_m = args.halo_m or float(chunk_cfg.get("min_cell_halo_m", 90.0))
-    samples = args.samples or int(chunk_cfg.get("samples", 24))
+    chunk_cfg = cfg.get("chunking") or {}
+    frame = get_chunk_frame(cfg)
+    world_span_m = args.world_span or frame.world_span_m
+    grid_n = args.grid_n or frame.grid_n
+    sector_cells = frame.sector_cells
+    cell_px = args.cell_px or frame.cell_px
+    min_halo_m = args.halo_m or frame.min_cell_halo_m
+    samples = args.samples or frame.samples
     workers = max(1, min(6, int(args.workers)))
 
-    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
-    if chunk_cfg.get("z_mean_rel_m") is not None:
-        _z_mean_cfg, cfg_z_min_rel, cfg_z_max_rel = get_chunk_z_bounds(cfg)
-    else:
-        cfg_z_min_rel, cfg_z_max_rel = None, None
+    global_cx, global_cy = frame.origin_utm
+    z_min_m = frame.z_min_m
+    z_mean_rel = frame.z_mean_rel_m
+    cfg_z_min_rel = frame.z_min_rel_m
+    cfg_z_max_rel = frame.z_max_rel_m
     mask_poly = None if args.ignore_mask else load_mask_polygon_metric(cfg)
 
     if args.cells:

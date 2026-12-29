@@ -14,6 +14,14 @@ crs_metric: "EPSG:32616"
 biome: "temperate"
 rail_label: "Rail / MARTA"
 heroes_file: "projects/downtown_atlanta/heroes.json"
+attribution: "Overture Maps (ODbL / CDLA Permissive 2.0) · USGS 3DEP (Public Domain)"
+
+overlays:
+  audit_stopwords:
+    - "atlanta"
+  road_name_aliases:
+    - pattern: '\bIvan Allen\s+(?:Junior|Jr\.?)\b'
+      replacement: "Ivan Allen Jr"
 
 render_limits:
   max_total_cars: 1000

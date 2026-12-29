@@ -23,7 +23,6 @@ from typing import Any
 
 import geopandas as gpd
 import rasterio
-import yaml
 from pyproj import Transformer
 from shapely.geometry import LineString, MultiLineString, box
 from shapely.ops import linemerge, unary_union
@@ -32,7 +31,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from engine import load_config, resolve_path
+from engine.io_utils import atomic_write_json
 from engine.sectors import load_mask_polygon_metric
+from rendering.common.projection import get_chunk_frame
 
 INTERSTATE_MIN_LEN_M = 400.0
 OTHER_MIN_LEN_M = 1200.0
@@ -235,12 +237,17 @@ def _sample_dem_z_rel(
 
 def _discover_sources(config_path: Path, cfg: dict[str, Any]) -> tuple[list[Path], list[Path]]:
     """Return (gpkg_paths, dem_paths) for either a sectored or single-GPKG project."""
-    sectors_dir = REPO_ROOT / "data" / "sectors" / config_path.parent.name
-    if sectors_dir.is_dir():
-        gpkgs = sorted(p for p in (s / "sector.gpkg" for s in sectors_dir.glob("s_*_*")) if p.is_file())
-        dems = sorted(p for p in (s / "sector_dem.tif" for s in sectors_dir.glob("s_*_*")) if p.is_file())
-        if gpkgs:
-            return gpkgs, dems
+    sector_cache_dir = (cfg.get("chunking") or {}).get("sector_cache_dir")
+    candidates: list[Path] = []
+    if sector_cache_dir:
+        candidates.append(resolve_path(sector_cache_dir))
+    candidates.append(REPO_ROOT / "data" / "sectors" / config_path.parent.name)
+    for sectors_dir in candidates:
+        if sectors_dir.is_dir():
+            gpkgs = sorted(p for p in (s / "sector.gpkg" for s in sectors_dir.glob("s_*_*")) if p.is_file())
+            dems = sorted(p for p in (s / "sector_dem.tif" for s in sectors_dir.glob("s_*_*")) if p.is_file())
+            if gpkgs:
+                return gpkgs, dems
 
     outputs = cfg.get("outputs") or {}
     gpkgs = []
@@ -259,14 +266,12 @@ def _discover_sources(config_path: Path, cfg: dict[str, Any]) -> tuple[list[Path
 
 
 def build_highway_shields(config_path: Path, out_path: Path, city_id_override: str | None = None) -> dict[str, Any]:
-    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    cfg = load_config(config_path)
     city_id = _slugify(city_id_override or cfg.get("city_id") or cfg.get("city") or config_path.parent.name)
-    cc = cfg.get("chunking") or {}
-    crs_m = cfg.get("crs_metric")
-    if not crs_m:
-        raise ValueError("crs_metric must be set in config.")
-    z_min_m = float(cc.get("z_min_m", 0.0))
-    z_mean_rel = float(cc.get("z_mean_rel_m", cc.get("z_mean_rel", 0.0)))
+    frame = get_chunk_frame(cfg)
+    crs_m = frame.crs_metric
+    z_min_m = frame.z_min_m
+    z_mean_rel = frame.z_mean_rel_m
 
     gpkg_paths, dem_paths = _discover_sources(config_path, cfg)
 
@@ -441,8 +446,7 @@ def build_highway_shields(config_path: Path, out_path: Path, city_id_override: s
         "routes": [k[2] for k in kept_routes],
         "shields": shields_out,
     }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(out_path, payload, indent=2)
     return payload
 
 

@@ -25,6 +25,11 @@ from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json, rename_with_retry
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.dem import load_multi_dem_lonlat_sampler
+from rendering.common.projection import (
+    DEFAULT_ATTRIBUTION,
+    ISO_STANDOFF_DIST_M,
+    validate_landmarks,
+)
 from rendering.geometry.export_scene import export_scene
 from rendering.update_city_overlays import update_city_overlays
 
@@ -43,7 +48,9 @@ def _prepare_landmarks_rel(
     scene_data: dict,
     dem_path: Path | Sequence[Path],
     out_path: Path,
-) -> None:
+    *,
+    on_out_of_bounds: str = "warn",
+) -> list[tuple[float, float]]:
     """Convert curated lon/lat landmarks to centered relative (x_rel, y_rel, z_rel).
 
     Accepts either a single DEM path or a sequence of sector DEM paths so multi-sector
@@ -55,8 +62,11 @@ def _prepare_landmarks_rel(
     z_min_m = scene_data["z_min_m"]
     z_mean_rel = scene_data["z_mean_rel_m"]
 
+    validate_landmarks(raw_lms, crs_metric)
     to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
-    _sample_z_ground = load_multi_dem_lonlat_sampler(dem_path, z_min_m, z_mean_rel)
+    _sample_z_ground = load_multi_dem_lonlat_sampler(
+        dem_path, z_min_m, z_mean_rel, on_out_of_bounds=on_out_of_bounds
+    )
 
     prepared = []
     for lm in raw_lms:
@@ -71,6 +81,7 @@ def _prepare_landmarks_rel(
             }
         )
     atomic_write_json(out_path, prepared, indent=2)
+    return list(getattr(_sample_z_ground, "oob_points", []))
 
 
 def _is_uniform_background(
@@ -534,6 +545,8 @@ def main() -> None:
     atomic_write_json(styles_path, styles_manifest, indent=2)
 
     # Write city_meta.json & places.json
+    z_min_m = float(scene_data["z_min_m"])
+    z_mean_rel = float(scene_data["z_mean_rel_m"])
     city_meta = {
         "city_id": args.city_id,
         "title": f"Mini Cities: {args.city_id.title()}",
@@ -545,10 +558,14 @@ def main() -> None:
         "world_span_m": args.world_span,
         "crs_metric": scene_data["crs_metric"],
         "origin_utm": scene_data["origin_utm"],
+        "z_min_m": round(z_min_m, 2),
+        "z_mean_rel_m": round(z_mean_rel, 2),
+        "ground_msl_m": round(z_min_m + z_mean_rel, 2),
+        "iso_standoff_dist_m": ISO_STANDOFF_DIST_M,
         "camera_orientation": "Up on screen is northeast (45° isometric looking from southwest)",
         "camera_projection": res["camera_projection"],
-        "counts": res["counts"],
-        "attribution": "Overture Maps (ODbL / CDLA Permissive 2.0) · USGS 3DEP (Public Domain)",
+        "counts": {k: v for k, v in (res.get("counts") or {}).items() if k != "trees"},
+        "attribution": str(cfg.get("attribution") or DEFAULT_ATTRIBUTION),
     }
     atomic_write_json(city_tiles_root / "city_meta.json", city_meta, indent=2)
 

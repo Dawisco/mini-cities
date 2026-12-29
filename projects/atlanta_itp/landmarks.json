@@ -1561,15 +1561,6 @@
     "description": "Wooded creekside pocket park in Historic Brookhaven featuring a community garden, playground, and shaded boardwalk trails."
   },
   {
-    "id": "west-manor-park",
-    "name": "West Manor Park",
-    "category": "park",
-    "lon": -84.4912,
-    "lat": 33.7356,
-    "z_offset_m": 2.0,
-    "description": "Neighborhood park in Southwest Atlanta's West Manor community featuring wooded walking paths, picnic shelters, and athletic fields."
-  },
-  {
     "id": "jean-childs-young-middle-school",
     "name": "Jean Childs Young Middle School",
     "category": "landmark",

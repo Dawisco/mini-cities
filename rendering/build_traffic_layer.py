@@ -21,16 +21,11 @@ if str(REPO_ROOT) not in sys.path:
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json
 from engine.sectors import (
-    get_chunk_z_bounds,
+    cell_clip_bbox_metric as _cell_clip_bbox_metric,
     parse_sector_id,
     resolve_sector_config,
     sector_cell_coords,
     sector_id_str,
-)
-from rendering.build_city_chunks import (
-    _cell_clip_bbox_metric,
-    _compute_global_frame,
-    _project_from_basis,
 )
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.camera import (
@@ -39,6 +34,7 @@ from rendering.common.camera import (
     SINGLE_PASS_DEPTH_MAX_SPAN_M,
     compute_camera_depth_m,
 )
+from rendering.common.projection import get_chunk_frame, project_rel_point
 from rendering.geometry.export_scene import export_scene
 
 DEPTH_BIAS_M = 2.8
@@ -288,7 +284,7 @@ def _build_directed_lane(
         if idx > 0:
             px_w, py_w = offset_pts[idx - 1][0], offset_pts[idx - 1][1]
             cum_m += math.hypot(wx - px_w, wy - py_w)
-        px, py = _project_from_basis(basis, wx, wy, wz)
+        px, py = project_rel_point(wx, wy, wz, basis)
         if bx0 - 24.0 <= px <= bx1 + 24.0 and by0 - 24.0 <= py <= by1 + 24.0:
             in_bounds += 1
         cam_d_m = compute_camera_depth_m(
@@ -632,15 +628,18 @@ def _run_blender_calibrated_depth(
         return
 
     # Chunked fallback for very large cities (> 2.6 km)
-    chunk_cfg = cfg.get("chunking", {})
-    grid_n = int(chunk_cfg.get("grid_n", 4))
-    halo_m = float(chunk_cfg.get("cell_halo_m", 220.0))
-    if chunk_cfg.get("z_mean_rel_m") is not None:
-        _, cfg_z_min_rel, cfg_z_max_rel = get_chunk_z_bounds(cfg)
-    else:
-        cfg_z_min_rel, cfg_z_max_rel = -30.0, None
+    frame = get_chunk_frame(cfg)
+    if frame.grid_n > 4 or (cfg.get("chunking") or {}).get("sector_cache_dir"):
+        raise ValueError(
+            f"Legacy non-sector calibrated depth fallback refused for grid_n={frame.grid_n} "
+            "(use --sector mode for grids > 4x4 or sectored configs)."
+        )
+    grid_n = frame.grid_n
+    halo_m = frame.cell_halo_m
+    cfg_z_min_rel, cfg_z_max_rel = frame.z_min_rel_m, frame.z_max_rel_m
     cell_res = max(256, depth_res // grid_n)
-    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+    global_cx, global_cy = frame.origin_utm
+    z_min_m, z_mean_rel = frame.z_min_m, frame.z_mean_rel_m
     cell_dir = depth_dir / "_cells_cal"
     cell_dir.mkdir(parents=True, exist_ok=True)
 
@@ -827,9 +826,12 @@ def _run_blender_sector_calibrated_depth(
     depth_dir = out_16_path.parent
     cell_dir = depth_dir / "_cells_cal"
     cell_dir.mkdir(parents=True, exist_ok=True)
-    halo_m = float(sec_cfg.get("chunking", {}).get("cell_halo_m", 220.0))
+    frame = get_chunk_frame(sec_cfg)
+    halo_m = frame.cell_halo_m
     cell_res = max(64, depth_res // sector_cells)
-    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(sec_cfg)
+    global_cx, global_cy = frame.origin_utm
+    z_min_m, z_mean_rel = frame.z_min_m, frame.z_mean_rel_m
+    sec_z_min_rel, sec_z_max_rel = frame.z_min_rel_m, frame.z_max_rel_m
     x0_cell = sx * sector_cells
     y0_cell = sy * sector_cells
 
@@ -850,11 +852,6 @@ def _run_blender_sector_calibrated_depth(
                     file=sys.stderr,
                     flush=True,
                 )
-        sec_chunk_cfg = sec_cfg.get("chunking") or {}
-        if sec_chunk_cfg.get("z_mean_rel_m") is not None:
-            _, sec_z_min_rel, sec_z_max_rel = get_chunk_z_bounds(sec_cfg)
-        else:
-            sec_z_min_rel, sec_z_max_rel = -30.0, None
         clip_bbox = _cell_clip_bbox_metric(
             tx,
             ty,
@@ -937,11 +934,11 @@ def build_sector_traffic_layers(
     resume: bool = True,
 ) -> Path:
     cfg = load_config(config_path)
-    chunk_cfg = cfg.get("chunking") or {}
-    grid_n = int(chunk_cfg.get("grid_n", 64))
-    sector_cells = int(chunk_cfg.get("sector_cells", 8))
-    cell_px = int(chunk_cfg.get("cell_px", 2048))
-    world_span_m = float(chunk_cfg.get("world_span_m", 32768.0))
+    frame = get_chunk_frame(cfg)
+    grid_n = frame.grid_n
+    sector_cells = frame.sector_cells
+    cell_px = frame.cell_px
+    world_span_m = frame.world_span_m
 
     city_tiles_root = resolve_path(f"output/tiles/{city_id}")
     meta_path = city_tiles_root / "city_meta.json"
@@ -950,7 +947,8 @@ def build_sector_traffic_layers(
     city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
     canvas_px = int(city_meta["canvas_px"])
     basis = city_meta["camera_projection"]
-    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+    global_cx, global_cy = frame.origin_utm
+    z_min_m, z_mean_rel = frame.z_min_m, frame.z_mean_rel_m
 
     depth_sec_dir = city_tiles_root / "_depth" / "sectors"
     traffic_sec_dir = city_tiles_root / "traffic"
@@ -983,11 +981,8 @@ def build_sector_traffic_layers(
         _pack_depth_16_to_rg(depth_16_path, depth_rg_path)
 
         # Compute metric clip bbox covering all cells in this sector
-        halo_m = float(chunk_cfg.get("cell_halo_m", 220.0))
-        if chunk_cfg.get("z_mean_rel_m") is not None:
-            _, sec_z_min_rel, sec_z_max_rel = get_chunk_z_bounds(cfg)
-        else:
-            sec_z_min_rel, sec_z_max_rel = -30.0, None
+        halo_m = frame.cell_halo_m
+        sec_z_min_rel, sec_z_max_rel = frame.z_min_rel_m, frame.z_max_rel_m
         minx = miny = float("inf")
         maxx = maxy = float("-inf")
         for tx, ty in cells:
@@ -1127,6 +1122,12 @@ def build_traffic_layer(
 ) -> Path:
     t0 = time.perf_counter()
     cfg = load_config(config_path)
+    frame = get_chunk_frame(cfg)
+    if frame.grid_n > 4 or (cfg.get("chunking") or {}).get("sector_cache_dir"):
+        raise ValueError(
+            f"Legacy non-sector traffic builder refused for grid_n={frame.grid_n} "
+            "(pass --sector to use build_sector_traffic_layers)."
+        )
     city_tiles_root = resolve_path(f"output/tiles/{city_id}")
     meta_path = city_tiles_root / "city_meta.json"
     if not meta_path.exists():
@@ -1136,18 +1137,15 @@ def build_traffic_layer(
     canvas_px = int(city_meta["canvas_px"])
     world_span_m = float(city_meta["world_span_m"])
     basis = city_meta["camera_projection"]
-    global_cx, global_cy, z_min_m, z_mean_rel = _compute_global_frame(cfg)
+    global_cx, global_cy = frame.origin_utm
+    z_min_m, z_mean_rel = frame.z_min_m, frame.z_mean_rel_m
 
     depth_dir = city_tiles_root / "_depth"
     depth_dir.mkdir(parents=True, exist_ok=True)
     depth_16_path = depth_dir / "depth_calibrated_16.png"
     depth_rg_path = depth_dir / "cam_depth_rg.png"
 
-    cfg_chunk = cfg.get("chunking") or {}
-    if cfg_chunk.get("z_mean_rel_m") is not None:
-        _, full_z_min_rel, full_z_max_rel = get_chunk_z_bounds(cfg)
-    else:
-        full_z_min_rel, full_z_max_rel = -30.0, None
+    full_z_min_rel, full_z_max_rel = frame.z_min_rel_m, frame.z_max_rel_m
     full_clip = _cell_clip_bbox_metric(
         0,
         0,

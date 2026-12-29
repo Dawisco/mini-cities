@@ -28,10 +28,19 @@ from engine.sectors import parse_sector_id, resolve_sector_config
 from rendering.common.dem import (
     combine_dem_samplers as _combine_dem_samplers,
     load_dem_sampler as _load_dem_sampler,
+    load_multi_dem_lonlat_sampler,
 )
 from rendering.common.geo_utils import (
     clean_str as _clean_str,
     densify_line_arrays as _densify_line,
+)
+from rendering.common.projection import (
+    DEFAULT_ATTRIBUTION,
+    get_chunk_frame,
+    project_rel_point,
+    project_rel_xyz,
+    validate_landmarks,
+    verify_landmark_projection,
 )
 
 IMPORTANT_CLASSES = {
@@ -52,7 +61,6 @@ IMPORTANT_CLASSES = {
     "library",
 }
 _AUDIT_STOPWORDS = {
-    "atlanta",
     "downtown",
     "building",
     "center",
@@ -95,11 +103,17 @@ _ABBREV_RULES = [
 ]
 
 
-def _canonical_road_name(raw_name: str) -> str:
+def _canonical_road_name(raw_name: str, extra_aliases: list[dict] | None = None) -> str:
     """Normalize minor Overture spelling variants (e.g. Junior vs Jr.) for grouping."""
     name = re.sub(r"\s+", " ", raw_name.strip())
     name = re.sub(r"\bMartin Luther King\s+(?:Junior|Jr\.?)\b", "Martin Luther King Jr", name, flags=re.IGNORECASE)
-    name = re.sub(r"\bIvan Allen\s+(?:Junior|Jr\.?)\b", "Ivan Allen Jr", name, flags=re.IGNORECASE)
+    for alias in extra_aliases or []:
+        if not isinstance(alias, dict):
+            continue
+        pat = alias.get("pattern")
+        repl = alias.get("replacement")
+        if pat and repl is not None:
+            name = re.sub(str(pat), str(repl), name, flags=re.IGNORECASE)
     return name
 
 
@@ -114,37 +128,6 @@ def _compact_road_label(name: str) -> str:
 def _slugify(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return f"road-{slug}" if slug else "road-unnamed"
-
-
-def _project_xyz(x_rel: np.ndarray, y_rel: np.ndarray, z_rel: np.ndarray, proj: dict) -> tuple[np.ndarray, np.ndarray]:
-    ox, oy = proj["origin_px"]
-    dx = proj["dx_per_m"]
-    dy = proj["dy_per_m"]
-    dz = proj["dz_per_m"]
-    px = ox + dx[0] * x_rel + dy[0] * y_rel + dz[0] * z_rel
-    py = oy + dx[1] * x_rel + dy[1] * y_rel + dz[1] * z_rel
-    return px, py
-
-
-def _verify_landmark_projection(landmarks: list[dict], proj: dict) -> float:
-    """Verify linear camera_projection matches Blender world_to_camera_view within < 0.75 px."""
-    max_err = 0.0
-    for lm in landmarks:
-        if not all(k in lm for k in ("x_rel", "y_rel", "z_rel", "px", "py")):
-            continue
-        px_calc, py_calc = _project_xyz(
-            np.array([float(lm["x_rel"])]),
-            np.array([float(lm["y_rel"])]),
-            np.array([float(lm["z_rel"])]),
-            proj,
-        )
-        err = max(abs(float(px_calc[0]) - float(lm["px"])), abs(float(py_calc[0]) - float(lm["py"])))
-        max_err = max(max_err, err)
-    if max_err >= 0.75:
-        raise RuntimeError(
-            f"camera_projection alignment check failed: max landmark error {max_err:.3f} px >= 0.75 px"
-        )
-    return max_err
 
 
 def _extract_lines(geom) -> list[LineString]:
@@ -162,10 +145,26 @@ def _extract_lines(geom) -> list[LineString]:
     return []
 
 
+def _discover_rendered_cells(cells_dir: Path) -> list[tuple[int, int]] | None:
+    """Discover rendered (tx, ty) cell coordinates from cell_<tx>_<ty>.png files."""
+    if not cells_dir.is_dir():
+        return None
+    cells: list[tuple[int, int]] = []
+    for p in cells_dir.glob("cell_*_*.png"):
+        m = re.fullmatch(r"cell_(\d+)_(\d+)\.png", p.name)
+        if m:
+            cells.append((int(m.group(1)), int(m.group(2))))
+    return cells if cells else None
+
+
 def update_city_overlays(
     cfg: dict,
     city_tiles_root: Path,
     rendered_cells: list[tuple[int, int]] | None = None,
+    *,
+    refresh_landmarks: bool = False,
+    sync_meta: bool = False,
+    style: str = "ligne_claire",
 ) -> dict:
     """Sanitize places.json buildings and add projected major_roads from GPKG + DEM.
 
@@ -177,17 +176,124 @@ def update_city_overlays(
     city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
     places_data = json.loads(places_path.read_text(encoding="utf-8"))
 
-    landmarks = places_data.get("landmarks", [])
-    proj = city_meta["camera_projection"]
-    max_lm_err = _verify_landmark_projection(landmarks, proj)
-
     chunk_cfg = cfg.get("chunking") or {}
+    overlays_cfg = cfg.get("overlays") or {}
+    road_name_aliases = list(overlays_cfg.get("road_name_aliases") or [])
+    audit_stopwords = set(_AUDIT_STOPWORDS)
+    for tok in re.findall(r"[a-z0-9]+", str(cfg.get("city") or "").lower()):
+        if len(tok) >= 4:
+            audit_stopwords.add(tok)
+    for sw in overlays_cfg.get("audit_stopwords") or []:
+        sw_norm = str(sw or "").strip().lower()
+        if sw_norm:
+            audit_stopwords.add(sw_norm)
+
+    if sync_meta:
+        frame = get_chunk_frame(cfg)
+        city_meta["z_min_m"] = round(frame.z_min_m, 2)
+        city_meta["z_mean_rel_m"] = round(frame.z_mean_rel_m, 2)
+        city_meta["ground_msl_m"] = round(frame.ground_msl_m, 2)
+        city_meta["iso_standoff_dist_m"] = frame.iso_standoff_dist_m
+        city_meta["attribution"] = str(cfg.get("attribution") or DEFAULT_ATTRIBUTION)
+        counts_meta = city_meta.get("counts")
+        if isinstance(counts_meta, dict) and "trees" in counts_meta:
+            counts_meta.pop("trees", None)
+        atomic_write_json(meta_path, city_meta, indent=2)
+
     use_sector_cache = bool(chunk_cfg.get("sector_cache_dir"))
     crs_metric = city_meta["crs_metric"]
-    cx, cy = city_meta["origin_utm"]
+    cx, cy = float(city_meta["origin_utm"][0]), float(city_meta["origin_utm"][1])
     canvas_px = float(city_meta["canvas_px"])
+    proj = city_meta["camera_projection"]
     z_min_ovr = float(chunk_cfg["z_min_m"]) if chunk_cfg.get("z_min_m") is not None else None
     z_mean_ovr = float(chunk_cfg["z_mean_rel_m"]) if chunk_cfg.get("z_mean_rel_m") is not None else None
+
+    landmarks = places_data.get("landmarks", [])
+    if refresh_landmarks:
+        cfg_path_raw_lm = cfg.get("_config_path")
+        if not cfg_path_raw_lm:
+            raise RuntimeError("cfg['_config_path'] is required for refresh_landmarks")
+        curated_in = Path(cfg_path_raw_lm).parent / "landmarks.json"
+        if not curated_in.exists():
+            raise FileNotFoundError(f"Curated landmarks.json not found: {curated_in}")
+        raw_lms = json.loads(curated_in.read_text(encoding="utf-8"))
+        validate_landmarks(raw_lms, crs_metric)
+
+        frame_lm = get_chunk_frame(cfg) if (z_min_ovr is None or z_mean_ovr is None) else None
+        lm_z_min = float(city_meta["z_min_m"]) if city_meta.get("z_min_m") is not None else (
+            z_min_ovr if z_min_ovr is not None else frame_lm.z_min_m
+        )
+        lm_z_mean = float(city_meta["z_mean_rel_m"]) if city_meta.get("z_mean_rel_m") is not None else (
+            z_mean_ovr if z_mean_ovr is not None else frame_lm.z_mean_rel_m
+        )
+
+        if use_sector_cache:
+            rendered_sids_lm = list(city_meta.get("rendered_sectors") or [])
+            if not rendered_sids_lm:
+                raise RuntimeError("city_meta.json missing rendered_sectors for refresh_landmarks")
+            lm_dem_paths: list[Path] = []
+            for sid in rendered_sids_lm:
+                sx, sy = parse_sector_id(sid, cfg)
+                scfg = resolve_sector_config(cfg, sx, sy)
+                lm_dem_paths.append(resolve_path(scfg["outputs"]["dem"]))
+        else:
+            lm_dem_paths = [resolve_path(cfg["outputs"]["dem"])]
+
+        sample_z_ground = load_multi_dem_lonlat_sampler(
+            lm_dem_paths, lm_z_min, lm_z_mean, on_out_of_bounds="warn"
+        )
+        to_metric = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+
+        eff_rendered_cells = (
+            list(rendered_cells)
+            if rendered_cells is not None
+            else _discover_rendered_cells(city_tiles_root / "_cells" / style)
+        )
+        eff_rendered_set = set(eff_rendered_cells) if eff_rendered_cells else None
+        grid_n_meta = int(city_meta.get("grid_n") or 0)
+        cell_px_meta_lm = int(city_meta.get("cell_px") or 0)
+        rb_lm = city_meta.get("rendered_bounds_px")
+        rb_bounds = tuple(float(v) for v in rb_lm) if (rb_lm and len(rb_lm) == 4) else (0.0, 0.0, canvas_px, canvas_px)
+        partial_grid = (
+            eff_rendered_set is not None
+            and grid_n_meta > 0
+            and len(eff_rendered_set) < grid_n_meta * grid_n_meta
+        )
+
+        prepared_rel: list[dict] = []
+        projected_landmarks: list[dict] = []
+        kept_coords: set[tuple[float, float]] = set()
+        for lm in raw_lms:
+            mx, my = to_metric.transform(float(lm["lon"]), float(lm["lat"]))
+            z_ground = sample_z_ground(float(lm["lon"]), float(lm["lat"]))
+            x_rel = round(float(mx - cx), 3)
+            y_rel = round(float(my - cy), 3)
+            z_rel = round(float(z_ground + float(lm.get("z_offset_m", 10.0))), 3)
+            rel_entry = {**lm, "x_rel": x_rel, "y_rel": y_rel, "z_rel": z_rel}
+            prepared_rel.append(rel_entry)
+
+            px_v, py_v = project_rel_point(x_rel, y_rel, z_rel, proj)
+            if partial_grid and cell_px_meta_lm > 0:
+                if (int(math.floor(px_v / cell_px_meta_lm)), int(math.floor(py_v / cell_px_meta_lm))) not in eff_rendered_set:
+                    continue
+            elif eff_rendered_set is None:
+                if not (rb_bounds[0] <= px_v <= rb_bounds[2] and rb_bounds[1] <= py_v <= rb_bounds[3]):
+                    continue
+            projected_landmarks.append({**rel_entry, "px": px_v, "py": py_v})
+            kept_coords.add((float(lm["lon"]), float(lm["lat"])))
+
+        oob_kept = [pt for pt in getattr(sample_z_ground, "oob_points", []) if pt in kept_coords]
+        if oob_kept:
+            raise RuntimeError(
+                f"DEM coverage miss for {len(oob_kept)} rendered landmark(s): {oob_kept[:5]}"
+            )
+
+        curated_rel_path = resolve_path(f"rendering/geometry/{cfg['project_id']}_landmarks_rel.json")
+        atomic_write_json(curated_rel_path, prepared_rel, indent=2)
+        landmarks = projected_landmarks
+        rendered_cells = eff_rendered_cells
+
+    max_lm_err = verify_landmark_projection(landmarks, city_meta)
 
     if use_sector_cache:
         import pandas as pd
@@ -244,7 +350,23 @@ def update_city_overlays(
                 zb = float(sample_z_rel(np.array([pc.x]), np.array([pc.y]))[0])
                 tallest_part_by_bid[bid_p] = {"wx": float(pc.x), "wy": float(pc.y), "h": ph_val, "zb": zb}
 
-    raw_buildings = places_data.get("buildings", [])
+    raw_buildings = list(places_data.get("buildings") or [])
+    if not raw_buildings and places_data.get("sharded") and places_data.get("sector_shards"):
+        seen_bids: set[str] = set()
+        for shard_info in (places_data.get("sector_shards") or {}).values():
+            shard_rel = shard_info.get("file") if isinstance(shard_info, dict) else None
+            if not shard_rel:
+                continue
+            shard_path = city_tiles_root / shard_rel
+            if not shard_path.is_file():
+                continue
+            shard_obj = json.loads(shard_path.read_text(encoding="utf-8"))
+            for b in shard_obj.get("buildings") or []:
+                bid_key = str(b.get("id") or f"{b.get('name')}_{b.get('px')}_{b.get('py')}")
+                if bid_key in seen_bids:
+                    continue
+                seen_bids.add(bid_key)
+                raw_buildings.append(b)
     clean_buildings: list[dict] = []
     reanchored_towers: list[dict] = []
     for b in raw_buildings:
@@ -261,7 +383,7 @@ def update_city_overlays(
             x_rel = round(tp["wx"] - cx, 3)
             y_rel = round(tp["wy"] - cy, 3)
             z_anc = round(tp["zb"] + min(tp["h"], max(4.0, tp["h"] * 0.72)), 2)
-            px_n, py_n = _project_xyz(np.array([x_rel]), np.array([y_rel]), np.array([z_anc]), proj)
+            px_n, py_n = project_rel_xyz(np.array([x_rel]), np.array([y_rel]), np.array([z_anc]), proj)
             b_out.update(
                 {
                     "height_m": new_h,
@@ -303,7 +425,7 @@ def update_city_overlays(
                 x_all = np.concatenate([xs - cx, xs - cx])
                 y_all = np.concatenate([ys - cy, ys - cy])
                 z_all = np.concatenate([np.full(len(xs), zb), np.full(len(xs), zb + h_v)])
-                pxs, pys = _project_xyz(x_all, y_all, z_all, proj)
+                pxs, pys = project_rel_xyz(x_all, y_all, z_all, proj)
                 hull = MultiPoint(list(zip(pxs.tolist(), pys.tolist()))).convex_hull
                 if hull.area < 4.0:
                     continue
@@ -367,7 +489,7 @@ def update_city_overlays(
                     pois = poi_by_bid.get(bid_j) or []
                     if not pois:
                         continue
-                    b_tokens = {w for w in re.findall(r"[a-z0-9]+", b_info["name"].lower()) if len(w) >= 4 and w not in _AUDIT_STOPWORDS}
+                    b_tokens = {w for w in re.findall(r"[a-z0-9]+", b_info["name"].lower()) if len(w) >= 4 and w not in audit_stopwords}
                     matched = any(
                         bool(b_tokens & {w for w in re.findall(r"[a-z0-9]+", pr["name"].lower()) if len(w) >= 4})
                         for pr in pois
@@ -404,7 +526,7 @@ def update_city_overlays(
             raw_name = _clean_str(row.get("primary_name"))
             if not raw_name:
                 continue
-            canon_name = _canonical_road_name(raw_name)
+            canon_name = _canonical_road_name(raw_name, road_name_aliases)
             r_cls = (_clean_str(row.get("class")) or "secondary").lower()
             if r_cls not in _CLASS_PRIORITY:
                 r_cls = "secondary"
@@ -412,7 +534,7 @@ def update_city_overlays(
             for ln in _extract_lines(row.geometry):
                 wxs, wys = _densify_line(ln, step_m=15.0)
                 wzs = sample_z_rel(wxs, wys)
-                pxs, pys = _project_xyz(wxs - cx, wys - cy, wzs, proj)
+                pxs, pys = project_rel_xyz(wxs - cx, wys - cy, wzs, proj)
                 px_line = LineString(zip(pxs.tolist(), pys.tolist()))
                 clipped = px_line.intersection(canvas_margin_box)
                 lines_clipped = _extract_lines(clipped)
@@ -500,7 +622,7 @@ def update_city_overlays(
                     continue
                 wx, wy = wgs_to_metric.transform(float(item["lon"]), float(item["lat"]))
                 z_rel = float(sample_z_rel(np.array([wx]), np.array([wy]))[0]) + 12.0
-                px_arr, py_arr = _project_xyz(
+                px_arr, py_arr = project_rel_xyz(
                     np.array([wx - cx]),
                     np.array([wy - cy]),
                     np.array([z_rel]),
@@ -646,11 +768,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sanitize places.json and project major roads")
     parser.add_argument("--config", required=True, help="Path to city YAML config")
     parser.add_argument("--city-id", required=True, help="Web city identifier under output/tiles/")
+    parser.add_argument(
+        "--refresh-landmarks",
+        action="store_true",
+        help="Re-validate and re-project curated landmarks.json against rendered DEMs",
+    )
+    parser.add_argument(
+        "--sync-meta",
+        action="store_true",
+        help="Sync z_min_m, z_mean_rel_m, ground_msl_m, iso_standoff_dist_m, attribution, and drop counts.trees",
+    )
+    parser.add_argument("--style", default="ligne_claire", help="Style folder for rendered cell discovery (default: ligne_claire)")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")
-    update_city_overlays(cfg, city_tiles_root)
+    update_city_overlays(
+        cfg,
+        city_tiles_root,
+        refresh_landmarks=args.refresh_landmarks,
+        sync_meta=args.sync_meta,
+        style=args.style,
+    )
 
 
 if __name__ == "__main__":

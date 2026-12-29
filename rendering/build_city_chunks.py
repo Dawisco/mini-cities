@@ -525,6 +525,11 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="Skip cells whose verified PNG, depth, and ok log exist")
     parser.add_argument("--no-stitch", action="store_true", help="Render cells only without rebuilding Leaflet tiles")
     parser.add_argument("--stitch-only", action="store_true", help="Skip rendering and stitch existing cells")
+    parser.add_argument(
+        "--cells-dir",
+        default="",
+        help="Optional override directory for cell PNG/depth/log outputs (requires --no-stitch)",
+    )
     parser.add_argument("--world-span", type=float, default=0.0)
     parser.add_argument("--grid-n", type=int, default=0)
     parser.add_argument("--cell-px", type=int, default=0)
@@ -598,7 +603,12 @@ def main() -> None:
         return
 
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")
-    cells_dir = city_tiles_root / "_cells" / args.style
+    if args.cells_dir:
+        if not args.no_stitch:
+            raise ValueError("--cells-dir requires --no-stitch")
+        cells_dir = resolve_path(args.cells_dir)
+    else:
+        cells_dir = city_tiles_root / "_cells" / args.style
     cells_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.stitch_only:

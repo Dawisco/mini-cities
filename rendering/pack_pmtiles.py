@@ -258,7 +258,7 @@ def pack_pmtiles(city_id: str, style: str = "ligne_claire") -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pack city JPEG tiles into a PMTiles v3 archive")
-    parser.add_argument("--city-id", default="atlanta", help="City ID under output/tiles/ (default: atlanta)")
+    parser.add_argument("--city-id", required=True, help="City ID under output/tiles/ (e.g. atlanta)")
     parser.add_argument("--style", default="ligne_claire", help="Map style ID (default: ligne_claire)")
     args = parser.parse_args()
     pack_pmtiles(city_id=args.city_id, style=args.style)

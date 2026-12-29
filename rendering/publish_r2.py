@@ -542,7 +542,7 @@ def _upload_items(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Publish Mini Cities PMTiles & metadata to Cloudflare R2")
-    parser.add_argument("--city-id", default="atlanta", help="City ID under output/tiles/ (default: atlanta)")
+    parser.add_argument("--city-id", required=True, help="City ID under output/tiles/ (e.g. atlanta)")
     parser.add_argument("--style", default="ligne_claire", help="Map style ID (default: ligne_claire)")
     parser.add_argument("--bucket", default="", help=f"Override R2 bucket name (default: R2_BUCKET or {DEFAULT_BUCKET})")
     parser.add_argument("--dry-run", action="store_true", help="Print upload plan without packing or connecting to R2")

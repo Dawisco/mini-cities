@@ -600,7 +600,7 @@
     }
     if (!state.map || !state.cityMeta) return;
     const [px, py] = latLngToPx(state.map.getCenter());
-    const z = state.map.getZoom();
+    const z = Number(state.map.getZoom().toFixed(2));
     const url = new URL(window.location.href);
     url.searchParams.set("at", `${px},${py},${z}`);
     const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
@@ -1730,7 +1730,7 @@
 
   function updateZoomReadout() {
     if (!state.map) return;
-    dom.zoomBadge.textContent = `z${state.map.getZoom()}`;
+    dom.zoomBadge.textContent = `z${Number(state.map.getZoom().toFixed(2))}`;
   }
 
   function resetView() {
@@ -2094,7 +2094,8 @@
       maxZoom: maxZ,
       zoomControl: false,
       attributionControl: false,
-      zoomSnap: 1,
+      maxBoundsViscosity: 1.0,
+      zoomSnap: 0.25,
       zoomDelta: 1,
       wheelPxPerZoomLevel: 90
     });
@@ -2107,7 +2108,19 @@
       map.unproject([rb[0], rb[3]], maxZ),
       map.unproject([rb[2], rb[1]], maxZ)
     );
-    map.setMaxBounds(mapBounds.pad(0.18));
+    map.setMaxBounds(mapBounds);
+
+    const rbW = Math.max(1, rb[2] - rb[0]);
+    const rbH = Math.max(1, rb[3] - rb[1]);
+    function computeCoverMinZoom() {
+      const sz = map.getSize();
+      if (!sz || sz.x <= 0 || sz.y <= 0) return cityMeta.min_zoom;
+      const scaleNeeded = Math.max(sz.x / rbW, sz.y / rbH);
+      const zExact = maxZ + Math.log2(Math.max(1e-6, scaleNeeded));
+      return Math.min(maxZ, Math.max(cityMeta.min_zoom, Math.ceil(zExact * 4) / 4));
+    }
+    const initialMinZoom = computeCoverMinZoom();
+    map.setMinZoom(initialMinZoom);
 
     const startCenter = initialUrl.at
       ? [
@@ -2117,14 +2130,23 @@
       : state.activeCity.defaultCenterPx || getCanvasCenterPx();
     const rbSpan = Math.max(rb[2] - rb[0], rb[3] - rb[1]);
     const autoStartZoom = Math.max(
-      cityMeta.min_zoom,
+      initialMinZoom,
       Math.min(maxZ, maxZ - Math.max(1, Math.round(Math.log2(Math.max(1, rbSpan / 2048))) - 1))
     );
     const startZoom = initialUrl.at
-      ? Math.max(cityMeta.min_zoom, Math.min(maxZ, initialUrl.at.z))
-      : (typeof state.activeCity.defaultZoom === "number" ? state.activeCity.defaultZoom : autoStartZoom);
+      ? Math.max(initialMinZoom, Math.min(maxZ, initialUrl.at.z))
+      : (typeof state.activeCity.defaultZoom === "number"
+          ? Math.max(initialMinZoom, state.activeCity.defaultZoom)
+          : autoStartZoom);
 
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
+    map.on("resize", () => {
+      const nextMinZ = computeCoverMinZoom();
+      map.setMinZoom(nextMinZ);
+      if (map.getZoom() < nextMinZ) {
+        map.setZoom(nextMinZ, { animate: false });
+      }
+    });
 
     const initialStyle =
       availableStyles.find((s) => s.id === state.activeStyleId) ||

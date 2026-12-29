@@ -61,3 +61,4 @@ All future cities (Pensacola, Chattanooga, etc.) inherit these curation and UI r
 - **HUD stats:** Display the real mapped building count prominently (`status-bldg-badge` in the bottom-left pill + `Mapped Buildings` row in the About modal). Never display synthetic tree counts.
 - **Places panel:** Always include category tabs, inline text filter, match counter readout, and a `Random` jump button.
 - **About modal copy:** Set per-city `aboutDescription` in `web/cities.json` rather than hardcoding city copy in `web/index.html`.
+- **Rectangular map bounds & zero-void framing:** All cities define an axis-aligned screen-space rectangular cell mask (no irregular oval cutouts) with tight `maxBounds` (`maxBoundsViscosity: 1.0`), dynamic viewport cover `minZoom`, and `rendered_bounds_px` traffic clipping so the map always fills 100% of the browser window edge-to-edge with zero void corners or floating edge vehicles.

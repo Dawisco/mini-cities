@@ -33,9 +33,9 @@ chunking:
   origin_utm: [745300.0, 3740800.0]
   z_min_m: 220.0
   z_mean_rel_m: 80.0
-  # Sparse I-285 clip mask (buffered in crs_metric)
-  mask_geojson: "projects/atlanta_itp/i285_mask.geojson"
-  mask_buffer_m: 500.0
+  # Exact rectangular master bounds mask (tx=0..58 x ty=10..62 = 3,127 cells; i285_mask.geojson retained as I-285 reference)
+  mask_geojson: "projects/atlanta_itp/rect_bounds_mask.geojson"
+  mask_buffer_m: 0.0
   # Per-sector (8x8 cells) isolated GIS/DEM/LiDAR/NAIP cache root
   sector_cache_dir: "data/sectors/atlanta_itp"
 

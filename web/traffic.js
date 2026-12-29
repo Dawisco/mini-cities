@@ -194,6 +194,11 @@
       onUnavailable
     } = options;
 
+    const renderBounds =
+      Array.isArray(cityMeta && cityMeta.rendered_bounds_px) && cityMeta.rendered_bounds_px.length === 4
+        ? cityMeta.rendered_bounds_px
+        : null;
+
     let destroyed = false;
     let isEnabled = Boolean(enabled);
     const reducedMotionQuery = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -436,6 +441,15 @@
         const L = lane.length_m;
 
         sampleLane(lane, v.dist, sampleCenter);
+        if (
+          renderBounds &&
+          (sampleCenter[0] < renderBounds[0] ||
+            sampleCenter[0] > renderBounds[2] ||
+            sampleCenter[1] < renderBounds[1] ||
+            sampleCenter[1] > renderBounds[3])
+        ) {
+          continue;
+        }
         const sx = originPt.x + sampleCenter[0] * scaleZ;
         const sy = originPt.y + sampleCenter[1] * scaleZ;
         if (

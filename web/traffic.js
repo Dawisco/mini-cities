@@ -612,7 +612,7 @@
     const v = encodeURIComponent(
       window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
         ? window.MiniCitiesGeo.getAssetVersion()
-        : "5.6"
+        : "0"
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 

@@ -91,7 +91,23 @@
     if (!Number.isFinite(canvasPx) || canvasPx <= 0 || !Number.isFinite(worldSpanM) || worldSpanM <= 0) {
       throw new Error("cityMeta missing valid canvas_px or world_span_m");
     }
-    const zMeanRel = dz[1] !== 0 ? (originPx[1] - canvasPx * 0.5) / -dz[1] : 0.0;
+    const rawZMean = cityMeta.z_mean_rel_m;
+    const zMeanRel =
+      rawZMean !== null && rawZMean !== undefined && Number.isFinite(Number(rawZMean))
+        ? Number(rawZMean)
+        : dz[1] !== 0
+          ? (originPx[1] - canvasPx * 0.5) / -dz[1]
+          : 0.0;
+    const rawZMin = cityMeta.z_min_m;
+    const zMinM =
+      rawZMin !== null && rawZMin !== undefined && Number.isFinite(Number(rawZMin))
+        ? Number(rawZMin)
+        : null;
+    const rawStandoff = cityMeta.iso_standoff_dist_m;
+    const isoStandoffDistM =
+      rawStandoff !== null && rawStandoff !== undefined && Number.isFinite(Number(rawStandoff)) && Number(rawStandoff) > 0
+        ? Number(rawStandoff)
+        : 3200.0;
 
     function latLonToRel(lat, lon) {
       const utm = wgs84ToUtm(lat, lon, zone, isSouth);
@@ -104,7 +120,7 @@
     function relToCanvas(xRel, yRel, zRel = zMeanRel) {
       const px = originPx[0] + dx[0] * xRel + dy[0] * yRel + dz[0] * zRel;
       const py = originPx[1] + dx[1] * xRel + dy[1] * yRel + dz[1] * zRel;
-      const camD = 3200.0 + 0.5 * (xRel + yRel) - (zRel - zMeanRel) * Math.SQRT1_2;
+      const camD = isoStandoffDistM + 0.5 * (xRel + yRel) - (zRel - zMeanRel) * Math.SQRT1_2;
       const inCanvas = px >= 0 && px <= canvasPx && py >= 0 && py <= canvasPx;
       return { xRel, yRel, zRel, px, py, camD, inCanvas };
     }
@@ -139,7 +155,9 @@
       cityId: cityMeta.city_id || null,
       canvasPx,
       worldSpanM,
+      zMinM,
       zMeanRel,
+      isoStandoffDistM,
       utmZone: zone,
       isSouth,
       originUtm,
@@ -177,7 +195,7 @@
         return content.trim();
       }
     }
-    return "5.6";
+    return "0";
   }
 
   window.MiniCitiesGeo = {

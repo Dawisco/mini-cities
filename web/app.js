@@ -160,7 +160,7 @@
   function getAssetVersion() {
     return window.MiniCitiesGeo && typeof window.MiniCitiesGeo.getAssetVersion === "function"
       ? window.MiniCitiesGeo.getAssetVersion()
-      : "5.6";
+      : "0";
   }
 
   async function fetchJson(url, opts) {

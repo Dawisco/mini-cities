@@ -7,5 +7,206 @@
   "batch_size": 6,
   "default_cutoff": "05:00",
   "require_ac_power": true,
-  "jobs": []
+  "jobs": [
+    {
+      "id": "rect1_s47",
+      "description": "Phase 1 (I-285 seal 1/7): s_4_7 (33/56 pending, 15 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_4_7"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s63",
+      "description": "Phase 1 (I-285 seal 2/7): s_6_3 (14/64 pending, 11 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_6_3"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s57",
+      "description": "Phase 1 (I-285 seal 3/7): s_5_7 (38/56 pending, 10 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_5_7"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s62",
+      "description": "Phase 1 (I-285 seal 4/7): s_6_2 (61/64 pending, 4 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_6_2"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s73",
+      "description": "Phase 1 (I-285 seal 5/7): s_7_3 (23/24 pending, 2 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_7_3"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s02",
+      "description": "Phase 1 (I-285 seal 6/7): s_0_2 (40/64 pending, 1 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_0_2"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s03",
+      "description": "Phase 1 (I-285 seal 7/7): s_0_3 (5/64 pending, 1 inside I-285)",
+      "mode": "resume",
+      "sectors": ["s_0_3"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s04",
+      "description": "Phase 1 (I-285 buffer): s_0_4 (19/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_0_4"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s05",
+      "description": "Phase 1 (I-285 buffer): s_0_5 (61/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_0_5"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s11",
+      "description": "Phase 1 (I-285 buffer): s_1_1 (34/48 pending)",
+      "mode": "resume",
+      "sectors": ["s_1_1"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s31",
+      "description": "Phase 1 (I-285 buffer): s_3_1 (7/48 pending)",
+      "mode": "resume",
+      "sectors": ["s_3_1"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s41",
+      "description": "Phase 1 (I-285 buffer): s_4_1 (38/48 pending)",
+      "mode": "resume",
+      "sectors": ["s_4_1"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s74",
+      "description": "Phase 1 (I-285 buffer): s_7_4 (4/24 pending)",
+      "mode": "resume",
+      "sectors": ["s_7_4"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s26",
+      "description": "Phase 1 (I-285 buffer): s_2_6 (31/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_2_6"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s36",
+      "description": "Phase 1 (I-285 buffer): s_3_6 (3/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_3_6"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s37",
+      "description": "Phase 1 (I-285 buffer): s_3_7 (50/56 pending)",
+      "mode": "resume",
+      "sectors": ["s_3_7"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s21",
+      "description": "Phase 1 (infill): s_2_1 (3/48 pending)",
+      "mode": "resume",
+      "sectors": ["s_2_1"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s42",
+      "description": "Phase 1 (infill): s_4_2 (1/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_4_2"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s52",
+      "description": "Phase 1 (infill): s_5_2 (28/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_5_2"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s15",
+      "description": "Phase 1 (infill): s_1_5 (15/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_1_5"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s75",
+      "description": "Phase 1 (infill): s_7_5 (2/24 pending)",
+      "mode": "resume",
+      "sectors": ["s_7_5"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s16",
+      "description": "Phase 1 (infill): s_1_6 (62/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_1_6"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s66",
+      "description": "Phase 1 (infill): s_6_6 (16/64 pending)",
+      "mode": "resume",
+      "sectors": ["s_6_6"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s76",
+      "description": "Phase 1 (infill): s_7_6 (23/24 pending)",
+      "mode": "resume",
+      "sectors": ["s_7_6"],
+      "auto_stitch": false,
+      "rebuild_traffic": false
+    },
+    {
+      "id": "rect1_s67",
+      "description": "Phase 1 (infill, final): s_6_7 (55/56 pending, auto-stitch)",
+      "mode": "resume",
+      "sectors": ["s_6_7"],
+      "auto_stitch": true,
+      "rebuild_traffic": false
+    }
+  ]
 }

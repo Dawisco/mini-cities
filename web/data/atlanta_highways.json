@@ -2,15 +2,18 @@
   "city_id": "atlanta",
   "routes": [
     "I-75/85",
-    "I-85",
     "I-20",
+    "I-85",
     "I-75",
     "I-285",
     "I-675",
     "US 78",
+    "US 19",
     "GA 400",
     "GA 166",
-    "GA 13"
+    "GA 13",
+    "GA 10",
+    "GA 141"
   ],
   "shields": [
     {
@@ -45,6 +48,127 @@
       "lat": 33.75949,
       "lon": -84.378935,
       "z_rel": 74.2
+    },
+    {
+      "id": "i-20-major-0",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.777009,
+      "lon": -84.607329,
+      "z_rel": 56.8
+    },
+    {
+      "id": "i-20-major-1",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.774417,
+      "lon": -84.568593,
+      "z_rel": 78.2
+    },
+    {
+      "id": "i-20-major-2",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.766866,
+      "lon": -84.528773,
+      "z_rel": 31.6
+    },
+    {
+      "id": "i-20-major-3",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.762401,
+      "lon": -84.489424,
+      "z_rel": 60.8
+    },
+    {
+      "id": "i-20-major-4",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.750875,
+      "lon": -84.451924,
+      "z_rel": 94.0
+    },
+    {
+      "id": "i-20-major-5",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.74143,
+      "lon": -84.414166,
+      "z_rel": 99.4
+    },
+    {
+      "id": "i-20-major-6",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.743388,
+      "lon": -84.374797,
+      "z_rel": 82.7
+    },
+    {
+      "id": "i-20-major-7",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.744584,
+      "lon": -84.334193,
+      "z_rel": 63.2
+    },
+    {
+      "id": "i-20-major-8",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.717189,
+      "lon": -84.313035,
+      "z_rel": 68.2
+    },
+    {
+      "id": "i-20-major-9",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.713328,
+      "lon": -84.273535,
+      "z_rel": 51.0
+    },
+    {
+      "id": "i-20-major-10",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "major",
+      "lat": 33.713685,
+      "lon": -84.233147,
+      "z_rel": 43.3
     },
     {
       "id": "i-85-major-0",
@@ -86,9 +210,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.893676,
-      "lon": -84.256185,
-      "z_rel": 56.7
+      "lat": 33.606548,
+      "lon": -84.485783,
+      "z_rel": 80.1
     },
     {
       "id": "i-85-major-4",
@@ -97,9 +221,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.868919,
-      "lon": -84.283763,
-      "z_rel": 59.0
+      "lat": 33.896924,
+      "lon": -84.250948,
+      "z_rel": 59.9
     },
     {
       "id": "i-85-major-5",
@@ -108,9 +232,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.84194,
-      "lon": -84.308295,
-      "z_rel": 43.5
+      "lat": 33.872265,
+      "lon": -84.278626,
+      "z_rel": 57.3
     },
     {
       "id": "i-85-major-6",
@@ -119,9 +243,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.827391,
-      "lon": -84.34482,
-      "z_rel": 43.3
+      "lat": 33.846649,
+      "lon": -84.305012,
+      "z_rel": 46.2
     },
     {
       "id": "i-85-major-7",
@@ -130,86 +254,20 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.809003,
-      "lon": -84.377439,
-      "z_rel": 51.3
+      "lat": 33.83041,
+      "lon": -84.339498,
+      "z_rel": 38.5
     },
     {
-      "id": "i-20-major-0",
+      "id": "i-85-major-8",
       "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
+      "ref": "85",
+      "label": "I-85",
+      "name": "Northeast Expressway",
       "tier": "major",
-      "lat": 33.765842,
-      "lon": -84.505178,
-      "z_rel": 57.3
-    },
-    {
-      "id": "i-20-major-1",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.755753,
-      "lon": -84.467255,
-      "z_rel": 85.3
-    },
-    {
-      "id": "i-20-major-2",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.746268,
-      "lon": -84.429638,
-      "z_rel": 90.1
-    },
-    {
-      "id": "i-20-major-3",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.744759,
-      "lon": -84.389236,
-      "z_rel": 76.2
-    },
-    {
-      "id": "i-20-major-4",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.745437,
-      "lon": -84.34896,
-      "z_rel": 90.6
-    },
-    {
-      "id": "i-20-major-5",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.721588,
-      "lon": -84.322091,
-      "z_rel": 56.3
-    },
-    {
-      "id": "i-20-major-6",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "major",
-      "lat": 33.712263,
-      "lon": -84.2839,
-      "z_rel": 62.3
+      "lat": 33.8114,
+      "lon": -84.371633,
+      "z_rel": 34.0
     },
     {
       "id": "i-75-major-0",
@@ -218,9 +276,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.891115,
-      "lon": -84.461501,
-      "z_rel": 52.1
+      "lat": 33.892017,
+      "lon": -84.462156,
+      "z_rel": 54.5
     },
     {
       "id": "i-75-major-1",
@@ -229,9 +287,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.863195,
-      "lon": -84.43798,
-      "z_rel": 56.5
+      "lat": 33.864048,
+      "lon": -84.438737,
+      "z_rel": 61.1
     },
     {
       "id": "i-75-major-2",
@@ -240,9 +298,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.831179,
-      "lon": -84.426212,
-      "z_rel": 40.4
+      "lat": 33.832162,
+      "lon": -84.426683,
+      "z_rel": 44.6
     },
     {
       "id": "i-75-major-3",
@@ -251,9 +309,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.802209,
-      "lon": -84.405654,
-      "z_rel": 54.0
+      "lat": 33.803251,
+      "lon": -84.408816,
+      "z_rel": 49.8
     },
     {
       "id": "i-75-major-4",
@@ -262,9 +320,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.61812,
-      "lon": -84.398592,
-      "z_rel": 52.0
+      "lat": 33.586,
+      "lon": -84.380286,
+      "z_rel": 51.6
     },
     {
       "id": "i-75-major-5",
@@ -273,9 +331,20 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "major",
-      "lat": 33.651702,
-      "lon": -84.396377,
-      "z_rel": 70.2
+      "lat": 33.616296,
+      "lon": -84.398074,
+      "z_rel": 50.0
+    },
+    {
+      "id": "i-75-major-6",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "major",
+      "lat": 33.649899,
+      "lon": -84.396988,
+      "z_rel": 69.0
     },
     {
       "id": "i-285-major-0",
@@ -284,9 +353,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.86927,
-      "lon": -84.47753,
-      "z_rel": 82.0
+      "lat": 33.725646,
+      "lon": -84.502691,
+      "z_rel": 38.1
     },
     {
       "id": "i-285-major-1",
@@ -295,9 +364,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.836453,
-      "lon": -84.48677,
-      "z_rel": 47.2
+      "lat": 33.692363,
+      "lon": -84.500107,
+      "z_rel": 61.2
     },
     {
       "id": "i-285-major-2",
@@ -306,9 +375,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.802962,
-      "lon": -84.49092,
-      "z_rel": 15.0
+      "lat": 33.658226,
+      "lon": -84.497661,
+      "z_rel": 52.4
     },
     {
       "id": "i-285-major-3",
@@ -317,9 +386,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.757177,
-      "lon": -84.494083,
-      "z_rel": 40.2
+      "lat": 33.625527,
+      "lon": -84.488571,
+      "z_rel": 98.1
     },
     {
       "id": "i-285-major-4",
@@ -328,9 +397,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.723902,
-      "lon": -84.502702,
-      "z_rel": 35.8
+      "lat": 33.616879,
+      "lon": -84.44746,
+      "z_rel": 76.0
     },
     {
       "id": "i-285-major-5",
@@ -339,9 +408,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.898492,
-      "lon": -84.448533,
-      "z_rel": 45.6
+      "lat": 33.631132,
+      "lon": -84.411863,
+      "z_rel": 65.1
     },
     {
       "id": "i-285-major-6",
@@ -350,9 +419,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.698872,
-      "lon": -84.259989,
-      "z_rel": 21.2
+      "lat": 33.642203,
+      "lon": -84.374886,
+      "z_rel": 41.4
     },
     {
       "id": "i-285-major-7",
@@ -361,9 +430,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.690761,
-      "lon": -84.298756,
-      "z_rel": 19.3
+      "lat": 33.665371,
+      "lon": -84.346357,
+      "z_rel": 66.4
     },
     {
       "id": "i-285-major-8",
@@ -372,9 +441,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.671341,
-      "lon": -84.332121,
-      "z_rel": 44.2
+      "lat": 33.682859,
+      "lon": -84.311479,
+      "z_rel": 19.3
     },
     {
       "id": "i-285-major-9",
@@ -383,9 +452,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.653401,
-      "lon": -84.366083,
-      "z_rel": 36.3
+      "lat": 33.698969,
+      "lon": -84.275829,
+      "z_rel": 25.0
     },
     {
       "id": "i-285-major-10",
@@ -394,9 +463,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.632013,
-      "lon": -84.396557,
-      "z_rel": 71.7
+      "lat": 33.726639,
+      "lon": -84.233014,
+      "z_rel": 59.5
     },
     {
       "id": "i-285-major-11",
@@ -405,9 +474,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.619172,
-      "lon": -84.432357,
-      "z_rel": 60.0
+      "lat": 33.760452,
+      "lon": -84.232392,
+      "z_rel": 73.0
     },
     {
       "id": "i-285-major-12",
@@ -416,9 +485,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.914973,
-      "lon": -84.400752,
-      "z_rel": 104.9
+      "lat": 33.79214,
+      "lon": -84.247756,
+      "z_rel": 76.3
     },
     {
       "id": "i-285-major-13",
@@ -427,9 +496,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.910458,
-      "lon": -84.360432,
-      "z_rel": 94.0
+      "lat": 33.825975,
+      "lon": -84.252565,
+      "z_rel": 97.4
     },
     {
       "id": "i-285-major-14",
@@ -438,9 +507,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.920283,
-      "lon": -84.321566,
-      "z_rel": 69.6
+      "lat": 33.859381,
+      "lon": -84.24745,
+      "z_rel": 78.1
     },
     {
       "id": "i-285-major-15",
@@ -449,9 +518,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.910069,
-      "lon": -84.283368,
-      "z_rel": 98.2
+      "lat": 33.89826,
+      "lon": -84.26751,
+      "z_rel": 76.5
     },
     {
       "id": "i-285-major-16",
@@ -460,9 +529,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.880845,
-      "lon": -84.249788,
-      "z_rel": 77.9
+      "lat": 33.920241,
+      "lon": -84.29804,
+      "z_rel": 71.9
     },
     {
       "id": "i-285-major-17",
@@ -471,9 +540,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.846862,
-      "lon": -84.247124,
-      "z_rel": 98.0
+      "lat": 33.917936,
+      "lon": -84.338627,
+      "z_rel": 74.9
     },
     {
       "id": "i-285-major-18",
@@ -482,9 +551,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.813367,
-      "lon": -84.251184,
-      "z_rel": 89.0
+      "lat": 33.912189,
+      "lon": -84.377651,
+      "z_rel": 66.2
     },
     {
       "id": "i-285-major-19",
@@ -493,9 +562,53 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "major",
-      "lat": 33.780028,
-      "lon": -84.243746,
+      "lat": 33.915639,
+      "lon": -84.418087,
+      "z_rel": 68.3
+    },
+    {
+      "id": "i-285-major-20",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "major",
+      "lat": 33.881465,
+      "lon": -84.472467,
       "z_rel": 69.7
+    },
+    {
+      "id": "i-285-major-21",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "major",
+      "lat": 33.849072,
+      "lon": -84.48575,
+      "z_rel": 62.7
+    },
+    {
+      "id": "i-285-major-22",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "major",
+      "lat": 33.817673,
+      "lon": -84.495934,
+      "z_rel": 33.6
+    },
+    {
+      "id": "i-285-major-23",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "major",
+      "lat": 33.784078,
+      "lon": -84.495219,
+      "z_rel": 34.2
     },
     {
       "id": "i-675-major-0",
@@ -504,9 +617,9 @@
       "label": "I-675",
       "name": "Terrell Starr Parkway",
       "tier": "major",
-      "lat": 33.659342,
-      "lon": -84.325126,
-      "z_rel": 54.2
+      "lat": 33.668139,
+      "lon": -84.326311,
+      "z_rel": 61.2
     },
     {
       "id": "us-78-major-0",
@@ -515,9 +628,64 @@
       "label": "US 78",
       "name": "Stone Mountain Freeway",
       "tier": "major",
-      "lat": 33.810008,
-      "lon": -84.267422,
-      "z_rel": 68.4
+      "lat": 33.820985,
+      "lon": -84.16465,
+      "z_rel": 71.5
+    },
+    {
+      "id": "us-78-major-1",
+      "kind": "us",
+      "ref": "78",
+      "label": "US 78",
+      "name": "Stone Mountain Freeway",
+      "tier": "major",
+      "lat": 33.834987,
+      "lon": -84.199814,
+      "z_rel": 99.5
+    },
+    {
+      "id": "us-78-major-2",
+      "kind": "us",
+      "ref": "78",
+      "label": "US 78",
+      "name": "Stone Mountain Freeway",
+      "tier": "major",
+      "lat": 33.823342,
+      "lon": -84.237134,
+      "z_rel": 82.7
+    },
+    {
+      "id": "us-78-major-3",
+      "kind": "us",
+      "ref": "78",
+      "label": "US 78",
+      "name": "Stone Mountain Freeway",
+      "tier": "major",
+      "lat": 33.807974,
+      "lon": -84.273377,
+      "z_rel": 67.4
+    },
+    {
+      "id": "us-19-major-0",
+      "kind": "us",
+      "ref": "19",
+      "label": "US 19",
+      "name": "Turner McDonald Parkway",
+      "tier": "major",
+      "lat": 33.978542,
+      "lon": -84.343645,
+      "z_rel": 106.7
+    },
+    {
+      "id": "us-19-major-1",
+      "kind": "us",
+      "ref": "19",
+      "label": "US 19",
+      "name": "Turner McDonald Parkway",
+      "tier": "major",
+      "lat": 33.946959,
+      "lon": -84.358002,
+      "z_rel": 84.5
     },
     {
       "id": "ga-400-major-0",
@@ -526,9 +694,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "major",
-      "lat": 33.816527,
-      "lon": -84.362782,
-      "z_rel": 31.4
+      "lat": 33.821204,
+      "lon": -84.359542,
+      "z_rel": 36.6
     },
     {
       "id": "ga-400-major-1",
@@ -537,9 +705,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "major",
-      "lat": 33.848811,
-      "lon": -84.368305,
-      "z_rel": 71.1
+      "lat": 33.854044,
+      "lon": -84.369812,
+      "z_rel": 62.6
     },
     {
       "id": "ga-400-major-2",
@@ -548,9 +716,20 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "major",
-      "lat": 33.881966,
-      "lon": -84.364904,
-      "z_rel": 45.4
+      "lat": 33.887373,
+      "lon": -84.364971,
+      "z_rel": 57.9
+    },
+    {
+      "id": "ga-400-major-3",
+      "kind": "state",
+      "ref": "400",
+      "label": "GA 400",
+      "name": "T Harvey Mathis Parkway",
+      "tier": "major",
+      "lat": 33.920209,
+      "lon": -84.357842,
+      "z_rel": 81.4
     },
     {
       "id": "ga-166-major-0",
@@ -559,9 +738,9 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "major",
-      "lat": 33.697756,
-      "lon": -84.421779,
-      "z_rel": 94.7
+      "lat": 33.697832,
+      "lon": -84.421788,
+      "z_rel": 94.9
     },
     {
       "id": "ga-166-major-1",
@@ -570,9 +749,9 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "major",
-      "lat": 33.69795,
-      "lon": -84.461108,
-      "z_rel": 51.7
+      "lat": 33.698032,
+      "lon": -84.461156,
+      "z_rel": 51.6
     },
     {
       "id": "ga-13-major-0",
@@ -581,9 +760,31 @@
       "label": "GA 13",
       "name": "Buford-Spring Connector",
       "tier": "major",
-      "lat": 33.800364,
-      "lon": -84.388927,
-      "z_rel": 38.0
+      "lat": 33.803702,
+      "lon": -84.383864,
+      "z_rel": 22.7
+    },
+    {
+      "id": "ga-10-major-0",
+      "kind": "state",
+      "ref": "10",
+      "label": "GA 10",
+      "name": "Memorial Drive",
+      "tier": "major",
+      "lat": 33.813426,
+      "lon": -84.178383,
+      "z_rel": 93.5
+    },
+    {
+      "id": "ga-141-major-0",
+      "kind": "state",
+      "ref": "141",
+      "label": "GA 141",
+      "name": "Peachtree Industrial Boulevard",
+      "tier": "major",
+      "lat": 33.922498,
+      "lon": -84.282212,
+      "z_rel": 82.0
     },
     {
       "id": "i-75-85-detail-0",
@@ -603,9 +804,9 @@
       "label": "I-75/85",
       "name": "Downtown Connector",
       "tier": "detail",
-      "lat": 33.77006,
-      "lon": -84.390311,
-      "z_rel": 71.7
+      "lat": 33.742744,
+      "lon": -84.391613,
+      "z_rel": 73.1
     },
     {
       "id": "i-75-85-detail-2",
@@ -614,9 +815,130 @@
       "label": "I-75/85",
       "name": "Downtown Connector",
       "tier": "detail",
+      "lat": 33.77006,
+      "lon": -84.390311,
+      "z_rel": 71.7
+    },
+    {
+      "id": "i-75-85-detail-3",
+      "kind": "interstate",
+      "ref": "75/85",
+      "label": "I-75/85",
+      "name": "Downtown Connector",
+      "tier": "detail",
       "lat": 33.784397,
       "lon": -84.391105,
       "z_rel": 56.1
+    },
+    {
+      "id": "i-20-detail-0",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.775885,
+      "lon": -84.590108,
+      "z_rel": 91.9
+    },
+    {
+      "id": "i-20-detail-1",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.772764,
+      "lon": -84.551437,
+      "z_rel": 26.2
+    },
+    {
+      "id": "i-20-detail-2",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.765357,
+      "lon": -84.511897,
+      "z_rel": 64.3
+    },
+    {
+      "id": "i-20-detail-3",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.758421,
+      "lon": -84.473109,
+      "z_rel": 68.4
+    },
+    {
+      "id": "i-20-detail-4",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.74695,
+      "lon": -84.436295,
+      "z_rel": 81.9
+    },
+    {
+      "id": "i-20-detail-5",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.745059,
+      "lon": -84.398066,
+      "z_rel": 91.1
+    },
+    {
+      "id": "i-20-detail-6",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.743598,
+      "lon": -84.357583,
+      "z_rel": 75.9
+    },
+    {
+      "id": "i-20-detail-7",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.733724,
+      "lon": -84.322914,
+      "z_rel": 61.5
+    },
+    {
+      "id": "i-20-detail-8",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.714466,
+      "lon": -84.296474,
+      "z_rel": 54.5
+    },
+    {
+      "id": "i-20-detail-9",
+      "kind": "interstate",
+      "ref": "20",
+      "label": "I-20",
+      "name": "Ralph David Abernathy Freeway",
+      "tier": "detail",
+      "lat": 33.716374,
+      "lon": -84.256661,
+      "z_rel": 61.2
     },
     {
       "id": "i-85-detail-0",
@@ -647,9 +969,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.884032,
-      "lon": -84.26871,
-      "z_rel": 60.9
+      "lat": 33.620446,
+      "lon": -84.469806,
+      "z_rel": 88.1
     },
     {
       "id": "i-85-detail-3",
@@ -658,9 +980,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.857666,
-      "lon": -84.294177,
-      "z_rel": 72.8
+      "lat": 33.888327,
+      "lon": -84.264822,
+      "z_rel": 58.7
     },
     {
       "id": "i-85-detail-4",
@@ -669,9 +991,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.837317,
-      "lon": -84.324374,
-      "z_rel": 49.0
+      "lat": 33.862434,
+      "lon": -84.291169,
+      "z_rel": 64.8
     },
     {
       "id": "i-85-detail-5",
@@ -680,9 +1002,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.821528,
-      "lon": -84.360299,
-      "z_rel": 38.1
+      "lat": 33.839188,
+      "lon": -84.320654,
+      "z_rel": 55.5
     },
     {
       "id": "i-85-detail-6",
@@ -691,86 +1013,9 @@
       "label": "I-85",
       "name": "Northeast Expressway",
       "tier": "detail",
-      "lat": 33.79554,
-      "lon": -84.393485,
-      "z_rel": 46.7
-    },
-    {
-      "id": "i-20-detail-0",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.762264,
-      "lon": -84.489211,
-      "z_rel": 61.6
-    },
-    {
-      "id": "i-20-detail-1",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.750927,
-      "lon": -84.451664,
-      "z_rel": 94.7
-    },
-    {
-      "id": "i-20-detail-2",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.741424,
-      "lon": -84.413897,
-      "z_rel": 100.4
-    },
-    {
-      "id": "i-20-detail-3",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.743381,
-      "lon": -84.37237,
-      "z_rel": 84.6
-    },
-    {
-      "id": "i-20-detail-4",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.74344,
-      "lon": -84.332156,
-      "z_rel": 62.4
-    },
-    {
-      "id": "i-20-detail-5",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.715184,
-      "lon": -84.306928,
-      "z_rel": 67.2
-    },
-    {
-      "id": "i-20-detail-6",
-      "kind": "interstate",
-      "ref": "20",
-      "label": "I-20",
-      "name": "Ralph David Abernathy Freeway",
-      "tier": "detail",
-      "lat": 33.714629,
-      "lon": -84.266978,
-      "z_rel": 46.6
+      "lat": 33.799992,
+      "lon": -84.390832,
+      "z_rel": 37.4
     },
     {
       "id": "i-75-detail-0",
@@ -779,9 +1024,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.879352,
-      "lon": -84.451571,
-      "z_rel": 39.2
+      "lat": 33.880195,
+      "lon": -84.452347,
+      "z_rel": 43.4
     },
     {
       "id": "i-75-detail-1",
@@ -790,9 +1035,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.85028,
-      "lon": -84.430993,
-      "z_rel": 33.8
+      "lat": 33.851344,
+      "lon": -84.431015,
+      "z_rel": 33.2
     },
     {
       "id": "i-75-detail-2",
@@ -801,9 +1046,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.817188,
-      "lon": -84.422073,
-      "z_rel": 31.5
+      "lat": 33.81822,
+      "lon": -84.422359,
+      "z_rel": 20.8
     },
     {
       "id": "i-75-detail-3",
@@ -812,9 +1057,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.635989,
-      "lon": -84.401314,
-      "z_rel": 56.6
+      "lat": 33.794758,
+      "lon": -84.393853,
+      "z_rel": 39.0
     },
     {
       "id": "i-75-detail-4",
@@ -823,9 +1068,9 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.665702,
-      "lon": -84.396599,
-      "z_rel": 58.9
+      "lat": 33.597851,
+      "lon": -84.389658,
+      "z_rel": 42.9
     },
     {
       "id": "i-75-detail-5",
@@ -834,9 +1079,31 @@
       "label": "I-75",
       "name": "Horace E Tate Freeway",
       "tier": "detail",
-      "lat": 33.679969,
-      "lon": -84.398347,
-      "z_rel": 47.5
+      "lat": 33.630537,
+      "lon": -84.400649,
+      "z_rel": 55.3
+    },
+    {
+      "id": "i-75-detail-6",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.663918,
+      "lon": -84.395915,
+      "z_rel": 59.7
+    },
+    {
+      "id": "i-75-detail-7",
+      "kind": "interstate",
+      "ref": "75",
+      "label": "I-75",
+      "name": "Horace E Tate Freeway",
+      "tier": "detail",
+      "lat": 33.678112,
+      "lon": -84.398041,
+      "z_rel": 56.7
     },
     {
       "id": "i-285-detail-0",
@@ -845,9 +1112,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.855615,
-      "lon": -84.483077,
-      "z_rel": 81.7
+      "lat": 33.711792,
+      "lon": -84.499315,
+      "z_rel": 35.1
     },
     {
       "id": "i-285-detail-1",
@@ -856,9 +1123,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.823433,
-      "lon": -84.491511,
-      "z_rel": 39.9
+      "lat": 33.677984,
+      "lon": -84.499278,
+      "z_rel": 51.6
     },
     {
       "id": "i-285-detail-2",
@@ -867,9 +1134,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.78831,
-      "lon": -84.491831,
-      "z_rel": 37.4
+      "lat": 33.643907,
+      "lon": -84.496631,
+      "z_rel": 64.3
     },
     {
       "id": "i-285-detail-3",
@@ -878,9 +1145,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.774923,
-      "lon": -84.496203,
-      "z_rel": 24.8
+      "lat": 33.619767,
+      "lon": -84.431271,
+      "z_rel": 62.5
     },
     {
       "id": "i-285-detail-4",
@@ -889,9 +1156,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.743403,
-      "lon": -84.499136,
-      "z_rel": 39.1
+      "lat": 33.631025,
+      "lon": -84.393137,
+      "z_rel": 71.2
     },
     {
       "id": "i-285-detail-5",
@@ -900,8 +1167,8 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.710154,
-      "lon": -84.498531,
+      "lat": 33.654251,
+      "lon": -84.36543,
       "z_rel": 37.3
     },
     {
@@ -911,9 +1178,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.695991,
-      "lon": -84.499826,
-      "z_rel": 52.9
+      "lat": 33.674262,
+      "lon": -84.325161,
+      "z_rel": 39.2
     },
     {
       "id": "i-285-detail-7",
@@ -922,9 +1189,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.698836,
-      "lon": -84.277213,
-      "z_rel": 24.0
+      "lat": 33.691251,
+      "lon": -84.297575,
+      "z_rel": 21.8
     },
     {
       "id": "i-285-detail-8",
@@ -933,9 +1200,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.682157,
-      "lon": -84.312421,
-      "z_rel": 18.6
+      "lat": 33.698902,
+      "lon": -84.258583,
+      "z_rel": 21.4
     },
     {
       "id": "i-285-detail-9",
@@ -944,9 +1211,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.664876,
-      "lon": -84.347536,
-      "z_rel": 67.6
+      "lat": 33.708536,
+      "lon": -84.246871,
+      "z_rel": 46.6
     },
     {
       "id": "i-285-detail-10",
@@ -955,9 +1222,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.641382,
-      "lon": -84.375611,
-      "z_rel": 42.1
+      "lat": 33.740724,
+      "lon": -84.230491,
+      "z_rel": 64.7
     },
     {
       "id": "i-285-detail-11",
@@ -966,9 +1233,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.63062,
-      "lon": -84.413016,
-      "z_rel": 66.4
+      "lat": 33.774123,
+      "lon": -84.235642,
+      "z_rel": 61.4
     },
     {
       "id": "i-285-detail-12",
@@ -977,9 +1244,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.912307,
-      "lon": -84.383889,
-      "z_rel": 74.5
+      "lat": 33.806355,
+      "lon": -84.250507,
+      "z_rel": 76.7
     },
     {
       "id": "i-285-detail-13",
@@ -988,9 +1255,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.916127,
-      "lon": -84.344585,
-      "z_rel": 68.4
+      "lat": 33.839734,
+      "lon": -84.248051,
+      "z_rel": 95.8
     },
     {
       "id": "i-285-detail-14",
@@ -999,9 +1266,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.900587,
-      "lon": -84.270529,
-      "z_rel": 89.6
+      "lat": 33.873648,
+      "lon": -84.249707,
+      "z_rel": 70.4
     },
     {
       "id": "i-285-detail-15",
@@ -1010,9 +1277,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.866468,
-      "lon": -84.249095,
-      "z_rel": 66.3
+      "lat": 33.887244,
+      "lon": -84.253239,
+      "z_rel": 69.5
     },
     {
       "id": "i-285-detail-16",
@@ -1021,9 +1288,9 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.832962,
-      "lon": -84.251096,
-      "z_rel": 97.4
+      "lat": 33.9075,
+      "lon": -84.280709,
+      "z_rel": 93.8
     },
     {
       "id": "i-285-detail-17",
@@ -1032,9 +1299,119 @@
       "label": "I-285",
       "name": "Atlanta Bypass / The Perimeter",
       "tier": "detail",
-      "lat": 33.799055,
-      "lon": -84.249621,
-      "z_rel": 90.4
+      "lat": 33.920293,
+      "lon": -84.315316,
+      "z_rel": 84.0
+    },
+    {
+      "id": "i-285-detail-18",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.912751,
+      "lon": -84.354741,
+      "z_rel": 82.0
+    },
+    {
+      "id": "i-285-detail-19",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.91353,
+      "lon": -84.39485,
+      "z_rel": 92.8
+    },
+    {
+      "id": "i-285-detail-20",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.906917,
+      "lon": -84.431397,
+      "z_rel": 40.4
+    },
+    {
+      "id": "i-285-detail-21",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.900036,
+      "lon": -84.446501,
+      "z_rel": 38.5
+    },
+    {
+      "id": "i-285-detail-22",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.867849,
+      "lon": -84.478111,
+      "z_rel": 87.3
+    },
+    {
+      "id": "i-285-detail-23",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.834959,
+      "lon": -84.486573,
+      "z_rel": 43.1
+    },
+    {
+      "id": "i-285-detail-24",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.803219,
+      "lon": -84.491109,
+      "z_rel": 15.2
+    },
+    {
+      "id": "i-285-detail-25",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.769932,
+      "lon": -84.495248,
+      "z_rel": 24.6
+    },
+    {
+      "id": "i-285-detail-26",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.755752,
+      "lon": -84.494645,
+      "z_rel": 41.1
+    },
+    {
+      "id": "i-285-detail-27",
+      "kind": "interstate",
+      "ref": "285",
+      "label": "I-285",
+      "name": "Atlanta Bypass / The Perimeter",
+      "tier": "detail",
+      "lat": 33.741946,
+      "lon": -84.499567,
+      "z_rel": 41.7
     },
     {
       "id": "i-675-detail-0",
@@ -1043,9 +1420,20 @@
       "label": "I-675",
       "name": "Terrell Starr Parkway",
       "tier": "detail",
-      "lat": 33.646985,
-      "lon": -84.317883,
-      "z_rel": 25.9
+      "lat": 33.654116,
+      "lon": -84.324295,
+      "z_rel": 46.9
+    },
+    {
+      "id": "i-675-detail-1",
+      "kind": "interstate",
+      "ref": "675",
+      "label": "I-675",
+      "name": "Terrell Starr Parkway",
+      "tier": "detail",
+      "lat": 33.64286,
+      "lon": -84.313706,
+      "z_rel": 28.6
     },
     {
       "id": "us-78-detail-0",
@@ -1054,9 +1442,53 @@
       "label": "US 78",
       "name": "Stone Mountain Freeway",
       "tier": "detail",
-      "lat": 33.81956,
-      "lon": -84.244446,
-      "z_rel": 80.1
+      "lat": 33.82963,
+      "lon": -84.179543,
+      "z_rel": 90.0
+    },
+    {
+      "id": "us-78-detail-1",
+      "kind": "us",
+      "ref": "78",
+      "label": "US 78",
+      "name": "Stone Mountain Freeway",
+      "tier": "detail",
+      "lat": 33.833546,
+      "lon": -84.216771,
+      "z_rel": 100.2
+    },
+    {
+      "id": "us-78-detail-2",
+      "kind": "us",
+      "ref": "78",
+      "label": "US 78",
+      "name": "Stone Mountain Freeway",
+      "tier": "detail",
+      "lat": 33.815777,
+      "lon": -84.251838,
+      "z_rel": 85.8
+    },
+    {
+      "id": "us-19-detail-0",
+      "kind": "us",
+      "ref": "19",
+      "label": "US 19",
+      "name": "Turner McDonald Parkway",
+      "tier": "detail",
+      "lat": 33.965301,
+      "lon": -84.350509,
+      "z_rel": 100.1
+    },
+    {
+      "id": "us-19-detail-1",
+      "kind": "us",
+      "ref": "19",
+      "label": "US 19",
+      "name": "Turner McDonald Parkway",
+      "tier": "detail",
+      "lat": 33.926322,
+      "lon": -84.357429,
+      "z_rel": 101.8
     },
     {
       "id": "ga-400-detail-0",
@@ -1065,9 +1497,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "detail",
-      "lat": 33.830085,
-      "lon": -84.36032,
-      "z_rel": 57.3
+      "lat": 33.835427,
+      "lon": -84.359445,
+      "z_rel": 51.5
     },
     {
       "id": "ga-400-detail-1",
@@ -1076,9 +1508,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "detail",
-      "lat": 33.863035,
-      "lon": -84.369068,
-      "z_rel": 59.4
+      "lat": 33.868168,
+      "lon": -84.36719,
+      "z_rel": 65.4
     },
     {
       "id": "ga-400-detail-2",
@@ -1087,9 +1519,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "detail",
-      "lat": 33.896195,
-      "lon": -84.36335,
-      "z_rel": 70.2
+      "lat": 33.90107,
+      "lon": -84.360539,
+      "z_rel": 80.8
     },
     {
       "id": "ga-400-detail-3",
@@ -1098,9 +1530,9 @@
       "label": "GA 400",
       "name": "T Harvey Mathis Parkway",
       "tier": "detail",
-      "lat": 33.916601,
-      "lon": -84.357819,
-      "z_rel": 77.4
+      "lat": 33.93463,
+      "lon": -84.35785,
+      "z_rel": 106.4
     },
     {
       "id": "ga-166-detail-0",
@@ -1109,9 +1541,9 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "detail",
-      "lat": 33.698048,
-      "lon": -84.39867,
-      "z_rel": 77.6
+      "lat": 33.698132,
+      "lon": -84.398521,
+      "z_rel": 77.3
     },
     {
       "id": "ga-166-detail-1",
@@ -1120,9 +1552,9 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "detail",
-      "lat": 33.699565,
-      "lon": -84.438571,
-      "z_rel": 80.6
+      "lat": 33.699634,
+      "lon": -84.438535,
+      "z_rel": 81.1
     },
     {
       "id": "ga-166-detail-2",
@@ -1131,8 +1563,8 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "detail",
-      "lat": 33.697857,
-      "lon": -84.478159,
+      "lat": 33.69794,
+      "lon": -84.478156,
       "z_rel": 56.7
     },
     {
@@ -1142,9 +1574,9 @@
       "label": "GA 166",
       "name": "Langford Parkway",
       "tier": "detail",
-      "lat": 33.690628,
-      "lon": -84.492199,
-      "z_rel": 69.5
+      "lat": 33.690698,
+      "lon": -84.492246,
+      "z_rel": 69.7
     },
     {
       "id": "ga-13-detail-0",
@@ -1153,9 +1585,9 @@
       "label": "GA 13",
       "name": "Buford-Spring Connector",
       "tier": "detail",
-      "lat": 33.812398,
-      "lon": -84.367853,
-      "z_rel": 38.9
+      "lat": 33.815936,
+      "lon": -84.36297,
+      "z_rel": 31.9
     }
   ]
 }

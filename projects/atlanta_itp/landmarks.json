@@ -3377,9 +3377,9 @@
     "id": "stone-mountain",
     "name": "Stone Mountain",
     "category": "landmark",
-    "lon": -84.1452,
-    "lat": 33.80549,
-    "z_offset_m": 16.0,
+    "lon": -84.1475,
+    "lat": 33.8045,
+    "z_offset_m": 10.0,
     "flagship": true,
     "description": "Iconic 1,686-foot exposed quartz monzonite dome rising 825 feet above the Piedmont plain, crowned by the Summit Skyride pavilion."
   },

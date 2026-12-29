@@ -86,8 +86,8 @@
 
 ---
 
-## Milestone 7 *(Complete — 100% Atlanta ITP Live)* — Atlanta Inside-the-Perimeter (I-285) Master Grid & Expansion
-**Goal**: Upgrade the tiling and GIS architecture to an immutable `64×64` (`32.77 km × 32.77 km`, `z0–z8`, `ligne_claire` only) master grid of `8×8` sectors clipped to I-285 (+500 m buffer, expandable outside later without re-rendering), starting with Sector 1 (**Downtown + Midtown**) and expanding outward ring-by-ring.
+## Milestone 7 *(Complete — 56 Sectors / 3,127-Cell Solid Rectangle Live)* — Atlanta Master Grid & Expansion
+**Goal**: Upgrade the tiling and GIS architecture to an immutable `64×64` (`32.77 km × 32.77 km`, `z0–z9`, `ligne_claire` only) master grid of `8×8` sectors clipped to I-285 and expanded to a solid `59×53` zero-void rectangle (`3,127` cells / `56` sectors).
 
 - [x] **7A — ITP Master-Grid Engine, Style Cleanup & Neighborhood Labels**:
   - Lock immutable Atlanta ITP global frame (`world_span_m: 32768`, `grid_n: 64`, fixed `origin_utm` & elevation baseline) + I-285 skip-list clip mask (`projects/atlanta_itp/`).
@@ -100,6 +100,10 @@
 - [x] **7C — Ring-by-Ring ITP Rollout & Drop-In Hero Models**:
   - Completed **46 / 46** Atlanta ITP sectors (**2,022 / 2,022** active ITP cells = **100.0% ITP**, `172,617` JPGs, `2,573.71 MB` PMTiles v3, `1,184,839` mapped buildings, `354` live landmarks w/ `20` flagships, `4,893` named buildings, `333` major roads, `24` neighborhoods, `104` highway shields, `20,619` live traffic lanes) — live at **`https://minicities.net`**.
   - Optional drop-in custom `.glb` / `heroes.json` landmark models (Fox Theatre, Bank of America spire, High Museum) remain supported anytime by re-rendering only touched cells (`--cells` + `--stitch-only`).
+- [x] **7D — Rectangular Fill (Solid `59×53` / `3,127` Cells / `56` Sectors)**:
+  - Replaced the approximated I-285 mask with exact 196-vertex Overture I-285 (`i285_mask.geojson`, `647.63 km²`) and added `rect_bounds_mask.geojson` (`tx=0..58 × ty=10..62 = 3,127` cells, `mask_buffer_m: 0.0`), zero-void cover `minZoom` + tight `maxBounds` (`maxBoundsViscosity: 1.0`), and `rendered_bounds_px` traffic clipping (`?v=5.2`–`?v=5.3`).
+  - Phase 1 rendered `666` zero-prep cells across `25` prepped sectors (sealing real I-285); Phase 2 added `GA_Central_6_2018` LiDAR for `s_0_7`, curated `+44` landmarks (Stone Mountain, Six Flags, Sweetwater Creek State Park), and rendered `439` cells across `10` new corner sectors (`46 → 56` traffic sectors).
+  - Final live build: **`3,127 / 4,096` cells** (`266,892` JPGs, `z0–z9`, `~3.91 GB` PMTiles v3), **`1,612,950` mapped buildings** (`15,524` parts), **`403` live landmarks** (`23` flagships), **`5,773` named buildings**, **`343` major roads**, **`24` neighborhoods**, **`143` highway shields**, and **`23,324` live traffic lanes**.
 
 ---
 

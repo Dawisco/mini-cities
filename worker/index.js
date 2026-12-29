@@ -61,10 +61,13 @@ function getCityConfig(cityId) {
 
 const TTL = {
   transit: 15,
+  transitNegative: 30,
   rail: 10,
+  railNegative: 30,
   aircraft: 30,
   aircraftUnavailable: 120,
   weather: 300,
+  weatherNegative: 60,
   nwsPoints: 86400,
 };
 
@@ -76,7 +79,7 @@ const MAX_STALE = {
   nwsPoints: 86400 * 7,
 };
 
-const inflightByKey = new Map();
+const MAX_UPSTREAM_BYTES = 5 * 1024 * 1024;
 
 const DEFAULT_NWS_UA = "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)";
 const DEFAULT_SITE_ORIGIN = "https://minicities.net";
@@ -136,12 +139,137 @@ function jsonResponse(request, env, status, payload) {
   });
 }
 
-async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
+function assertNwsUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl));
+  } catch (_) {
+    throw new Error("Upstream invalid NWS URL");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "api.weather.gov") {
+    throw new Error("Upstream rejected non-NWS URL host");
+  }
+  return parsed.toString();
+}
+
+async function readResponseBytesWithLimit(resp, url, maxBytes = MAX_UPSTREAM_BYTES) {
+  const clRaw = resp.headers.get("Content-Length");
+  if (clRaw !== null && clRaw.trim() !== "") {
+    const cl = Number(clRaw);
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      if (resp.body) {
+        try {
+          await resp.body.cancel();
+        } catch (_) {}
+      }
+      throw new Error(`Upstream response too large for ${sanitizeErrorText(url)}`);
+    }
+  }
+  if (!resp.body) {
+    const ab = await resp.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new Error(`Upstream response too large for ${sanitizeErrorText(url)}`);
+    }
+    return new Uint8Array(ab);
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch (_) {}
+        throw new Error(`Upstream response exceeded size limit for ${sanitizeErrorText(url)}`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher, opts = {}) {
   const cache = caches.default;
+  const negTtlSec = opts && typeof opts.negTtlSec === "number" ? opts.negTtlSec : 0;
   const syntheticReq = new Request(`${CACHE_BASE}/${encodeURIComponent(cacheKey)}`, {
     method: "GET",
   });
+  const negReq =
+    negTtlSec > 0
+      ? new Request(`${CACHE_BASE}/${encodeURIComponent(`neg:${cacheKey}`)}`, {
+          method: "GET",
+        })
+      : null;
   const nowSec = Date.now() / 1000;
+
+  async function readNegativeHit() {
+    if (!negReq) return null;
+    try {
+      const hit = await cache.match(negReq);
+      if (!hit) return null;
+      const entry = await hit.json();
+      if (entry && typeof entry.fetchedAt === "number" && nowSec - entry.fetchedAt < negTtlSec) {
+        return entry;
+      }
+    } catch (err) {
+      logError(`cache.match(neg:${cacheKey})`, err);
+    }
+    return null;
+  }
+
+  async function putNegativeCache(awaitPut) {
+    if (!negReq) return;
+    const negResp = new Response(JSON.stringify({ fetchedAt: Date.now() / 1000 }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${Math.max(1, Math.floor(negTtlSec))}`,
+      },
+    });
+    const putPromise = cache.put(negReq, negResp).catch((err) => {
+      logError(`cache.put(neg:${cacheKey})`, err);
+    });
+    if (awaitPut) {
+      await putPromise;
+    } else {
+      ctx.waitUntil(putPromise);
+    }
+  }
+
+  async function refreshAndStore(awaitPut) {
+    const fresh = await fetcher();
+    const fetchedAt = Date.now() / 1000;
+    const envelope = JSON.stringify({ fetchedAt, payload: fresh });
+    const cacheResp = new Response(envelope, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${Math.max(ttlSec, Math.floor(maxStaleSec))}`,
+      },
+    });
+    const putPromise = cache.put(syntheticReq, cacheResp).catch((err) => {
+      logError(`cache.put(${cacheKey})`, err);
+    });
+    if (awaitPut) {
+      await putPromise;
+    } else {
+      ctx.waitUntil(putPromise);
+    }
+    return { payload: fresh, fetchedAt };
+  }
 
   let staleEntry = null;
   try {
@@ -160,7 +288,7 @@ async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
           };
         }
         if (age <= maxStaleSec) {
-          staleEntry = entry;
+          staleEntry = { entry, age };
         }
       }
     }
@@ -168,36 +296,43 @@ async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
     logError(`cache.match(${cacheKey})`, err);
   }
 
-  let inflight = inflightByKey.get(cacheKey);
-  if (!inflight) {
-    inflight = (async () => {
-      const fresh = await fetcher();
-      const fetchedAt = Date.now() / 1000;
-      const envelope = JSON.stringify({ fetchedAt, payload: fresh });
-      const cacheResp = new Response(envelope, {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": `public, max-age=${Math.max(ttlSec, Math.floor(maxStaleSec))}`,
-        },
-      });
-      ctx.waitUntil(
-        cache.put(syntheticReq, cacheResp).catch((err) => {
-          logError(`cache.put(${cacheKey})`, err);
-        })
-      );
-      return { payload: fresh, fetchedAt };
-    })();
-    inflightByKey.set(cacheKey, inflight);
-    inflight.finally(() => {
-      if (inflightByKey.get(cacheKey) === inflight) {
-        inflightByKey.delete(cacheKey);
-      }
-    });
+  if (staleEntry) {
+    const negHit = await readNegativeHit();
+    if (negHit) {
+      return {
+        payload: staleEntry.entry.payload,
+        cached: true,
+        stale: true,
+        fetchedAt: staleEntry.entry.fetchedAt,
+        warning: "Upstream feed temporarily unavailable; showing cached data",
+      };
+    }
+    ctx.waitUntil(
+      refreshAndStore(true).catch(async (err) => {
+        logError(`cachedFetch.swr(${cacheKey})`, err);
+        await putNegativeCache(true);
+      })
+    );
+    const isVisiblyStale = staleEntry.age > Math.max(ttlSec * 2, ttlSec + 30);
+    return {
+      payload: staleEntry.entry.payload,
+      cached: true,
+      stale: isVisiblyStale,
+      fetchedAt: staleEntry.entry.fetchedAt,
+      warning: null,
+    };
+  }
+
+  const negHit = await readNegativeHit();
+  if (negHit) {
+    const negErr = new Error("Upstream feed temporarily unavailable (cached)");
+    negErr.fromNegativeCache = true;
+    negErr.fetchedAt = negHit.fetchedAt;
+    throw negErr;
   }
 
   try {
-    const result = await inflight;
+    const result = await refreshAndStore(false);
     return {
       payload: result.payload,
       cached: false,
@@ -207,20 +342,12 @@ async function cachedFetch(ctx, cacheKey, ttlSec, maxStaleSec, fetcher) {
     };
   } catch (err) {
     logError(`cachedFetch(${cacheKey})`, err);
-    if (staleEntry) {
-      return {
-        payload: staleEntry.payload,
-        cached: true,
-        stale: true,
-        fetchedAt: staleEntry.fetchedAt,
-        warning: "Upstream feed temporarily unavailable; showing cached data",
-      };
-    }
+    await putNegativeCache(false);
     throw err;
   }
 }
 
-async function fetchBytes(url, headers = {}, timeoutMs = 8000) {
+async function fetchBytes(url, headers = {}, timeoutMs = 8000, maxBytes = MAX_UPSTREAM_BYTES) {
   const resp = await fetch(url, {
     method: "GET",
     headers,
@@ -229,11 +356,10 @@ async function fetchBytes(url, headers = {}, timeoutMs = 8000) {
   if (!resp.ok) {
     throw new Error(`Upstream HTTP ${resp.status} for ${sanitizeErrorText(url)}`);
   }
-  const ab = await resp.arrayBuffer();
-  return new Uint8Array(ab);
+  return await readResponseBytesWithLimit(resp, url, maxBytes);
 }
 
-async function fetchJson(url, headers = {}, timeoutMs = 8000) {
+async function fetchJson(url, headers = {}, timeoutMs = 8000, maxBytes = MAX_UPSTREAM_BYTES) {
   const resp = await fetch(url, {
     method: "GET",
     headers,
@@ -242,7 +368,8 @@ async function fetchJson(url, headers = {}, timeoutMs = 8000) {
   if (!resp.ok) {
     throw new Error(`Upstream HTTP ${resp.status} for ${sanitizeErrorText(url)}`);
   }
-  return resp.json();
+  const bytes = await readResponseBytesWithLimit(resp, url, maxBytes);
+  return JSON.parse(textDecoder.decode(bytes));
 }
 
 /* ---------------- Zero-dependency Protobuf wire decoder ---------------- */
@@ -871,14 +998,22 @@ async function handleTransit(ctx, env, cityId, scope) {
     async () => {
       const rawPb = await fetchBytes(transitCfg.vehiclesUrl, {}, 8000);
       return decodeGtfsRtVehicles(rawPb);
-    }
+    },
+    { negTtlSec: TTL.transitNegative }
   );
 
   const tripUpdatesPromise = transitCfg.tripUpdatesUrl
-    ? cachedFetch(ctx, `tripupdates:${cityId}`, TTL.transit, MAX_STALE.transit, async () => {
-        const rawTu = await fetchBytes(transitCfg.tripUpdatesUrl, {}, 8000);
-        return decodeGtfsRtTripUpdates(rawTu);
-      }).catch(() => null)
+    ? cachedFetch(
+        ctx,
+        `tripupdates:${cityId}`,
+        TTL.transit,
+        MAX_STALE.transit,
+        async () => {
+          const rawTu = await fetchBytes(transitCfg.tripUpdatesUrl, {}, 8000);
+          return decodeGtfsRtTripUpdates(rawTu);
+        },
+        { negTtlSec: TTL.transitNegative }
+      ).catch(() => null)
     : Promise.resolve(null);
 
   const railCfg = transitCfg.rail || null;
@@ -886,10 +1021,17 @@ async function handleTransit(ctx, env, cityId, scope) {
   const apiKey = apiKeyEnv && env && env[apiKeyEnv] ? String(env[apiKeyEnv]).trim() : "";
   const railConfigured = Boolean(railCfg && railCfg.url && apiKey);
   const railPromise = railConfigured
-    ? cachedFetch(ctx, `rail:${cityId}`, TTL.rail, MAX_STALE.rail, async () => {
-        const arrivals = await fetchMartaRail(railCfg.url, apiKey);
-        return { arrivals };
-      }).catch((err) => {
+    ? cachedFetch(
+        ctx,
+        `rail:${cityId}`,
+        TTL.rail,
+        MAX_STALE.rail,
+        async () => {
+          const arrivals = await fetchMartaRail(railCfg.url, apiKey);
+          return { arrivals };
+        },
+        { negTtlSec: TTL.railNegative }
+      ).catch((err) => {
         logError(`rail(${cityId})`, err);
         return { error: true };
       })
@@ -1123,38 +1265,6 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
     },
   ];
 
-  const negCacheReq = new Request(
-    `${CACHE_BASE}/${encodeURIComponent(`aircraft_neg:${cityId}:${radInt}`)}`,
-    { method: "GET" }
-  );
-  try {
-    const negHit = await caches.default.match(negCacheReq);
-    if (negHit) {
-      const negEntry = await negHit.json();
-      const nowSec = Date.now() / 1000;
-      if (negEntry && typeof negEntry.fetchedAt === "number" && nowSec - negEntry.fetchedAt < TTL.aircraftUnavailable) {
-        return [
-          200,
-          {
-            ok: true,
-            city: cityId,
-            source: "unavailable",
-            unavailable: true,
-            fetched_at: Math.floor(negEntry.fetchedAt),
-            cached: true,
-            stale: false,
-            radius_nm: radInt,
-            count: 0,
-            aircraft: [],
-            warning: "Live ADS-B feed temporarily unavailable",
-          },
-        ];
-      }
-    }
-  } catch (err) {
-    logError(`cache.match(aircraft_neg:${cityId}:${radInt})`, err);
-  }
-
   let res;
   try {
     res = await cachedFetch(
@@ -1174,22 +1284,13 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
           }
         }
         throw lastErr || new Error("Upstream aircraft providers unavailable");
-      }
-    );
-  } catch (_) {
-    const fetchedAt = Date.now() / 1000;
-    const negResp = new Response(JSON.stringify({ fetchedAt }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": `public, max-age=${TTL.aircraftUnavailable}`,
       },
-    });
-    ctx.waitUntil(
-      caches.default.put(negCacheReq, negResp).catch((putErr) => {
-        logError(`cache.put(aircraft_neg:${cityId}:${radInt})`, putErr);
-      })
+      { negTtlSec: TTL.aircraftUnavailable }
     );
+  } catch (err) {
+    const fromNeg = Boolean(err && err.fromNegativeCache);
+    const fetchedAt =
+      fromNeg && typeof err.fetchedAt === "number" ? err.fetchedAt : Date.now() / 1000;
     return [
       200,
       {
@@ -1198,7 +1299,7 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
         source: "unavailable",
         unavailable: true,
         fetched_at: Math.floor(fetchedAt),
-        cached: false,
+        cached: fromNeg,
         stale: false,
         radius_nm: radInt,
         count: 0,
@@ -1272,7 +1373,7 @@ async function handleWeather(ctx, env, cityId) {
       const props = pts.properties || {};
       const stations = [];
       if (props.observationStations) {
-        const stJson = await fetchJson(props.observationStations, nwsHeaders, 8000);
+        const stJson = await fetchJson(assertNwsUrl(props.observationStations), nwsHeaders, 8000);
         for (const feat of (stJson.features || []).slice(0, 3)) {
           const sp = feat.properties || {};
           const sid = String(sp.stationIdentifier || "").trim();
@@ -1282,34 +1383,56 @@ async function handleWeather(ctx, env, cityId) {
         }
       }
       return {
-        forecast_hourly_url: props.forecastHourly || null,
+        forecast_hourly_url: props.forecastHourly ? assertNwsUrl(props.forecastHourly) : null,
         stations,
       };
-    }
+    },
+    { negTtlSec: TTL.weatherNegative }
   );
 
   const ptsMeta = ptsRes.payload;
-  const wRes = await cachedFetch(ctx, `weather:${cityId}`, TTL.weather, MAX_STALE.weather, async () => {
-    let hourlyPeriod = {};
-    if (ptsMeta.forecast_hourly_url) {
-      const fhJson = await fetchJson(ptsMeta.forecast_hourly_url, nwsHeaders, 8000);
-      const periods = (fhJson.properties && fhJson.properties.periods) || [];
-      if (periods.length > 0) hourlyPeriod = periods[0];
-    }
-
-    let chosenStation = null;
-    let chosenObs = null;
-    let fallbackStation = null;
-    let fallbackObs = null;
-
-    for (const st of ptsMeta.stations || []) {
-      try {
-        const obsJson = await fetchJson(
+  const wRes = await cachedFetch(
+    ctx,
+    `weather:${cityId}`,
+    TTL.weather,
+    MAX_STALE.weather,
+    async () => {
+      const hourlyPromise = ptsMeta.forecast_hourly_url
+        ? fetchJson(assertNwsUrl(ptsMeta.forecast_hourly_url), nwsHeaders, 8000)
+        : Promise.resolve(null);
+      const stationList = ptsMeta.stations || [];
+      const stationPromises = stationList.map((st) =>
+        fetchJson(
           `https://api.weather.gov/stations/${encodeURIComponent(st.id)}/observations/latest`,
           nwsHeaders,
           6000
-        );
-        const oprops = obsJson.properties || {};
+        ).then((obsJson) => ({ st, obsJson }))
+      );
+      const [hourlyOutcome, ...stationOutcomes] = await Promise.allSettled([
+        hourlyPromise,
+        ...stationPromises,
+      ]);
+
+      let hourlyPeriod = {};
+      if (hourlyOutcome.status === "fulfilled" && hourlyOutcome.value) {
+        const periods = (hourlyOutcome.value.properties && hourlyOutcome.value.properties.periods) || [];
+        if (periods.length > 0) hourlyPeriod = periods[0];
+      }
+      const hourlyOk = Boolean(
+        hourlyOutcome.status === "fulfilled" &&
+          hourlyPeriod &&
+          Object.keys(hourlyPeriod).length > 0
+      );
+
+      let chosenStation = null;
+      let chosenObs = null;
+      let fallbackStation = null;
+      let fallbackObs = null;
+
+      for (const outcome of stationOutcomes) {
+        if (outcome.status !== "fulfilled" || !outcome.value) continue;
+        const { st, obsJson } = outcome.value;
+        const oprops = (obsJson && obsJson.properties) || {};
         const tempVal = toFiniteFloat(oprops.temperature && oprops.temperature.value);
         const desc = String(oprops.textDescription || "").trim();
         if (tempVal !== null && desc) {
@@ -1321,66 +1444,69 @@ async function handleWeather(ctx, env, cityId) {
           fallbackStation = st;
           fallbackObs = oprops;
         }
-      } catch (_) {
-        // Try next station
       }
-    }
 
-    if (!chosenObs && fallbackObs) {
-      chosenStation = fallbackStation;
-      chosenObs = fallbackObs;
-    }
-
-    let tempC = null;
-    let tempF = null;
-    const obsTempC = toFiniteFloat(chosenObs && chosenObs.temperature && chosenObs.temperature.value);
-    if (obsTempC !== null) {
-      tempC = Number(obsTempC.toFixed(1));
-      tempF = Number(((obsTempC * 9) / 5 + 32).toFixed(1));
-    } else {
-      const ht = toFiniteFloat(hourlyPeriod.temperature);
-      const hUnit = String(hourlyPeriod.temperatureUnit || "F").toUpperCase();
-      if (ht !== null && hUnit === "C") {
-        tempC = Number(ht.toFixed(1));
-        tempF = Number(((ht * 9) / 5 + 32).toFixed(1));
-      } else if (ht !== null) {
-        tempF = Number(ht.toFixed(1));
-        tempC = Number((((ht - 32) * 5) / 9).toFixed(1));
+      if (!chosenObs && fallbackObs) {
+        chosenStation = fallbackStation;
+        chosenObs = fallbackObs;
       }
-    }
 
-    const obsDesc = String((chosenObs && chosenObs.textDescription) || "").trim();
-    const hourlyDesc = String(hourlyPeriod.shortForecast || "").trim();
-    const condition = obsDesc || hourlyDesc || "Clear";
-    const category = classifyWeatherCategory(condition);
+      if (!chosenObs && !hourlyOk) {
+        throw new Error("Upstream NWS weather observations and forecast unavailable");
+      }
 
-    const obsWindKmh = toFiniteFloat(chosenObs && chosenObs.windSpeed && chosenObs.windSpeed.value);
-    const windMph =
-      obsWindKmh !== null ? Number((obsWindKmh * 0.621371).toFixed(1)) : parseWindMphStr(hourlyPeriod.windSpeed);
+      let tempC = null;
+      let tempF = null;
+      const obsTempC = toFiniteFloat(chosenObs && chosenObs.temperature && chosenObs.temperature.value);
+      if (obsTempC !== null) {
+        tempC = Number(obsTempC.toFixed(1));
+        tempF = Number(((obsTempC * 9) / 5 + 32).toFixed(1));
+      } else {
+        const ht = toFiniteFloat(hourlyPeriod.temperature);
+        const hUnit = String(hourlyPeriod.temperatureUnit || "F").toUpperCase();
+        if (ht !== null && hUnit === "C") {
+          tempC = Number(ht.toFixed(1));
+          tempF = Number(((ht * 9) / 5 + 32).toFixed(1));
+        } else if (ht !== null) {
+          tempF = Number(ht.toFixed(1));
+          tempC = Number((((ht - 32) * 5) / 9).toFixed(1));
+        }
+      }
 
-    const obsWindDeg = toFiniteFloat(chosenObs && chosenObs.windDirection && chosenObs.windDirection.value);
-    const windDir = obsWindDeg !== null ? Math.round(obsWindDeg) : hourlyPeriod.windDirection || null;
+      const obsDesc = String((chosenObs && chosenObs.textDescription) || "").trim();
+      const hourlyDesc = String(hourlyPeriod.shortForecast || "").trim();
+      const condition = obsDesc || hourlyDesc || "Clear";
+      const category = classifyWeatherCategory(condition);
 
-    const precipProb = toFiniteFloat(
-      hourlyPeriod.probabilityOfPrecipitation && hourlyPeriod.probabilityOfPrecipitation.value
-    );
-    const isDaytime = hourlyPeriod.isDaytime;
-    const observedAt = (chosenObs && chosenObs.timestamp) || hourlyPeriod.startTime || null;
+      const obsWindKmh = toFiniteFloat(chosenObs && chosenObs.windSpeed && chosenObs.windSpeed.value);
+      const windMph =
+        obsWindKmh !== null ? Number((obsWindKmh * 0.621371).toFixed(1)) : parseWindMphStr(hourlyPeriod.windSpeed);
 
-    return {
-      station: chosenStation ? chosenStation.id : null,
-      station_name: chosenStation ? chosenStation.name : null,
-      condition,
-      category,
-      temp_f: tempF,
-      temp_c: tempC,
-      wind_mph: windMph,
-      wind_dir: windDir,
-      precip_prob: precipProb !== null ? Math.round(precipProb) : null,
-      is_daytime: typeof isDaytime === "boolean" ? isDaytime : null,
-      observed_at: observedAt,
-    };
-  });
+      const obsWindDeg = toFiniteFloat(chosenObs && chosenObs.windDirection && chosenObs.windDirection.value);
+      const windDir = obsWindDeg !== null ? Math.round(obsWindDeg) : hourlyPeriod.windDirection || null;
+
+      const precipProb = toFiniteFloat(
+        hourlyPeriod.probabilityOfPrecipitation && hourlyPeriod.probabilityOfPrecipitation.value
+      );
+      const isDaytime = hourlyPeriod.isDaytime;
+      const observedAt = (chosenObs && chosenObs.timestamp) || hourlyPeriod.startTime || null;
+
+      return {
+        station: chosenStation ? chosenStation.id : null,
+        station_name: chosenStation ? chosenStation.name : null,
+        condition,
+        category,
+        temp_f: tempF,
+        temp_c: tempC,
+        wind_mph: windMph,
+        wind_dir: windDir,
+        precip_prob: precipProb !== null ? Math.round(precipProb) : null,
+        is_daytime: typeof isDaytime === "boolean" ? isDaytime : null,
+        observed_at: observedAt,
+      };
+    },
+    { negTtlSec: TTL.weatherNegative }
+  );
 
   const payload = {
     ok: true,

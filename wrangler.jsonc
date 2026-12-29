@@ -2,7 +2,13 @@
   "name": "mini-cities",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-21",
-  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "minicities.net",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./web",
     "binding": "ASSETS",

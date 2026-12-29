@@ -86,7 +86,7 @@
 
 ---
 
-## Milestone 7 *(Priority 3 — Next)* — Atlanta Inside-the-Perimeter (I-285) Master Grid & Expansion
+## Milestone 7 *(Complete — 100% Atlanta ITP Live)* — Atlanta Inside-the-Perimeter (I-285) Master Grid & Expansion
 **Goal**: Upgrade the tiling and GIS architecture to an immutable `64×64` (`32.77 km × 32.77 km`, `z0–z8`, `ligne_claire` only) master grid of `8×8` sectors clipped to I-285 (+500 m buffer, expandable outside later without re-rendering), starting with Sector 1 (**Downtown + Midtown**) and expanding outward ring-by-ring.
 
 - [x] **7A — ITP Master-Grid Engine, Style Cleanup & Neighborhood Labels**:
@@ -97,9 +97,9 @@
 - [x] **7B — Sector 1: Downtown + Midtown Core (`8×8` = 64 Cells, ~4.1 km × 4.1 km)**:
   - Prep full Overture + DEM + LiDAR + NAIP for Sector 1 (Downtown, Midtown, Georgia Tech, O4W West) and render locally on `Ether` in four `4×4` (16-cell, ~5 min) sub-blocks with `--resume`.
   - Add viewport-tiled depth/traffic support + expanded Midtown `landmarks.json` (Fox Theatre, Georgia Tech, Piedmont Park, Ponce City Market, Colony Square, High Museum, Bank of America Plaza) and browser QA.
-- [ ] **7C — Ring-by-Ring ITP Rollout & Drop-In Hero Models**:
-  - Expand outward in `8×8` sectors: Intown Ring (Piedmont Park/Atlantic Station, BeltLine/Inman Park/VaHi, West Midtown, Grant Park) → Inner Suburbs (Buckhead, Decatur, Emory, East Point) → Perimeter Ring (Hartsfield-Jackson Airport, PDK, Brookhaven, Sandy Springs South).
-  - Optional drop-in custom `.glb` / `heroes.json` landmark models (Fox Theatre, Bank of America spire, High Museum), re-rendering only touched cells (`--cells` + `--stitch-only`).
+- [x] **7C — Ring-by-Ring ITP Rollout & Drop-In Hero Models**:
+  - Completed **46 / 46** Atlanta ITP sectors (**2,022 / 2,022** active ITP cells = **100.0% ITP**, `172,617` JPGs, `2,573.71 MB` PMTiles v3, `1,184,839` mapped buildings, `354` live landmarks w/ `20` flagships, `4,893` named buildings, `333` major roads, `24` neighborhoods, `104` highway shields, `20,619` live traffic lanes) — live at **`https://minicities.net`**.
+  - Optional drop-in custom `.glb` / `heroes.json` landmark models (Fox Theatre, Bank of America spire, High Museum) remain supported anytime by re-rendering only touched cells (`--cells` + `--stitch-only`).
 
 ---
 

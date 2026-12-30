@@ -10,9 +10,11 @@ from typing import Any, Callable
 
 import geopandas as gpd
 import numpy as np
+from pyproj import Transformer
 from shapely.geometry import MultiPolygon, Point, Polygon, box
 
 from engine import resolve_path
+from engine.acquisition.fetch_osm_tags import load_cached_osm_for_bbox, match_osm_tags_to_buildings
 from rendering.geometry.geom_helpers import _clean_str, _col_list, _polygon_to_dict
 
 
@@ -33,6 +35,7 @@ def export_buildings(
     classify_naip_roof: Callable[[float, float, float, float], str],
     dsm_available: bool,
     naip_available: bool,
+    clip_bounds_metric: tuple[float, float, float, float] | None = None,
 ) -> dict[str, Any]:
     """Export buildings, 3D building parts, hero special landmarks, and named buildings."""
     if traffic_only:
@@ -49,6 +52,7 @@ def export_buildings(
             "roof_style_counts": {},
             "roof_prop_kinds": {},
             "hero_tag_counts": {},
+            "osm_stats": {},
         }
 
     buildings_gdf = read_layer("buildings")
@@ -59,6 +63,31 @@ def export_buildings(
     _sample_naip_rgbnir = sample_naip_rgbnir
     _sample_poly_grid = sample_poly_grid
     _classify_naip_roof = classify_naip_roof
+
+    # Load locally cached OSM architectural tags (offline-only, zero network calls)
+    osm_tags_by_bid: dict[str, dict[str, Any]] = {}
+    osm_stats: dict[str, int] = {"records": 0, "matched": 0, "named": 0, "wall_color": 0, "facade_style": 0, "roof_style": 0, "roof_shape": 0}
+    project_id = str(cfg.get("base_project_id") or cfg.get("project_id") or "")
+    if project_id and len(buildings_gdf) > 0:
+        if clip_bounds_metric is not None:
+            bx0, by0, bx1, by1 = clip_bounds_metric
+        else:
+            bx0, by0, bx1, by1 = (float(v) for v in buildings_gdf.total_bounds)
+        tf_to_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
+        corners_ll = [tf_to_ll.transform(x, y) for x in (bx0, bx1) for y in (by0, by1)]
+        lons_ll = [c[0] for c in corners_ll]
+        lats_ll = [c[1] for c in corners_ll]
+        bbox_wgs84 = (min(lons_ll), min(lats_ll), max(lons_ll), max(lats_ll))
+        osm_records = load_cached_osm_for_bbox(project_id, bbox_wgs84)
+        osm_stats["records"] = len(osm_records)
+        if osm_records:
+            osm_tags_by_bid = match_osm_tags_to_buildings(buildings_gdf, osm_records, crs_metric)
+            osm_stats["matched"] = len(osm_tags_by_bid)
+            for td in osm_tags_by_bid.values():
+                for k in ("name", "wall_color", "facade_style", "roof_style", "roof_shape"):
+                    if td.get(k):
+                        sk = "named" if k == "name" else k
+                        osm_stats[sk] += 1
 
     # Pre-index child building_parts by parent building_id so hero towers get exact top anchors
     part_parent_indices: set = set()
@@ -101,6 +130,34 @@ def export_buildings(
     building_hero_rules = heroes_cfg.get("building_heroes", [])
     point_landmark_defs = heroes_cfg.get("point_landmarks", [])
 
+    # Pre-project coordinate-based hero rules to crs_metric and find single best building per rule
+    coord_rule_winner: dict[Any, dict] = {}
+    if building_hero_rules and len(buildings_gdf) > 0:
+        tf_to_m = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+        for r_idx, rule in enumerate(building_hero_rules):
+            if rule.get("lon") is None or rule.get("lat") is None:
+                continue
+            hx, hy = tf_to_m.transform(float(rule["lon"]), float(rule["lat"]))
+            h_pt = Point(hx, hy)
+            max_d = float(rule.get("max_dist_m", 10.0))
+            best_idx = None
+            best_key = (2, 1e12, -0.0)
+            for idx_b, geom_b in zip(buildings_gdf.index.tolist(), buildings_gdf.geometry.tolist()):
+                if geom_b is None or geom_b.is_empty:
+                    continue
+                if geom_b.contains(h_pt):
+                    cand_key = (0, 0.0, -float(geom_b.area))
+                else:
+                    d_val = float(geom_b.distance(h_pt))
+                    if d_val > max_d:
+                        continue
+                    cand_key = (1, d_val, -float(geom_b.area))
+                if cand_key < best_key:
+                    best_key = cand_key
+                    best_idx = idx_b
+            if best_idx is not None and best_idx not in coord_rule_winner:
+                coord_rule_winner[best_idx] = rule
+
     def _palette_idx(key: str) -> int:
         digest = hashlib.md5(key.encode("utf-8")).digest()
         return int(digest[0])
@@ -110,6 +167,7 @@ def export_buildings(
     named_buildings_out: list[dict] = []
     seen_named_ids: set[str] = set()
     suppress_part_bldg_ids: set[str] = set()
+    part_overrides_by_bid: dict[str, dict[str, Any]] = {}
     hero_tag_counts: dict[str, int] = {}
     building_polys_for_trees: list = []
     lidar_height_upgraded = 0
@@ -148,6 +206,9 @@ def export_buildings(
         eff_h = float(b_eff_h or b_h or 7.0)
         b_id = str(b_id_raw or f"b_{idx}")
         b_name = _clean_str(b_name_raw)
+        osm_meta = osm_tags_by_bid.get(b_id) or {}
+        if not b_name and osm_meta.get("name"):
+            b_name = str(osm_meta["name"]).strip()
         b_cls = (_clean_str(b_cls_raw) or "").lower()
         b_sub = (_clean_str(b_sub_raw) or "").lower()
         b_roof = (_clean_str(b_roof_raw) or "").lower()
@@ -156,23 +217,57 @@ def export_buildings(
         pal_i = _palette_idx(b_id)
 
         lname = (b_name or "").lower()
-        matched_rule: dict | None = None
-        if lname and building_hero_rules:
+        matched_rule: dict | None = coord_rule_winner.get(idx)
+        if matched_rule is None and lname and building_hero_rules:
             for rule in building_hero_rules:
                 inc = rule.get("name_contains") or []
+                if not inc:
+                    continue
                 exc = rule.get("exclude_contains") or []
                 if any(k in lname for k in inc) and not any(ex in lname for ex in exc):
                     matched_rule = rule
                     break
 
-        landmark_tag = str(matched_rule["archetype"]) if matched_rule else ""
+        landmark_tag = str(matched_rule.get("archetype") or "") if matched_rule else ""
         if matched_rule and matched_rule.get("suppress_parts"):
             suppress_part_bldg_ids.add(b_id)
 
+        # Precedence: heroes.json > OSM tags > NAIP/Overture defaults
+        eff_wall_color = (
+            str(matched_rule["wall_color"])
+            if (matched_rule and matched_rule.get("wall_color"))
+            else (str(osm_meta["wall_color"]) if osm_meta.get("wall_color") else None)
+        )
+        eff_facade_style = (
+            str(matched_rule["facade_style"])
+            if (matched_rule and matched_rule.get("facade_style"))
+            else (str(osm_meta["facade_style"]) if osm_meta.get("facade_style") else None)
+        )
+        hero_roof_style = (
+            str(matched_rule["roof_style"])
+            if (matched_rule and matched_rule.get("roof_style"))
+            else (str(osm_meta["roof_style"]) if osm_meta.get("roof_style") else None)
+        )
+        hero_roof_shape = (
+            str(matched_rule["roof_shape"]).lower()
+            if (matched_rule and matched_rule.get("roof_shape"))
+            else (str(osm_meta["roof_shape"]).lower() if osm_meta.get("roof_shape") else None)
+        )
+        if any((landmark_tag, eff_wall_color, eff_facade_style, hero_roof_style, hero_roof_shape)):
+            part_overrides_by_bid[b_id] = {
+                "landmark_tag": landmark_tag,
+                "wall_color": eff_wall_color,
+                "facade_style": eff_facade_style,
+                "roof_style": hero_roof_style,
+                "roof_shape": hero_roof_shape,
+            }
+
         if landmark_tag:
             hero_tag_counts[landmark_tag] = hero_tag_counts.get(landmark_tag, 0) + 1
+        elif matched_rule and matched_rule.get("model_file"):
+            hero_tag_counts["glb_model"] = hero_tag_counts.get("glb_model", 0) + 1
 
-        # Render Ferris wheels / footprint-replacing hero structures as 3D models
+        # Render Tier 3 .glb drop-in models or Ferris wheels / footprint-replacing hero structures
         if matched_rule and matched_rule.get("replace_footprint") and polys:
             p0 = max(polys, key=lambda g: g.area)
             sample_pts = list(p0.exterior.coords) + [(p0.centroid.x, p0.centroid.y)]
@@ -185,17 +280,32 @@ def export_buildings(
             long_e = e0 if np.hypot(*e0) >= np.hypot(*e1) else e1
             angle_rad = float(np.arctan2(long_e[1], long_e[0]))
             c_pt = p0.centroid
-            special_landmarks.append(
-                {
-                    "type": landmark_tag,
-                    "name": b_name,
-                    "x": round(float(c_pt.x - cx), 3),
-                    "y": round(float(c_pt.y - cy), 3),
-                    "z_base": round(z_base, 3),
-                    "height_m": round(eff_h, 2),
-                    "angle_rad": round(angle_rad, 4),
-                }
-            )
+            if matched_rule.get("model_file"):
+                special_landmarks.append(
+                    {
+                        "type": "glb_model",
+                        "model_file": str(matched_rule["model_file"]),
+                        "name": b_name or str(matched_rule.get("name") or ""),
+                        "x": round(float(c_pt.x - cx), 3),
+                        "y": round(float(c_pt.y - cy), 3),
+                        "z_base": round(z_base, 3),
+                        "z_offset_m": float(matched_rule.get("z_offset_m", 0.0)),
+                        "rotation_deg": float(matched_rule.get("rotation_deg", np.degrees(angle_rad))),
+                        "scale": float(matched_rule.get("scale", 1.0)),
+                    }
+                )
+            else:
+                special_landmarks.append(
+                    {
+                        "type": landmark_tag,
+                        "name": b_name,
+                        "x": round(float(c_pt.x - cx), 3),
+                        "y": round(float(c_pt.y - cy), 3),
+                        "z_base": round(z_base, 3),
+                        "height_m": round(eff_h, 2),
+                        "angle_rad": round(angle_rad, 4),
+                    }
+                )
             building_polys_for_trees.append(p0)
             continue
 
@@ -262,8 +372,8 @@ def export_buildings(
                     )
                     roof_style_counts[roof_style] = roof_style_counts.get(roof_style, 0) + 1
 
-            # Global residential pitched-roof rule for small residential homes outside commercial districts
-            p_roof_shape = b_roof
+            # Precedence: hero/OSM roof_shape > Overture > residential pitched default
+            p_roof_shape = hero_roof_shape or b_roof
             if (
                 not landmark_tag
                 and not p_roof_shape
@@ -272,6 +382,8 @@ def export_buildings(
                 and p_eff_h <= 10.5
             ):
                 p_roof_shape = "gabled"
+            if hero_roof_style:
+                roof_style = hero_roof_style
 
             # Deterministic, building-aligned & quarter-turn rotated rooftop architectural kits
             roof_props: list[dict] = []
@@ -482,6 +594,14 @@ def export_buildings(
             }
             if roof_style:
                 extra["roof_style"] = roof_style
+            if eff_wall_color:
+                extra["wall_color"] = eff_wall_color
+            if eff_facade_style:
+                extra["facade_style"] = eff_facade_style
+            if matched_rule and matched_rule.get("roof_shape"):
+                extra["hero_roof_pitched"] = True
+            if hero_roof_style:
+                extra["explicit_roof_style"] = True
             if lidar_penthouse:
                 extra["lidar_penthouse"] = lidar_penthouse
             if roof_props:
@@ -561,18 +681,25 @@ def export_buildings(
                 [(x - cx, y - cy) for x, y in p.exterior.coords],
                 [[(x - cx, y - cy) for x, y in r.coords] for r in p.interiors],
             )
-            rec = _polygon_to_dict(
-                p_shifted,
-                z_base,
-                {
-                    "id": p_id,
-                    "roof_shape": p_roof,
-                    "min_height_m": round(min_h, 2),
-                    "height_m": round(part_h, 2),
-                    "area_m2": round(float(p.area), 1),
-                    "palette_idx": pal_i,
-                },
-            )
+            ov = part_overrides_by_bid.get(p_id) or {}
+            p_extra = {
+                "id": p_id,
+                "roof_shape": ov.get("roof_shape") or p_roof,
+                "min_height_m": round(min_h, 2),
+                "height_m": round(part_h, 2),
+                "area_m2": round(float(p.area), 1),
+                "palette_idx": pal_i,
+            }
+            if ov.get("landmark_tag"):
+                p_extra["landmark_tag"] = ov["landmark_tag"]
+            if ov.get("wall_color"):
+                p_extra["wall_color"] = ov["wall_color"]
+            if ov.get("facade_style"):
+                p_extra["facade_style"] = ov["facade_style"]
+            if ov.get("roof_style"):
+                p_extra["roof_style"] = ov["roof_style"]
+                p_extra["explicit_roof_style"] = True
+            rec = _polygon_to_dict(p_shifted, z_base, p_extra)
             if rec:
                 parts_out.append(rec)
 
@@ -590,4 +717,5 @@ def export_buildings(
         "roof_style_counts": roof_style_counts,
         "roof_prop_kinds": roof_prop_kinds,
         "hero_tag_counts": hero_tag_counts,
+        "osm_stats": osm_stats,
     }

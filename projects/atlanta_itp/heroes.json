@@ -49,6 +49,53 @@
       "name_contains": ["skyview", "ferris"],
       "archetype": "ferris_wheel",
       "replace_footprint": true
+    },
+    {
+      "name": "Bank of America Plaza",
+      "lon": -84.3863,
+      "lat": 33.7709,
+      "archetype": "lattice_spire_tower",
+      "wall_color": "#6B4642",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal",
+      "suppress_parts": true
+    },
+    {
+      "name": "Ponce City Market",
+      "lon": -84.3656,
+      "lat": 33.7728,
+      "archetype": "historic_brick_mill",
+      "wall_color": "#A85340",
+      "facade_style": "brick_industrial",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "High Museum of Art",
+      "lon": -84.3855,
+      "lat": 33.7901,
+      "archetype": "modernist_museum",
+      "wall_color": "#F3F1EB",
+      "facade_style": "white_modernist",
+      "roof_style": "white_membrane"
+    },
+    {
+      "name": "Old DeKalb County Courthouse",
+      "lon": -84.2965,
+      "lat": 33.7751,
+      "archetype": "beaux_arts_courthouse",
+      "wall_color": "#C9C6BC",
+      "facade_style": "limestone_civic",
+      "roof_style": "copper_sage",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Lenox Square",
+      "lon": -84.3625,
+      "lat": 33.8466,
+      "archetype": "atrium_mall",
+      "wall_color": "#DDD4C3",
+      "facade_style": "retail_glass",
+      "roof_style": "concrete"
     }
   ],
   "point_landmarks": [

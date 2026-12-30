@@ -22,7 +22,12 @@ for _p in (RENDERER_DIR, REPO_ROOT):
         sys.path.insert(0, str(_p))
 
 from mesh_buildings import _build_buildings
-from mesh_props import _build_special_landmarks, _build_street_life, _build_trees
+from mesh_props import (
+    _build_cemetery_features,
+    _build_special_landmarks,
+    _build_street_life,
+    _build_trees,
+)
 from mesh_terrain import _build_batched_polys, _build_networks, _build_terrain, _build_tris_mesh
 from rendering.common.camera import (
     DEPTH_MAX_M,
@@ -153,12 +158,58 @@ def _render_depth_pass(
     bpy.ops.render.render(write_still=True)
 
 
+def _build_glb_landmarks(
+    special_landmarks: list[dict],
+    style_mod,
+    repo_root: Path,
+    ink_collection: bpy.types.Collection | None = None,
+) -> int:
+    """Import Tier 3 drop-in .glb landmark models, apply cel shading, and tag with ink outlines."""
+    glb_items = [lm for lm in special_landmarks if lm.get("type") == "glb_model" and lm.get("model_file")]
+    if not glb_items:
+        return 0
+    convert_fn = getattr(style_mod, "convert_imported_materials_to_cel", None)
+    target_coll = ink_collection if ink_collection is not None else bpy.context.scene.collection
+    loaded = 0
+    for lm in glb_items:
+        rel_path = Path(str(lm["model_file"]))
+        glb_path = rel_path if rel_path.is_absolute() else (repo_root / rel_path)
+        if not glb_path.exists():
+            print(f"[warn] Missing GLB landmark model: {glb_path}", flush=True)
+            continue
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(glb_path))
+        new_objs = [o for o in bpy.data.objects if o not in before]
+        if not new_objs:
+            continue
+        if callable(convert_fn):
+            convert_fn(new_objs)
+        x = float(lm.get("x", 0.0))
+        y = float(lm.get("y", 0.0))
+        z = float(lm.get("z_base", 0.0)) + float(lm.get("z_offset_m", 0.0))
+        rot_z = math.radians(float(lm.get("rotation_deg", 0.0)))
+        sc = float(lm.get("scale", 1.0))
+        roots = [o for o in new_objs if o.parent not in new_objs]
+        for r_obj in roots:
+            r_obj.location = (x, y, z)
+            r_obj.rotation_euler = (0.0, 0.0, rot_z)
+            r_obj.scale = (sc, sc, sc)
+        for o in new_objs:
+            if o.type == "MESH":
+                for c in list(o.users_collection):
+                    c.objects.unlink(o)
+                target_coll.objects.link(o)
+        loaded += 1
+    return loaded
+
+
 def build_full_scene(
     scene_data: dict,
     style_mod,
     scene: bpy.types.Scene,
     include_street_life: bool = True,
     ink_trees_override: bool | None = None,
+    repo_root: Path | None = None,
 ) -> dict:
     """Populate a clean Blender scene with terrain, networks, buildings, landmarks, and trees."""
     opts = getattr(style_mod, "STYLE_OPTIONS", {})
@@ -172,6 +223,7 @@ def build_full_scene(
     _build_terrain(scene_data["terrain_grid"], ground_mat)
     _build_batched_polys("Parks", scene_data.get("parks", []), scene_data["terrain_grid"], 0.16, mats["park"])
     _build_batched_polys("Preserves", scene_data.get("preserves", []), scene_data["terrain_grid"], 0.15, mats.get("preserve", mats["park"]))
+    _build_batched_polys("Cemeteries", scene_data.get("cemeteries", []), scene_data["terrain_grid"], 0.16, mats.get("cemetery_lawn", mats.get("preserve", mats["park"])))
     _build_batched_polys("Plazas", scene_data.get("plazas", []), scene_data["terrain_grid"], 0.40, mats.get("plaza", mats["sidewalk"]))
     _build_batched_polys("Water", scene_data.get("water", []), scene_data["terrain_grid"], 0.45, mats["water"])
     _build_tris_mesh("Parking_Lots", scene_data.get("parking_lots_tris", []), 0.50, mats.get("parking_lot", mats["road_local"]))
@@ -184,8 +236,21 @@ def build_full_scene(
         bevel_buildings=float(opts.get("bevel_buildings", 0.0)),
         add_pictorial_trim=bool(opts.get("add_pictorial_trim", False)),
         diversify_roofs=bool(opts.get("diversify_roofs", False)),
+        style_mod=style_mod,
     )
     _build_special_landmarks(scene_data.get("special_landmarks", []), mats, ink_collection=ink_coll)
+    _build_glb_landmarks(
+        scene_data.get("special_landmarks", []),
+        style_mod,
+        repo_root or REPO_ROOT,
+        ink_collection=ink_coll,
+    )
+    _build_cemetery_features(
+        scene_data.get("cemetery_markers", []),
+        scene_data.get("cemetery_mausoleums", []),
+        mats,
+        ink_collection=ink_coll,
+    )
 
     prop_ink_coll = ink_coll if ink_trees else None
     street_life_coll = bpy.data.collections.new("Street_Life")
@@ -230,7 +295,7 @@ def main() -> None:
         scene = bpy.context.scene
 
         style_mod = _load_style_module(repo_root, args.style)
-        built = build_full_scene(scene_data, style_mod, scene)
+        built = build_full_scene(scene_data, style_mod, scene, repo_root=repo_root)
         b_cnt = built["counts"]["buildings"]
         bp_cnt = built["counts"]["building_parts"]
         tree_cnt = built["counts"]["trees"]

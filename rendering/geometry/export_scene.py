@@ -15,7 +15,8 @@ import pyogrio
 from pyproj import Transformer
 import rasterio
 from shapely import contains_xy
-from shapely.geometry import Polygon, box
+from shapely.geometry import Point, Polygon, box
+from shapely.ops import unary_union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -26,6 +27,152 @@ from rendering.common.dem import load_dem_sampler, metric_bbox_to_crs_bounds, re
 from rendering.geometry.export_buildings import export_buildings
 from rendering.geometry.export_networks import export_networks
 from rendering.geometry.export_trees import export_trees
+
+
+def _generate_cemetery_features(
+    *,
+    cemetery_polys_raw: list[Polygon],
+    roads_poly,
+    ped_union,
+    water_union,
+    bldg_base_union,
+    active_poly,
+    trees_out: list[list[float]],
+    cx: float,
+    cy: float,
+    grid_origin: tuple[float, float],
+    sample_z_rel,
+) -> tuple[list[list[float]], list[list[float]]]:
+    """Generate orderly East-West global-grid headstone rows and procedural mausoleums."""
+    import hashlib
+
+    if not cemetery_polys_raw:
+        return [], []
+
+    cem_union = unary_union(cemetery_polys_raw).buffer(0)
+    if cem_union.is_empty:
+        return [], []
+
+    # Pull back inward from cemetery perimeter edges so stones stay inside the lawn
+    safe_cem = cem_union.buffer(-2.5)
+    if safe_cem.is_empty:
+        return [], []
+
+    sub_parts = []
+    if roads_poly is not None and not roads_poly.is_empty:
+        sub_parts.append(roads_poly.buffer(1.8))
+    if ped_union is not None and not ped_union.is_empty:
+        sub_parts.append(ped_union.buffer(1.4))
+    if water_union is not None and not water_union.is_empty:
+        sub_parts.append(water_union.buffer(2.0))
+    if bldg_base_union is not None and not bldg_base_union.is_empty:
+        sub_parts.append(bldg_base_union.buffer(2.5))
+    if sub_parts:
+        safe_cem = safe_cem.difference(unary_union(sub_parts))
+    if safe_cem.is_empty:
+        return [], []
+
+    # Clip to active cell bbox so we don't emit halo markers outside the cell twice
+    if active_poly is not None:
+        safe_cem = safe_cem.intersection(active_poly)
+    if safe_cem.is_empty:
+        return [], []
+
+    # Fast 4 m spatial index of tree trunk centers so headstones stay clear of trunks
+    tree_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    t_cell = 4.0
+    for tr in trees_out:
+        twx = float(tr[0]) + cx
+        twy = float(tr[1]) + cy
+        key = (int(math.floor(twx / t_cell)), int(math.floor(twy / t_cell)))
+        tree_grid.setdefault(key, []).append((twx, twy))
+
+    def _near_tree(wx: float, wy: float, min_r2: float = 2.2 * 2.2) -> bool:
+        gkx = int(math.floor(wx / t_cell))
+        gky = int(math.floor(wy / t_cell))
+        for dx_k in (-1, 0, 1):
+            for dy_k in (-1, 0, 1):
+                for ox, oy in tree_grid.get((gkx + dx_k, gky + dy_k), ()):
+                    if (wx - ox) ** 2 + (wy - oy) ** 2 < min_r2:
+                        return True
+        return False
+
+    # Global UTM East-West grid (zero random jitter; seamless across 512 m cell borders)
+    ox_g, oy_g = float(grid_origin[0]), float(grid_origin[1])
+    col_dx = 5.5
+    row_dy = 8.5
+
+    parts = list(safe_cem.geoms) if hasattr(safe_cem, "geoms") else [safe_cem]
+    poly_parts = [g for g in parts if isinstance(g, Polygon) and g.area >= 40.0]
+
+    # Procedural gabled limestone mausoleums in large bare sections (>= 2,500 m2 with no building within 35 m)
+    maus_world: list[tuple[float, float, float, float, float]] = []
+    for pp in sorted(poly_parts, key=lambda g: g.area, reverse=True):
+        if pp.area < 2500.0:
+            continue
+        rep = pp.representative_point()
+        if bldg_base_union is not None and not bldg_base_union.is_empty:
+            if float(bldg_base_union.distance(rep)) < 35.0:
+                continue
+        ix_m = round((float(rep.x) - ox_g) / col_dx)
+        iy_m = round((float(rep.y) - oy_g) / row_dy)
+        mx = ox_g + ix_m * col_dx
+        my = oy_g + iy_m * row_dy
+        if not pp.contains(box(mx - 2.6, my - 3.3, mx + 2.6, my + 3.3)):
+            continue
+        if _near_tree(mx, my, 3.6 * 3.6):
+            continue
+        if any((mx - pm[0]) ** 2 + (my - pm[1]) ** 2 < 45.0 * 45.0 for pm in maus_world):
+            continue
+        maus_world.append((mx, my, 4.6, 6.0, 3.4))
+
+    cand_pts: list[tuple[float, float, int, int]] = []
+    for pp in poly_parts:
+        pminx, pminy, pmaxx, pmaxy = pp.bounds
+        ix0 = math.ceil((pminx - ox_g) / col_dx)
+        ix1 = math.floor((pmaxx - ox_g) / col_dx)
+        iy0 = math.ceil((pminy - oy_g) / row_dy)
+        iy1 = math.floor((pmaxy - oy_g) / row_dy)
+        if ix1 < ix0 or iy1 < iy0:
+            continue
+        xs_row = ox_g + np.arange(ix0, ix1 + 1, dtype=float) * col_dx
+        ys_col = oy_g + np.arange(iy0, iy1 + 1, dtype=float) * row_dy
+        gxx, gyy = np.meshgrid(xs_row, ys_col)
+        fx, fy = gxx.ravel(), gyy.ravel()
+        inside = contains_xy(pp, fx, fy)
+        if not np.any(inside):
+            continue
+        for wx, wy in zip(fx[inside].tolist(), fy[inside].tolist()):
+            if _near_tree(wx, wy):
+                continue
+            if any((wx - pm[0]) ** 2 + (wy - pm[1]) ** 2 < 4.2 * 4.2 for pm in maus_world):
+                continue
+            ix_h = int(round((wx - ox_g) / col_dx))
+            iy_h = int(round((wy - oy_g) / row_dy))
+            dg = hashlib.md5(f"{ix_h}_{iy_h}".encode("utf-8")).digest()
+            r_kind = dg[0]
+            if r_kind < 204:  # 80% upright slab
+                kind = 0
+            elif r_kind < 242:  # 15% wider family monument
+                kind = 1
+            else:  # 5% obelisk
+                kind = 2
+            tone = int(dg[1] % 3)
+            cand_pts.append((wx, wy, kind, tone))
+
+    markers_out: list[list[float]] = []
+    if cand_pts:
+        zs_m = sample_z_rel([p[0] for p in cand_pts], [p[1] for p in cand_pts])
+        for (wx, wy, kind, tone), zv in zip(cand_pts, zs_m):
+            markers_out.append([round(wx - cx, 3), round(wy - cy, 3), round(float(zv), 3), kind, tone])
+
+    maus_out: list[list[float]] = []
+    if maus_world:
+        zs_ms = sample_z_rel([p[0] for p in maus_world], [p[1] for p in maus_world])
+        for (mx, my, mw, md, mh), zv in zip(maus_world, zs_ms):
+            maus_out.append([round(mx - cx, 3), round(my - cy, 3), round(float(zv), 3), mw, md, mh])
+
+    return markers_out, maus_out
 
 _metric_bbox_to_crs_bounds = metric_bbox_to_crs_bounds
 _read_raster_window = read_raster_window
@@ -386,6 +533,7 @@ def export_scene(
         classify_naip_roof=_classify_naip_roof,
         dsm_available=dsm_arr is not None,
         naip_available=naip_bands is not None,
+        clip_bounds_metric=(bminx, bminy, bmaxx, bmaxy),
     )
 
     net_res = export_networks(
@@ -460,6 +608,56 @@ def export_scene(
     roof_style_counts = bldg_res["roof_style_counts"]
     roof_prop_kinds = bldg_res["roof_prop_kinds"]
     hero_tag_counts = bldg_res["hero_tag_counts"]
+    osm_stats = bldg_res.get("osm_stats") or {}
+
+    # Style real mapped buildings inside cemeteries as classical stone mausoleums (unless hero/OSM overrode them)
+    cemetery_union = net_res.get("cemetery_union")
+    cemetery_bldg_styled = 0
+    maus_bldg_ids: set[str] = set()
+    if cemetery_union is not None and not cemetery_union.is_empty:
+        for rec in buildings_out:
+            if rec.get("landmark_tag") or rec.get("facade_style") or rec.get("wall_color"):
+                continue
+            cxy = rec.get("centroid_xy")
+            if not cxy or len(cxy) != 2:
+                continue
+            if cemetery_union.contains(Point(float(cxy[0]) + cx, float(cxy[1]) + cy)):
+                rec["facade_style"] = "mausoleum_stone"
+                rec["wall_color"] = "#D5D0C5"
+                if not rec.get("roof_shape") and float(rec.get("area_m2") or 0.0) < 650.0:
+                    rec["roof_shape"] = "hipped"
+                    rec["hero_roof_pitched"] = True
+                if not rec.get("explicit_roof_style"):
+                    rec["roof_style"] = "concrete"
+                    rec["explicit_roof_style"] = True
+                maus_bldg_ids.add(str(rec.get("id") or ""))
+                cemetery_bldg_styled += 1
+        if maus_bldg_ids:
+            for prec in parts_out:
+                if str(prec.get("id") or "") in maus_bldg_ids and not prec.get("facade_style"):
+                    prec["facade_style"] = "mausoleum_stone"
+                    prec["wall_color"] = "#D5D0C5"
+
+    # Generate orderly East-West global-grid headstones & procedural mausoleums
+    chunk_cfg = cfg.get("chunking") if isinstance(cfg, dict) else None
+    grid_origin = (
+        (float(chunk_cfg["origin_utm"][0]), float(chunk_cfg["origin_utm"][1]))
+        if isinstance(chunk_cfg, dict) and isinstance(chunk_cfg.get("origin_utm"), (list, tuple)) and len(chunk_cfg["origin_utm"]) == 2
+        else (cx, cy)
+    )
+    cemetery_markers_out, cemetery_mausoleums_out = _generate_cemetery_features(
+        cemetery_polys_raw=net_res.get("cemetery_polys_raw") or [],
+        roads_poly=net_res.get("roads_poly"),
+        ped_union=net_res.get("ped_union"),
+        water_union=net_res.get("water_union"),
+        bldg_base_union=net_res.get("bldg_base_union"),
+        active_poly=active_poly,
+        trees_out=trees_out,
+        cx=cx,
+        cy=cy,
+        grid_origin=grid_origin,
+        sample_z_rel=sample_z_rel,
+    )
 
     cfg_max_total_cars = net_res["cfg_max_total_cars"]
     roads_out = net_res["roads"]
@@ -475,6 +673,7 @@ def export_scene(
     bridge_piers_out = net_res["bridge_piers"]
     parks_out = net_res["parks"]
     preserves_out = net_res["preserves"]
+    cemeteries_out = net_res.get("cemeteries") or []
     plazas_out = net_res["plazas"]
     plaza_props_out = net_res["plaza_props"]
     parking_lots_tris = net_res["parking_lots_tris"]
@@ -512,6 +711,9 @@ def export_scene(
         "bridge_piers": bridge_piers_out,
         "parks": parks_out,
         "preserves": preserves_out,
+        "cemeteries": cemeteries_out,
+        "cemetery_markers": cemetery_markers_out,
+        "cemetery_mausoleums": cemetery_mausoleums_out,
         "plazas": plazas_out,
         "plaza_props": plaza_props_out,
         "parking_lots_tris": parking_lots_tris,
@@ -539,8 +741,16 @@ def export_scene(
     )
     print(
         f"Hero & micro-district metrics -> hero_tags={hero_tag_counts}, "
-        f"special_landmarks={len(special_landmarks)}, tram_lines={len(tram_lines_out)}"
+        f"special_landmarks={len(special_landmarks)}, tram_lines={len(tram_lines_out)}, "
+        f"osm={osm_stats}"
     )
+    if cemeteries_out or cemetery_markers_out or cemetery_mausoleums_out:
+        print(
+            f"Cemetery features -> polys={len(cemeteries_out)}, "
+            f"markers={len(cemetery_markers_out)}, "
+            f"proc_mausoleums={len(cemetery_mausoleums_out)}, "
+            f"styled_bldgs={cemetery_bldg_styled}"
+        )
     elev_tri_counts = {k: len(v) for k, v in elevated_roads_by_level.items()}
     print(
         f"Multi-level & tunnels -> tunnels_skipped={tunnels_skipped}, "

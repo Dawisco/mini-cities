@@ -687,7 +687,7 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
             "slate": _make_cel_roof_mat("lc_roof_slate", "#5C677C", "#4E586C"),
             "charcoal": _make_cel_roof_mat("lc_roof_charcoal", "#42495B", "#373D4D"),
             "green": _make_cel_roof_mat("lc_roof_green", "#549F4C", "#458A3E"),
-            "white_membrane": _make_cel_roof_mat("lc_roof_white", "#ECEEEB", "#DFE3E6"),
+            "white_membrane": _make_cel_roof_mat("lc_roof_white", "#C6CBD1", "#B8BFC6"),
             "steel_blue": _make_cel_roof_mat("lc_roof_steel_blue", "#7B90A8", "#6B8098"),
             "copper_sage": _make_cel_roof_mat("lc_roof_copper_sage", "#7A9188", "#6B8279"),
         },
@@ -711,6 +711,10 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "ground": _make_cel_ground_mat("lc_ground", ao_strength=0.12, ao_distance=8.0),
         "park": _make_cel_park_mat("lc_park", "#54AE50", "#64BC58"),
         "preserve": _make_cel_park_mat("lc_preserve", "#467F50", "#558F5C"),
+        "cemetery_lawn": _make_cel_park_mat("lc_cemetery_lawn", "#6F8E6E", "#7E9C7B"),
+        "headstone_light": _make_cel_mat("lc_headstone_light", "#D8D5CE", grain_strength=0.04),
+        "headstone_warm": _make_cel_mat("lc_headstone_warm", "#C9C3B7", grain_strength=0.04),
+        "headstone_slate": _make_cel_mat("lc_headstone_slate", "#B2B6BA", grain_strength=0.04),
         "plaza": _make_cel_plaza_mat("lc_plaza"),
         "water": _make_cel_roof_mat("lc_water", "#2E90B2", "#47B6D4"),
         "sidewalk": _make_cel_roof_mat("lc_sidewalk", "#C9CFD5", "#BCC3CA", ao_strength=0.24, ao_distance=12.0),
@@ -740,6 +744,276 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "bus_body": _make_cel_mat("lc_bus_body", "#4F7CA8", grain_strength=0.02),
         "bus_stripe": _make_cel_mat("lc_bus_stripe", "#D8B064", grain_strength=0.02),
     }
+
+
+def _make_brick_industrial_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Historic red-brick warehouse / mill facade with tall dark industrial windows."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    pier_mask = _range_mask(nt, un_x, 0.04, 0.96)
+    body_z = _mul(nt, _range_mask(nt, um_y, 6.2, 9999.0), _range_mask(nt, un_y, 0.0, 0.92))
+    u_win = _band_mask(nt, um_x, period=3.6, lo=0.20, hi=0.80)
+    z_win = _band_mask(nt, um_y, period=4.2, lo=0.20, hi=0.84)
+    upper_win = _mul(nt, _mul(nt, pier_mask, body_z), _mul(nt, u_win, z_win))
+
+    gf_win = _mul(nt, _mul(nt, pier_mask, _range_mask(nt, um_y, 3.0, 5.8)), _band_mask(nt, um_x, period=4.0, lo=0.14, hi=0.86))
+    cornice = _range_mask(nt, un_y, 0.92, 0.97)
+
+    mix_base = nt.nodes.new("ShaderNodeMix")
+    mix_base.data_type = "RGBA"
+    mix_base.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_base.inputs[7].default_value = _hex_to_rgba("#D8C9B4")
+    nt.links.new(cornice, mix_base.inputs["Factor"])
+
+    mix_gf = nt.nodes.new("ShaderNodeMix")
+    mix_gf.data_type = "RGBA"
+    nt.links.new(mix_base.outputs[2], mix_gf.inputs[6])
+    mix_gf.inputs[7].default_value = _hex_to_rgba("#242E3D")
+    nt.links.new(gf_win, mix_gf.inputs["Factor"])
+
+    mix_up = nt.nodes.new("ShaderNodeMix")
+    mix_up.data_type = "RGBA"
+    nt.links.new(mix_gf.outputs[2], mix_up.inputs[6])
+    mix_up.inputs[7].default_value = _hex_to_rgba("#2D3A4D")
+    nt.links.new(upper_win, mix_up.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_up.outputs[2], grain_strength=0.08, ao_strength=0.15, ao_distance=10.0)
+    return mat
+
+
+def _make_granite_tower_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """High-rise dark granite / stone tower with strong vertical piers and reflective glass ribs."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    pier_mask = _range_mask(nt, un_x, 0.06, 0.94)
+    shaft_mask = _range_mask(nt, un_y, 0.04, 0.95)
+    u_rib = _band_mask(nt, um_x, period=2.8, lo=0.22, hi=0.78)
+    z_band = _band_mask(nt, um_y, period=4.4, lo=0.22, hi=0.84)
+    is_glass = _mul(nt, _mul(nt, pier_mask, shaft_mask), _mul(nt, u_rib, z_band))
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    mix_col.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_col.inputs[7].default_value = _hex_to_rgba("#2B3B52")
+    nt.links.new(is_glass, mix_col.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_col.outputs[2], grain_strength=0.06, ao_strength=0.15, ao_distance=12.0)
+    return mat
+
+
+def _make_white_modernist_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Gleaming white porcelain-panel modernist museum / pavilion facade."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    # Crisp subtle porcelain panel grid seams
+    u_seam = _band_mask(nt, um_x, period=3.0, lo=0.0, hi=0.06)
+    z_seam = _band_mask(nt, um_y, period=3.0, lo=0.0, hi=0.06)
+    seam_raw = nt.nodes.new("ShaderNodeMath")
+    seam_raw.operation = "MAXIMUM"
+    nt.links.new(u_seam, seam_raw.inputs[0])
+    nt.links.new(z_seam, seam_raw.inputs[1])
+
+    # Restrained horizontal modernist glazing strip
+    win_band = _mul(nt, _range_mask(nt, un_x, 0.08, 0.92), _mul(nt, _range_mask(nt, um_y, 3.6, 8.6), _band_mask(nt, um_x, period=8.0, lo=0.22, hi=0.78)))
+
+    mix_seam = nt.nodes.new("ShaderNodeMix")
+    mix_seam.data_type = "RGBA"
+    mix_seam.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_seam.inputs[7].default_value = _hex_to_rgba("#D6D3CB")
+    nt.links.new(seam_raw.outputs["Value"], mix_seam.inputs["Factor"])
+
+    mix_win = nt.nodes.new("ShaderNodeMix")
+    mix_win.data_type = "RGBA"
+    nt.links.new(mix_seam.outputs[2], mix_win.inputs[6])
+    mix_win.inputs[7].default_value = _hex_to_rgba("#4E7391")
+    nt.links.new(win_band, mix_win.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_win.outputs[2], grain_strength=0.03, ao_strength=0.14, ao_distance=10.0)
+    return mat
+
+
+def _make_limestone_civic_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Cut civic granite / limestone facade with tall classical punched windows and cornice."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    pier_mask = _range_mask(nt, un_x, 0.08, 0.92)
+    upper_mask = _mul(nt, _range_mask(nt, um_y, 4.4, 9999.0), _range_mask(nt, un_y, 0.0, 0.87))
+    u_win = _band_mask(nt, um_x, period=4.0, lo=0.28, hi=0.72)
+    z_win = _band_mask(nt, um_y, period=4.8, lo=0.22, hi=0.80)
+    wins = _mul(nt, _mul(nt, pier_mask, upper_mask), _mul(nt, u_win, z_win))
+
+    cornice = _range_mask(nt, un_y, 0.88, 0.95)
+    mix_corn = nt.nodes.new("ShaderNodeMix")
+    mix_corn.data_type = "RGBA"
+    mix_corn.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_corn.inputs[7].default_value = _hex_to_rgba("#E4E1D9")
+    nt.links.new(cornice, mix_corn.inputs["Factor"])
+
+    mix_win = nt.nodes.new("ShaderNodeMix")
+    mix_win.data_type = "RGBA"
+    nt.links.new(mix_corn.outputs[2], mix_win.inputs[6])
+    mix_win.inputs[7].default_value = _hex_to_rgba("#38495E")
+    nt.links.new(wins, mix_win.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_win.outputs[2], grain_strength=0.06, ao_strength=0.14, ao_distance=10.0)
+    return mat
+
+
+def _make_retail_glass_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Warm stone piers with wide modern commercial storefront / clerestory glass bands."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    pier_mask = _range_mask(nt, un_x, 0.05, 0.95)
+    gf_glass = _mul(nt, _mul(nt, pier_mask, _range_mask(nt, um_y, 3.2, 6.4)), _band_mask(nt, um_x, period=9.0, lo=0.14, hi=0.86))
+    cornice = _range_mask(nt, un_y, 0.88, 0.96)
+
+    mix_c = nt.nodes.new("ShaderNodeMix")
+    mix_c.data_type = "RGBA"
+    mix_c.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_c.inputs[7].default_value = _hex_to_rgba("#ECE7DC")
+    nt.links.new(cornice, mix_c.inputs["Factor"])
+
+    mix_g = nt.nodes.new("ShaderNodeMix")
+    mix_g.data_type = "RGBA"
+    nt.links.new(mix_c.outputs[2], mix_g.inputs[6])
+    mix_g.inputs[7].default_value = _hex_to_rgba("#527A96")
+    nt.links.new(gf_glass, mix_g.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_g.outputs[2], grain_strength=0.05, ao_strength=0.13, ao_distance=10.0)
+    return mat
+
+
+def _make_mausoleum_stone_mat(name: str, wall_hex: str) -> bpy.types.Material:
+    """Quiet classical ashlar limestone facade for cemetery mausoleums and chapels."""
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    um_x, um_y = _uv_sep(nt, "WallUV")
+    un_x, un_y = _uv_sep(nt, "WallNorm")
+
+    u_course = _band_mask(nt, um_y, period=1.6, lo=0.0, hi=0.09)
+    cornice = _range_mask(nt, un_y, 0.84, 0.94)
+    # Single restrained arched/rectangular doorway hint near center of long walls
+    door = _mul(nt, _range_mask(nt, un_x, 0.42, 0.58), _range_mask(nt, un_y, 0.12, 0.58))
+
+    mix_course = nt.nodes.new("ShaderNodeMix")
+    mix_course.data_type = "RGBA"
+    mix_course.inputs[6].default_value = _hex_to_rgba(wall_hex)
+    mix_course.inputs[7].default_value = _hex_to_rgba("#BFB9AD")
+    nt.links.new(u_course, mix_course.inputs["Factor"])
+
+    mix_corn = nt.nodes.new("ShaderNodeMix")
+    mix_corn.data_type = "RGBA"
+    nt.links.new(mix_course.outputs[2], mix_corn.inputs[6])
+    mix_corn.inputs[7].default_value = _hex_to_rgba("#E4E0D6")
+    nt.links.new(cornice, mix_corn.inputs["Factor"])
+
+    mix_door = nt.nodes.new("ShaderNodeMix")
+    mix_door.data_type = "RGBA"
+    nt.links.new(mix_corn.outputs[2], mix_door.inputs[6])
+    mix_door.inputs[7].default_value = _hex_to_rgba("#4A4F55")
+    nt.links.new(door, mix_door.inputs["Factor"])
+
+    _attach_cel_shade(nt, mix_door.outputs[2], grain_strength=0.05, ao_strength=0.14, ao_distance=8.0)
+    return mat
+
+
+def make_custom_facade_mat(
+    name: str,
+    wall_hex: str,
+    facade_style: str = "masonry",
+) -> bpy.types.Material:
+    """Create a custom Ligne-Claire facade material from hero/OSM color and style."""
+    hx = wall_hex if (isinstance(wall_hex, str) and wall_hex.startswith("#") and len(wall_hex) == 7) else "#D8CEBC"
+    fs = (facade_style or "masonry").strip().lower()
+    if fs == "brick_industrial":
+        return _make_brick_industrial_mat(name, hx)
+    if fs == "granite_tower":
+        return _make_granite_tower_mat(name, hx)
+    if fs == "white_modernist":
+        return _make_white_modernist_mat(name, hx)
+    if fs == "limestone_civic":
+        return _make_limestone_civic_mat(name, hx)
+    if fs == "retail_glass":
+        return _make_retail_glass_mat(name, hx)
+    if fs == "mausoleum_stone":
+        return _make_mausoleum_stone_mat(name, hx)
+    if fs == "ribbon":
+        return _make_ribbon_facade_mat(name, hx)
+    return _make_punched_masonry_mat(name, hx)
+
+
+def _rgba_to_hex(rgba) -> str:
+    def _srgb(c: float) -> int:
+        c = max(0.0, min(1.0, float(c)))
+        s = c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+        return max(0, min(255, int(round(s * 255.0))))
+
+    return f"#{_srgb(rgba[0]):02X}{_srgb(rgba[1]):02X}{_srgb(rgba[2]):02X}"
+
+
+def convert_imported_materials_to_cel(objs: list[bpy.types.Object]) -> int:
+    """Convert imported GLB/GLTF Principled BSDF materials into native Ligne-Claire cel shaders."""
+    converted: dict[str, bpy.types.Material] = {}
+    for obj in objs:
+        if obj.type != "MESH" or not obj.data:
+            continue
+        mesh = obj.data
+        if len(mesh.materials) == 0:
+            if "__default__" not in converted:
+                converted["__default__"] = _make_cel_mat("lc_glb_default", "#D8D0C0", grain_strength=0.04, ao_strength=0.14)
+            mesh.materials.append(converted["__default__"])
+            continue
+        for idx, mat in enumerate(mesh.materials):
+            if mat is None:
+                continue
+            if mat.name in converted:
+                mesh.materials[idx] = converted[mat.name]
+                continue
+            hex_col = "#D8D0C0"
+            if mat.use_nodes and mat.node_tree:
+                for node in mat.node_tree.nodes:
+                    if node.type == "BSDF_PRINCIPLED":
+                        bc = node.inputs.get("Base Color")
+                        if bc is not None:
+                            hex_col = _rgba_to_hex(bc.default_value)
+                        break
+            cel_mat = _make_cel_mat(f"lc_glb_{mat.name}", hex_col, grain_strength=0.04, ao_strength=0.14, ao_distance=8.0)
+            converted[mat.name] = cel_mat
+            mesh.materials[idx] = cel_mat
+    return len(converted)
 
 
 def setup_lighting_and_render(

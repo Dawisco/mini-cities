@@ -121,6 +121,7 @@
   - **9D.2** — `biome: "coastal"` palm prototype & sandy ground shader.
   - **9D.3** — `waterfront_pier` geometry.
   - **9D.4** — Non-Georgia USGS 3DEP EPT LiDAR configs.
+- [ ] **9E — Optional Traffic & ALPR/Flock Cameras Layer (OSM):** Single combined Layers toggle (default OFF) displaying distinct dot colors for traffic cameras vs. ALPR/Flock cameras, plus directional viewing cones where OSM maps `camera:direction`.
 
 ---
 

@@ -81,6 +81,7 @@ def main() -> None:
             style_mod,
             scene,
             ink_trees_override=(False if args.no_ink_trees else None),
+            repo_root=repo_root,
         )
         scene.eevee.taa_render_samples = args.samples
 

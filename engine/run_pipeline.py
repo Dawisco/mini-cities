@@ -12,6 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config
+from engine.acquisition.fetch_osm_tags import fetch_osm_for_config
 from engine.acquisition.fetch_pilot import run_acquisition
 from engine.export.build_inspector import run_export
 from engine.processing.build_gpkg import run_processing
@@ -36,6 +37,11 @@ def main() -> None:
         action="store_true",
         help="Re-download raw datasets even if already cached in data/original/",
     )
+    parser.add_argument(
+        "--skip-osm",
+        action="store_true",
+        help="Skip offline OSM Overpass architectural tag caching",
+    )
     args = parser.parse_args()
 
     t_start = time.perf_counter()
@@ -46,6 +52,20 @@ def main() -> None:
 
     t0 = time.perf_counter()
     run_acquisition(cfg, force_download=args.force_download)
+    if not args.skip_osm:
+        try:
+            osm_path, osm_payload, osm_existed = fetch_osm_for_config(cfg, force=args.force_download)
+            osm_tag = "cached" if osm_existed else "fetched"
+            print(
+                f"OSM tags ({osm_tag}): {osm_payload.get('record_count', 0)} records -> {osm_path}",
+                flush=True,
+            )
+        except Exception as exc:
+            print(
+                f"[warn] OSM Overpass tag fetch failed ({exc}); continuing with offline/default styling.",
+                file=sys.stderr,
+                flush=True,
+            )
     t_acq = time.perf_counter() - t0
 
     t1 = time.perf_counter()

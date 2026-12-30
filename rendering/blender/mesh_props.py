@@ -820,3 +820,112 @@ def _build_special_landmarks(
     return built
 
 
+def _build_cemetery_features(
+    markers: list[list[float]],
+    mausoleums: list[list[float]],
+    mats: dict,
+    ink_collection: bpy.types.Collection | None = None,
+) -> tuple[int, int]:
+    """Batch orderly East-West cemetery headstones/obelisks (no ink outline) and gabled mausoleums."""
+    marker_count = 0
+    if markers:
+        # Build 3 tiny prototypes once (outward normals recalc'd per prototype) for pure O(1) stamping
+        tmp_s = bmesh.new()
+        _add_rooftop_box(tmp_s, 0.0, 0.0, -0.06, 1.55, 0.58, 1.90, 0)
+        bmesh.ops.recalc_face_normals(tmp_s, faces=tmp_s.faces)
+        proto_slab = _extract_bm_parts(tmp_s)
+
+        tmp_m = bmesh.new()
+        _add_rooftop_box(tmp_m, 0.0, 0.0, -0.08, 2.55, 1.05, 0.42, 0)
+        _add_rooftop_box(tmp_m, 0.0, 0.0, 0.34, 2.15, 0.64, 1.92, 0)
+        bmesh.ops.recalc_face_normals(tmp_m, faces=tmp_m.faces)
+        proto_monument = _extract_bm_parts(tmp_m)
+
+        tmp_o = bmesh.new()
+        _add_rooftop_box(tmp_o, 0.0, 0.0, -0.10, 1.35, 1.35, 0.85, 0)
+        bmesh.ops.create_cone(
+            tmp_o,
+            cap_ends=True,
+            cap_tris=False,
+            segments=4,
+            radius1=0.60,
+            radius2=0.16,
+            depth=3.55,
+            matrix=Matrix.Translation((0.0, 0.0, 2.52)) @ Matrix.Rotation(math.pi * 0.25, 4, "Z"),
+        )
+        bmesh.ops.recalc_face_normals(tmp_o, faces=tmp_o.faces)
+        proto_obelisk = _extract_bm_parts(tmp_o)
+
+        protos = (proto_slab, proto_monument, proto_obelisk)
+        bm_h = bmesh.new()
+        bm_verts_new = bm_h.verts.new
+        bm_faces_new = bm_h.faces.new
+        for rec in markers:
+            mx, my, mz = float(rec[0]), float(rec[1]), float(rec[2])
+            kind = int(rec[3]) if len(rec) > 3 else 0
+            if kind < 0 or kind > 2:
+                kind = 0
+            tone = int(rec[4]) % 3 if len(rec) > 4 else 0
+            p_verts, p_faces = protos[kind]
+            v_objs = [bm_verts_new((vx + mx, vy + my, vz + mz)) for vx, vy, vz in p_verts]
+            for f_idx in p_faces:
+                try:
+                    f = bm_faces_new(tuple(v_objs[i] for i in f_idx))
+                    f.material_index = tone
+                except ValueError:
+                    pass
+            marker_count += 1
+
+        if len(bm_h.faces) > 0:
+            hm = bpy.data.meshes.new("Cemetery_Headstones_Mesh")
+            bm_h.to_mesh(hm)
+            hm.materials.append(mats.get("headstone_light", mats["hvac"]))
+            hm.materials.append(mats.get("headstone_warm", mats["hvac"]))
+            hm.materials.append(mats.get("headstone_slate", mats["hvac"]))
+            # Keep small headstones OUTSIDE Freestyle ink_collection to prevent black speckling
+            bpy.context.scene.collection.objects.link(bpy.data.objects.new("Cemetery_Headstones", hm))
+        bm_h.free()
+
+    maus_count = 0
+    if mausoleums:
+        bm_m = bmesh.new()
+        for rec in mausoleums:
+            mx, my, mz = float(rec[0]), float(rec[1]), float(rec[2])
+            mw = float(rec[3]) if len(rec) > 3 else 4.6
+            md = float(rec[4]) if len(rec) > 4 else 6.0
+            mh = float(rec[5]) if len(rec) > 5 else 3.4
+            _add_rooftop_box(bm_m, mx, my, mz - 0.15, mw, md, mh, 0)
+            _add_rooftop_box(bm_m, mx, my, mz + mh - 0.15, mw + 0.45, md + 0.45, 0.34, 1)
+            # Low hipped stone roof cap
+            hw, hd = (mw + 0.35) * 0.5, (md + 0.35) * 0.5
+            z_eave = mz + mh + 0.19
+            v0 = bm_m.verts.new((mx - hw, my - hd, z_eave))
+            v1 = bm_m.verts.new((mx + hw, my - hd, z_eave))
+            v2 = bm_m.verts.new((mx + hw, my + hd, z_eave))
+            v3 = bm_m.verts.new((mx - hw, my + hd, z_eave))
+            r0 = bm_m.verts.new((mx, my - hd * 0.45, z_eave + 1.25))
+            r1 = bm_m.verts.new((mx, my + hd * 0.45, z_eave + 1.25))
+            for verts_f in ((v0, v1, r0), (v1, v2, r1, r0), (v2, v3, r1), (v3, v0, r0, r1)):
+                try:
+                    f = bm_m.faces.new(verts_f)
+                    f.material_index = 1
+                except ValueError:
+                    pass
+            # Subtle dark doorway recess on south face
+            _add_rooftop_box(bm_m, mx, my - md * 0.5 - 0.04, mz, 1.35, 0.16, 2.25, 2)
+            maus_count += 1
+
+        if len(bm_m.faces) > 0:
+            bmesh.ops.recalc_face_normals(bm_m, faces=bm_m.faces)
+            mm = bpy.data.meshes.new("Cemetery_Mausoleums_Mesh")
+            bm_m.to_mesh(mm)
+            mm.materials.append(mats.get("headstone_light", mats["roof"]))
+            mm.materials.append(mats.get("headstone_slate", mats["parapet"]))
+            mm.materials.append(mats.get("parapet", mats["rail"]))
+            target_coll = ink_collection if ink_collection is not None else bpy.context.scene.collection
+            target_coll.objects.link(bpy.data.objects.new("Cemetery_Mausoleums", mm))
+        bm_m.free()
+
+    return marker_count, maus_count
+
+

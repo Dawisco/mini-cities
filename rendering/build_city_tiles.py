@@ -23,7 +23,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
-from engine.io_utils import atomic_write_json, pid_is_running, rename_with_retry
+from engine.io_utils import atomic_write_json, pid_is_running, rename_with_retry, replace_with_retry
+
+_STITCH_MANIFEST_NAME = "_stitch_manifest.json"
+_INCREMENTAL_DIRTY_RATIO_LIMIT = 0.65
 
 
 _TILE_TEMP_PID_RE = re.compile(r"\.(?:tmp|old)_(\d+)$")
@@ -151,6 +154,369 @@ def _save_tile(img: Image.Image, path: Path, ext: str, jpeg_quality: int = 88) -
         img.save(path, format="PNG", optimize=True)
 
 
+def _save_tile_atomic(img: Image.Image, path: Path, ext: str, jpeg_quality: int = 88) -> None:
+    tmp_path = path.parent / f".{path.name}.{os.getpid()}.tmp"
+    try:
+        _save_tile(img, tmp_path, ext, jpeg_quality=jpeg_quality)
+        replace_with_retry(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _cell_fingerprint(path: Path) -> dict[str, int]:
+    st = path.stat()
+    return {"size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns)}
+
+
+def _build_cells_manifest(cell_paths: Mapping[tuple[int, int], Path]) -> dict[str, dict[str, int]]:
+    return {f"{tx},{ty}": _cell_fingerprint(p) for (tx, ty), p in sorted(cell_paths.items())}
+
+
+def _make_stitch_manifest(
+    *,
+    grid_n: int,
+    cell_px: int,
+    tile_px: int,
+    max_zoom: int,
+    ext: str,
+    jpeg_quality: int,
+    bg_fill: tuple[int, int, int],
+    skip_empty: bool,
+    cells: dict[str, dict[str, int]],
+    in_progress: bool = False,
+    pending_dirty_cells: list[str] | None = None,
+) -> dict:
+    return {
+        "version": 1,
+        "grid_n": int(grid_n),
+        "cell_px": int(cell_px),
+        "tile_px": int(tile_px),
+        "max_zoom": int(max_zoom),
+        "ext": str(ext),
+        "jpeg_quality": int(jpeg_quality),
+        "bg_fill": [int(c) for c in bg_fill],
+        "skip_empty": bool(skip_empty),
+        "in_progress": bool(in_progress),
+        "pending_dirty_cells": list(pending_dirty_cells or []),
+        "cells": cells,
+    }
+
+
+def _manifest_config_matches(
+    manifest: dict,
+    *,
+    grid_n: int,
+    cell_px: int,
+    tile_px: int,
+    max_zoom: int,
+    ext: str,
+    jpeg_quality: int,
+    bg_fill: tuple[int, int, int],
+    skip_empty: bool,
+) -> bool:
+    return (
+        manifest.get("version") == 1
+        and manifest.get("grid_n") == int(grid_n)
+        and manifest.get("cell_px") == int(cell_px)
+        and manifest.get("tile_px") == int(tile_px)
+        and manifest.get("max_zoom") == int(max_zoom)
+        and manifest.get("ext") == str(ext)
+        and manifest.get("jpeg_quality") == int(jpeg_quality)
+        and manifest.get("bg_fill") == [int(c) for c in bg_fill]
+        and manifest.get("skip_empty") == bool(skip_empty)
+    )
+
+
+def _parse_cell_key(key: str) -> tuple[int, int] | None:
+    try:
+        tx_s, ty_s = str(key).split(",")
+        return int(tx_s), int(ty_s)
+    except Exception:
+        return None
+
+
+def _count_pyramid_tiles(style_dir: Path, max_zoom: int, ext: str) -> tuple[int, int]:
+    suffix = f".{ext}"
+    total_tiles = 0
+    total_bytes = 0
+    for z in range(max_zoom + 1):
+        z_dir = style_dir / str(z)
+        if not z_dir.is_dir():
+            continue
+        with os.scandir(z_dir) as x_entries:
+            for x_entry in x_entries:
+                if not x_entry.is_dir() or not x_entry.name.isdigit():
+                    continue
+                with os.scandir(x_entry.path) as y_entries:
+                    for y_entry in y_entries:
+                        if y_entry.is_file() and y_entry.name.endswith(suffix):
+                            total_tiles += 1
+                            total_bytes += int(y_entry.stat().st_size)
+    return total_tiles, total_bytes
+
+
+def _prune_empty_dir(path: Path) -> None:
+    try:
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+    except OSError:
+        pass
+
+
+def seed_stitch_manifest(
+    cell_paths: Mapping[tuple[int, int], Path],
+    style_dir: Path,
+    grid_n: int,
+    cell_px: int,
+    tile_px: int = 256,
+    tile_format: str = "jpg",
+    jpeg_quality: int = 88,
+    bg_fill: tuple[int, int, int] = (203, 191, 169),
+    skip_empty: bool = True,
+) -> dict[str, int | str]:
+    """Seed _stitch_manifest.json for an already-stitched pyramid without re-slicing tiles."""
+    if cell_px % tile_px != 0:
+        raise ValueError(f"cell_px ({cell_px}) must be a multiple of tile_px ({tile_px})")
+    full_px = grid_n * cell_px
+    grid_tiles = full_px // tile_px
+    if grid_tiles < 1 or (grid_tiles & (grid_tiles - 1)) != 0:
+        raise ValueError(f"full_px/tile_px ({grid_tiles}) must be a power of 2")
+    if not cell_paths:
+        raise RuntimeError("No rendered cell PNGs supplied to seed_stitch_manifest")
+
+    max_zoom = int(math.log2(grid_tiles))
+    tiles_per_cell = cell_px // tile_px
+    ext = "jpg" if tile_format.lower() in ("jpg", "jpeg") else "png"
+
+    if not style_dir.is_dir():
+        raise FileNotFoundError(f"Style tile directory not found: {style_dir}")
+    root_tile = style_dir / "0" / "0" / f"0.{ext}"
+    if not root_tile.is_file():
+        raise FileNotFoundError(f"Root tile missing in pyramid: {root_tile}")
+    z_base_dir = style_dir / str(max_zoom)
+    if not z_base_dir.is_dir():
+        raise FileNotFoundError(f"Base zoom directory missing in pyramid: {z_base_dir}")
+
+    for tx, ty in sorted(cell_paths.keys(), key=lambda c: (c[1], c[0])):
+        first_tile = z_base_dir / str(tx * tiles_per_cell) / f"{ty * tiles_per_cell}.{ext}"
+        if os.path.exists(first_tile):
+            continue
+        found_any = False
+        for ox in range(tiles_per_cell):
+            x_dir_str = str(tx * tiles_per_cell + ox)
+            for oy in range(tiles_per_cell):
+                if ox == 0 and oy == 0:
+                    continue
+                if os.path.exists(z_base_dir / x_dir_str / f"{ty * tiles_per_cell + oy}.{ext}"):
+                    found_any = True
+                    break
+            if found_any:
+                break
+        if not found_any and not skip_empty:
+            raise RuntimeError(
+                f"Cannot seed manifest: cell ({tx},{ty}) has no z{max_zoom} tiles in {z_base_dir}"
+            )
+
+    total_tiles, total_bytes = _count_pyramid_tiles(style_dir, max_zoom, ext)
+    if total_tiles <= 0:
+        raise RuntimeError(f"Cannot seed manifest: no .{ext} tiles found in {style_dir}")
+
+    manifest = _make_stitch_manifest(
+        grid_n=grid_n,
+        cell_px=cell_px,
+        tile_px=tile_px,
+        max_zoom=max_zoom,
+        ext=ext,
+        jpeg_quality=jpeg_quality,
+        bg_fill=bg_fill,
+        skip_empty=skip_empty,
+        cells=_build_cells_manifest(cell_paths),
+        in_progress=False,
+        pending_dirty_cells=[],
+    )
+    atomic_write_json(style_dir / _STITCH_MANIFEST_NAME, manifest, indent=2)
+    return {
+        "cells": len(cell_paths),
+        "total_tiles": total_tiles,
+        "total_bytes": total_bytes,
+        "max_zoom": max_zoom,
+        "ext": ext,
+    }
+
+
+def _update_leaflet_pyramid_incremental(
+    *,
+    cell_paths: Mapping[tuple[int, int], Path],
+    style_dir: Path,
+    prev_cells: dict[str, dict[str, int]],
+    changed_or_added: set[tuple[int, int]],
+    removed: set[tuple[int, int]],
+    grid_n: int,
+    cell_px: int,
+    tile_px: int,
+    ext: str,
+    jpeg_quality: int,
+    bg_fill: tuple[int, int, int],
+    skip_empty: bool,
+    max_zoom: int,
+) -> dict[str, int | str]:
+    tiles_per_cell = cell_px // tile_px
+    manifest_path = style_dir / _STITCH_MANIFEST_NAME
+    dirty_all = changed_or_added | removed
+
+    tiles_written = 0
+    tiles_removed = 0
+    skipped_tiles = 0
+
+    if dirty_all:
+        in_progress_manifest = _make_stitch_manifest(
+            grid_n=grid_n,
+            cell_px=cell_px,
+            tile_px=tile_px,
+            max_zoom=max_zoom,
+            ext=ext,
+            jpeg_quality=jpeg_quality,
+            bg_fill=bg_fill,
+            skip_empty=skip_empty,
+            cells=prev_cells,
+            in_progress=True,
+            pending_dirty_cells=sorted(f"{tx},{ty}" for tx, ty in dirty_all),
+        )
+        atomic_write_json(manifest_path, in_progress_manifest, indent=2)
+
+        dirty_by_z: dict[int, set[tuple[int, int]]] = {max_zoom: set()}
+        z_base_dir = style_dir / str(max_zoom)
+
+        # 1a. Remove deleted cells from base zoom
+        for tx, ty in sorted(removed, key=lambda c: (c[1], c[0])):
+            for ox in range(tiles_per_cell):
+                x = tx * tiles_per_cell + ox
+                x_dir = z_base_dir / str(x)
+                for oy in range(tiles_per_cell):
+                    y = ty * tiles_per_cell + oy
+                    tpath = x_dir / f"{y}.{ext}"
+                    if tpath.exists():
+                        tpath.unlink()
+                        tiles_removed += 1
+                    dirty_by_z[max_zoom].add((x, y))
+                _prune_empty_dir(x_dir)
+
+        # 1b. Re-slice changed or newly added cells at base zoom
+        for tx, ty in sorted(changed_or_added, key=lambda c: (c[1], c[0])):
+            cpath = cell_paths[(tx, ty)]
+            if not _verify_png(cpath):
+                raise RuntimeError(f"Missing/invalid rendered cell PNG: {cpath}")
+            with Image.open(cpath) as raw_img:
+                if raw_img.size != (cell_px, cell_px):
+                    raise ValueError(
+                        f"Cell ({tx},{ty}) size {raw_img.size} != expected {(cell_px, cell_px)}"
+                    )
+                cell_rgb = raw_img.convert("RGB")
+            try:
+                for ox in range(tiles_per_cell):
+                    x = tx * tiles_per_cell + ox
+                    x_dir = z_base_dir / str(x)
+                    x_dir_ready = x_dir.is_dir()
+                    removed_any_in_col = False
+                    for oy in range(tiles_per_cell):
+                        y = ty * tiles_per_cell + oy
+                        tpath = x_dir / f"{y}.{ext}"
+                        crop = cell_rgb.crop(
+                            (ox * tile_px, oy * tile_px, (ox + 1) * tile_px, (oy + 1) * tile_px)
+                        )
+                        try:
+                            if skip_empty and _is_uniform_background(crop, bg_fill):
+                                skipped_tiles += 1
+                                if tpath.exists():
+                                    tpath.unlink()
+                                    tiles_removed += 1
+                                    removed_any_in_col = True
+                            else:
+                                if not x_dir_ready:
+                                    x_dir.mkdir(parents=True, exist_ok=True)
+                                    x_dir_ready = True
+                                _save_tile_atomic(crop, tpath, ext, jpeg_quality=jpeg_quality)
+                                tiles_written += 1
+                        finally:
+                            crop.close()
+                        dirty_by_z[max_zoom].add((x, y))
+                    if removed_any_in_col:
+                        _prune_empty_dir(x_dir)
+            finally:
+                cell_rgb.close()
+
+        # 2. Recompute only affected parent tiles bottom-up to z=0
+        buf = Image.new("RGB", (tile_px * 2, tile_px * 2), bg_fill)
+        try:
+            for z in range(max_zoom - 1, -1, -1):
+                parents = sorted({(cx // 2, cy // 2) for (cx, cy) in dirty_by_z[z + 1]})
+                dirty_by_z[z] = set()
+                z_child_dir = style_dir / str(z + 1)
+                z_dir = style_dir / str(z)
+
+                for px, py in parents:
+                    existing_children: list[tuple[int, int, Path]] = []
+                    for dx in (0, 1):
+                        for dy in (0, 1):
+                            cx, cy = px * 2 + dx, py * 2 + dy
+                            cpath = z_child_dir / str(cx) / f"{cy}.{ext}"
+                            if cpath.is_file():
+                                existing_children.append((dx, dy, cpath))
+
+                    x_dir = z_dir / str(px)
+                    tpath = x_dir / f"{py}.{ext}"
+                    if not existing_children:
+                        if tpath.exists():
+                            tpath.unlink()
+                            tiles_removed += 1
+                            _prune_empty_dir(x_dir)
+                        dirty_by_z[z].add((px, py))
+                        continue
+
+                    buf.paste(bg_fill, (0, 0, tile_px * 2, tile_px * 2))
+                    for dx, dy, cpath in existing_children:
+                        with Image.open(cpath) as c_img:
+                            buf.paste(c_img.convert("RGB"), (dx * tile_px, dy * tile_px))
+                    down = buf.resize((tile_px, tile_px), Image.Resampling.LANCZOS)
+                    try:
+                        x_dir.mkdir(parents=True, exist_ok=True)
+                        _save_tile_atomic(down, tpath, ext, jpeg_quality=jpeg_quality)
+                        tiles_written += 1
+                    finally:
+                        down.close()
+                    dirty_by_z[z].add((px, py))
+        finally:
+            buf.close()
+
+    final_manifest = _make_stitch_manifest(
+        grid_n=grid_n,
+        cell_px=cell_px,
+        tile_px=tile_px,
+        max_zoom=max_zoom,
+        ext=ext,
+        jpeg_quality=jpeg_quality,
+        bg_fill=bg_fill,
+        skip_empty=skip_empty,
+        cells=_build_cells_manifest(cell_paths),
+        in_progress=False,
+        pending_dirty_cells=[],
+    )
+    atomic_write_json(manifest_path, final_manifest, indent=2)
+    total_tiles, total_bytes = _count_pyramid_tiles(style_dir, max_zoom, ext)
+    return {
+        "total_tiles": total_tiles,
+        "total_bytes": total_bytes,
+        "skipped_tiles": skipped_tiles,
+        "max_zoom": max_zoom,
+        "ext": ext,
+        "mode": "incremental",
+        "dirty_cells": len(dirty_all),
+        "tiles_written": tiles_written,
+        "tiles_removed": tiles_removed,
+    }
+
+
 def _atomic_swap_dir(src_dir: Path, dst_dir: Path) -> None:
     """Windows-safe atomic directory swap with rollback if the live rename fails."""
     backup_dir = dst_dir.parent / f".{dst_dir.name}.old_{os.getpid()}"
@@ -179,12 +545,14 @@ def _stream_leaflet_pyramid(
     jpeg_quality: int = 88,
     bg_fill: tuple[int, int, int] = (203, 191, 169),
     skip_empty: bool = True,
+    force_full: bool = False,
 ) -> dict[str, int | str]:
-    """Build a Leaflet CRS.Simple z/x/y pyramid bottom-up (<20 MB RAM) and swap atomically.
+    """Build or incrementally update a Leaflet CRS.Simple z/x/y pyramid (<20 MB RAM).
 
-    Opens one rendered cell PNG at a time to slice base-level z=max_zoom tiles, then
-    downsamples 2x2 child blocks bottom-up to z=0, skipping unrendered regions and
-    uniform-background tiles. Writes into a sibling temp directory before swapping in.
+    When a compatible _stitch_manifest.json exists and the dirty cell ratio is within
+    _INCREMENTAL_DIRTY_RATIO_LIMIT, updates only changed/added/removed cells and their
+    z=max_zoom-1..0 ancestor chain using atomic tile swaps. Otherwise performs a full
+    rebuild in a sibling temp directory and swaps atomically.
     """
     if cell_px % tile_px != 0:
         raise ValueError(f"cell_px ({cell_px}) must be a multiple of tile_px ({tile_px})")
@@ -198,6 +566,85 @@ def _stream_leaflet_pyramid(
     max_zoom = int(math.log2(grid_tiles))
     tiles_per_cell = cell_px // tile_px
     ext = "jpg" if tile_format.lower() in ("jpg", "jpeg") else "png"
+
+    # Check eligibility for incremental dirty-cell update
+    manifest_path = style_dir / _STITCH_MANIFEST_NAME
+    if (
+        not force_full
+        and style_dir.is_dir()
+        and manifest_path.is_file()
+        and (style_dir / "0" / "0" / f"0.{ext}").is_file()
+    ):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = None
+        if (
+            isinstance(manifest, dict)
+            and _manifest_config_matches(
+                manifest,
+                grid_n=grid_n,
+                cell_px=cell_px,
+                tile_px=tile_px,
+                max_zoom=max_zoom,
+                ext=ext,
+                jpeg_quality=jpeg_quality,
+                bg_fill=bg_fill,
+                skip_empty=skip_empty,
+            )
+            and isinstance(manifest.get("cells"), dict)
+        ):
+            in_prog = bool(manifest.get("in_progress"))
+            pending_raw = manifest.get("pending_dirty_cells")
+            prior_pending: set[tuple[int, int]] = set()
+            valid_recovery = True
+            if in_prog:
+                if not isinstance(pending_raw, list) or not pending_raw:
+                    valid_recovery = False
+                else:
+                    for key in pending_raw:
+                        parsed = _parse_cell_key(key)
+                        if parsed is None:
+                            valid_recovery = False
+                            break
+                        prior_pending.add(parsed)
+            if valid_recovery:
+                prev_cells: dict[str, dict[str, int]] = manifest["cells"]
+                curr_cells_map = _build_cells_manifest(cell_paths)
+                changed_or_added: set[tuple[int, int]] = set()
+                removed: set[tuple[int, int]] = set()
+                for key, fp in curr_cells_map.items():
+                    if prev_cells.get(key) != fp:
+                        parsed = _parse_cell_key(key)
+                        if parsed is not None:
+                            changed_or_added.add(parsed)
+                for key in prev_cells:
+                    if key not in curr_cells_map:
+                        parsed = _parse_cell_key(key)
+                        if parsed is not None:
+                            removed.add(parsed)
+                for cell in prior_pending:
+                    if cell in cell_paths:
+                        changed_or_added.add(cell)
+                    else:
+                        removed.add(cell)
+                dirty_total = len(changed_or_added | removed)
+                if dirty_total <= int(max(1, len(cell_paths)) * _INCREMENTAL_DIRTY_RATIO_LIMIT):
+                    return _update_leaflet_pyramid_incremental(
+                        cell_paths=cell_paths,
+                        style_dir=style_dir,
+                        prev_cells=prev_cells,
+                        changed_or_added=changed_or_added,
+                        removed=removed,
+                        grid_n=grid_n,
+                        cell_px=cell_px,
+                        tile_px=tile_px,
+                        ext=ext,
+                        jpeg_quality=jpeg_quality,
+                        bg_fill=bg_fill,
+                        skip_empty=skip_empty,
+                        max_zoom=max_zoom,
+                    )
 
     style_dir.parent.mkdir(parents=True, exist_ok=True)
     _cleanup_orphan_tile_temps(style_dir)
@@ -279,17 +726,38 @@ def _stream_leaflet_pyramid(
         finally:
             buf.close()
 
+        full_manifest = _make_stitch_manifest(
+            grid_n=grid_n,
+            cell_px=cell_px,
+            tile_px=tile_px,
+            max_zoom=max_zoom,
+            ext=ext,
+            jpeg_quality=jpeg_quality,
+            bg_fill=bg_fill,
+            skip_empty=skip_empty,
+            cells=_build_cells_manifest(cell_paths),
+            in_progress=False,
+            pending_dirty_cells=[],
+        )
+        atomic_write_json(tmp_dir / _STITCH_MANIFEST_NAME, full_manifest, indent=2)
+
         # 3. Atomic swap into live style directory
         _atomic_swap_dir(tmp_dir, style_dir)
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
 
+    _, total_bytes = _count_pyramid_tiles(style_dir, max_zoom, ext)
     return {
         "total_tiles": total_tiles,
+        "total_bytes": total_bytes,
         "skipped_tiles": skipped_tiles,
         "max_zoom": max_zoom,
         "ext": ext,
+        "mode": "full",
+        "dirty_cells": len(cell_paths),
+        "tiles_written": total_tiles,
+        "tiles_removed": 0,
     }
 
 

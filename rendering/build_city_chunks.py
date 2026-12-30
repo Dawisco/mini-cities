@@ -40,6 +40,7 @@ from rendering.build_city_tiles import (
     _prepare_landmarks_rel,
     _stream_leaflet_pyramid,
     _verify_png,
+    seed_stitch_manifest,
 )
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.projection import (
@@ -269,6 +270,7 @@ def _stitch_cells(
     global_cy: float,
     z_min_m: float,
     z_mean_rel: float,
+    force_full: bool = False,
 ) -> None:
     """Stream rendered cells into bottom-up Leaflet z/x/y JPEG pyramid (<20 MB RAM), depth pass & previews."""
     city_tiles_root = resolve_path(f"output/tiles/{city_id}")
@@ -359,6 +361,7 @@ def _stitch_cells(
         jpeg_quality=88,
         bg_fill=bg_fill,
         skip_empty=True,
+        force_full=force_full,
     )
     total_tiles = int(pyr["total_tiles"])
     skipped_tiles = int(pyr["skipped_tiles"])
@@ -495,8 +498,15 @@ def _stitch_cells(
     atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root, rendered_cells=list(cell_paths.keys()))
 
-    tiles_mb = sum(p.stat().st_size for p in style_tiles_dir.rglob(f"*.{tile_ext}")) / (1024 * 1024)
+    tiles_mb = int(pyr["total_bytes"]) / (1024 * 1024)
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")
+    if pyr.get("mode") == "incremental":
+        print(
+            f"Stitch mode:     incremental ({pyr['dirty_cells']} dirty cells -> "
+            f"{pyr['tiles_written']} tiles updated, {pyr['tiles_removed']} removed)"
+        )
+    else:
+        print(f"Stitch mode:     full ({pyr['total_tiles']} tiles written)")
     print(
         f"Cells assembled: {rendered_cells}/{grid_n * grid_n} -> {full_px}x{full_px} px "
         f"({total_tiles} {tile_ext.upper()}s, skipped={skipped_tiles}, z=0..{max_zoom}, {tiles_mb:.2f} MB)"
@@ -525,6 +535,16 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="Skip cells whose verified PNG, depth, and ok log exist")
     parser.add_argument("--no-stitch", action="store_true", help="Render cells only without rebuilding Leaflet tiles")
     parser.add_argument("--stitch-only", action="store_true", help="Skip rendering and stitch existing cells")
+    parser.add_argument(
+        "--full-stitch",
+        action="store_true",
+        help="Force a full tile pyramid rebuild instead of incremental dirty-cell stitching",
+    )
+    parser.add_argument(
+        "--seed-stitch-manifest",
+        action="store_true",
+        help="Seed _stitch_manifest.json for an existing stitched pyramid without re-slicing tiles",
+    )
     parser.add_argument(
         "--cells-dir",
         default="",
@@ -610,6 +630,33 @@ def main() -> None:
     else:
         cells_dir = city_tiles_root / "_cells" / args.style
     cells_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.seed_stitch_manifest:
+        style_tiles_dir = city_tiles_root / args.style
+        bg_fill = (203, 191, 169) if args.style == "ligne_claire" else (218, 210, 194)
+        seed_cells: dict[tuple[int, int], Path] = {}
+        for ty in range(grid_n):
+            for tx in range(grid_n):
+                cell_png = cells_dir / f"cell_{tx}_{ty}.png"
+                if _verify_png(cell_png):
+                    seed_cells[(tx, ty)] = cell_png
+        info = seed_stitch_manifest(
+            cell_paths=seed_cells,
+            style_dir=style_tiles_dir,
+            grid_n=grid_n,
+            cell_px=cell_px,
+            tile_px=256,
+            tile_format="jpg",
+            jpeg_quality=88,
+            bg_fill=bg_fill,
+            skip_empty=True,
+        )
+        print(
+            f"Seeded _stitch_manifest.json for {info['cells']} cells "
+            f"({info['total_tiles']} {str(info['ext']).upper()}s, "
+            f"{int(info['total_bytes']) / (1024 * 1024):.2f} MB) in {time.perf_counter() - t_all:.1f}s"
+        )
+        return
 
     if not args.stitch_only:
         if mask_poly is not None:
@@ -777,6 +824,7 @@ def main() -> None:
             global_cy=global_cy,
             z_min_m=z_min_m,
             z_mean_rel=z_mean_rel,
+            force_full=args.full_stitch,
         )
 
     print(f"Total chunked pipeline wall time: {time.perf_counter() - t_all:.1f}s")

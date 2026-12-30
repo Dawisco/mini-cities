@@ -857,6 +857,8 @@ def main() -> None:
                     "--style", style,
                     "--stitch-only",
                 ]
+                if job.get("full_stitch"):
+                    stitch_cmd.append("--full-stitch")
                 rc, cutoff_hit = _run_subprocess(
                     stitch_cmd,
                     f"job={jid} auto_stitch",

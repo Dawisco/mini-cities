@@ -104,6 +104,10 @@
   - Replaced the approximated I-285 mask with exact 196-vertex Overture I-285 (`i285_mask.geojson`, `647.63 km²`) and added `rect_bounds_mask.geojson` (`tx=0..58 × ty=10..62 = 3,127` cells, `mask_buffer_m: 0.0`), zero-void cover `minZoom` + tight `maxBounds` (`maxBoundsViscosity: 1.0`), and `rendered_bounds_px` traffic clipping (`?v=5.2`–`?v=5.3`).
   - Phase 1 rendered `666` zero-prep cells across `25` prepped sectors (sealing real I-285); Phase 2 added `GA_Central_6_2018` LiDAR for `s_0_7`, curated `+44` landmarks (Stone Mountain, Six Flags, Sweetwater Creek State Park), and rendered `439` cells across `10` new corner sectors (`46 → 56` traffic sectors).
   - Final live build: **`3,127 / 4,096` cells** (`266,892` JPGs, `z0–z9`, `~3.91 GB` PMTiles v3), **`1,612,950` mapped buildings** (`15,524` parts), **`403` live landmarks** (`23` flagships), **`5,773` named buildings**, **`343` major roads**, **`24` neighborhoods**, **`143` highway shields**, and **`23,324` live traffic lanes**.
+- [x] **7E — Cross-City Graphic Standardization & Atlanta 31-Hero Refresh (`?v=5.8`)**:
+  - Standardized offline Overpass OSM tag caching (`engine/acquisition/fetch_osm_tags.py` + `run_pipeline.py`), orderly East–West procedural cemeteries, and the 3-tier landmark realism engine across all cities.
+  - Added 31 Atlanta hero archetypes (`heroes.json`), Six Flags `<= 9.5 m` theme-park height clamp + grounded drop towers & carousel, Spaghetti Junction (flagship) & Millennium Gate Museum landmarks, Little Five Points neighborhood, and cemetery pin normalization (`404` landmarks, `24` flagships, `25` neighborhoods, `6,007` named buildings).
+  - Rerendered 448 core + outer hero/cemetery cells, repacked PMTiles v3 (`3,915.78 MB`), and published live to R2 (`atlanta/v/4.0.1798612988-74e5ed40aa/`).
 
 ---
 
@@ -112,16 +116,58 @@
 
 ---
 
-## Milestone 9 *(Priority 5 — Secondary)* — Extra Styles & Second City
-- [ ] **9A — Pre-Rendered Dusk/Night Tile Twin**: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Time of Day switcher.
-- [ ] **9B — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
-- [ ] **9C — Second City (`Mini Cities: Pensacola` / `Chattanooga`)**: Set up `projects/pensacola/` (or Chattanooga) and activate it in `web/cities.json`.
-- [ ] **9D — Live Feature Verification for Coastal/River/Non-GA Code *(already implemented, untested on a coastal/non-GA city)***:
-  - **9D.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
-  - **9D.2** — `biome: "coastal"` palm prototype & sandy ground shader.
-  - **9D.3** — `waterfront_pier` geometry.
-  - **9D.4** — Non-Georgia USGS 3DEP EPT LiDAR configs.
-- [ ] **9E — Optional Traffic & ALPR/Flock Cameras Layer (OSM):** Single combined Layers toggle (default OFF) displaying distinct dot colors for traffic cameras vs. ALPR/Flock cameras, plus directional viewing cones where OSM maps `camera:direction`.
+## Milestone 9 *(Next Up — Pre-City #2)* — Viewer UX Polish, Interactive Discovery & Multi-City Foundation
+**Goal**: Polish the live viewer, add high-engagement interactive exploration tools, and harden the multi-city web/Worker architecture against Atlanta so Pensacola (and every city after) inherits every feature automatically on Day 1.
+
+### 9A — Immediate UX & Cartographic Fixes
+- [ ] **9A.1 — City-Wide Global Search Index (`search_index.json`)**: Emit a compact per-city search index (`[name, kind, px, py, sector]`, ~150–250 KB gzipped) to R2 and lazy-load it on Search open so Search covers 100% of named buildings and roads across the entire city rather than only loaded viewport shards.
+- [ ] **9A.2 — Graceful Production `Live Aircraft` Handling**: Default `Live Aircraft` OFF (or suppress `"Feed temporarily offline"` warnings unless explicitly toggled on) and evaluate a permitted API key or lightweight non-Cloudflare ADS-B relay so live flights work reliably over ATL and NAS Pensacola.
+- [ ] **9A.3 — Overview-Zoom Label & Pin Collision Avoidance**: Add screen-space bounding-box collision checks at overview zooms (`z4–z5`) so flagship landmark pins never overlap neighborhood titles (e.g., `Centennial Olympic Park` vs. `DOWNTOWN`).
+- [ ] **9A.4 — HUD Panel Ergonomics & Mobile Polish**: Prevent simultaneous `Places` + `Selected` panels from obscuring the top-left viewport (dock `Selected` cleanly or auto-collapse `Places` on smaller screens), fix long place-title truncation, and keep `#weather-pill` single-line on mobile.
+- [ ] **9A.5 — Transit Rail Stations Layer (MARTA & Multi-City)**: Project rail stations directly in the browser from `marta_routes.json` / `transit_static.json` (`rail_corridors`, all 38 MARTA stations for Atlanta) as clickable transit pills with line-color dots, underground badges, and live arrival info — zero tile re-rendering required.
+- [ ] **9A.6 — Zoom-Progressive Auto Building Labels**: Automatically show subtle, collision-free typographic labels for larger named buildings from existing place shards as users zoom in (`z7 >= 95 m`, `z8 >= 45 m` & civic/hospital/university/hotel classes, `z9 >= 22 m`), suppressing duplicates near curated Landmark pins and opening `Selected` on click.
+
+### 9B — Interactive Exploration & Shareable Features
+- [ ] **9B.1 — Click-Anywhere Building Inspector & Mini Field Guide**: At `z8–z9`, allow hover tooltips and click-to-inspect on any named building to display name, height (ft / estimated stories), neighborhood, city height rank, and a Wikipedia link powered by cached OSM `wikidata` tags.
+- [ ] **9B.2 — Postcard / Clean Snapshot Mode**: Add a `Hide HUD` toggle (`H` shortcut) and a one-click **"Save Postcard PNG"** button that composites the visible map canvas with a subtle branded title + lat/lon stamp for sharing on social media.
+- [ ] **9B.3 — Prominent Live Atmosphere & Weather Controls**: Surface a clickable Live Weather / Sun badge on the HUD for instant `Clear / Rain / Storm / Fog` and `Day / Dusk / Night` previews (ready for `11A` tile twins).
+- [ ] **9B.4 — Curated Guided Tours / Story Trails**: Add a `Tours` tab in `Places` driven by per-city `tours.json` (3–5 curated multi-stop routes with smooth camera flights, short narrative cards, and `Prev / Next` controls — e.g., *Atlanta Skyline & Peachtree*, *BeltLine & Historic Mills*, *Palafox to Fort Pickens*).
+- [ ] **9B.5 — Isometric Distance & Scale Ruler**: Interactive two-point measure tool using the exact `projector` math to display real-world distance (`ft / mi`) and estimated walk/drive time.
+- [ ] **9B.6 — Ambient Map Easter Eggs (Wandering Cemetery Ghosts & Micro-Life)**: Export simplified per-city cemetery polygons in `px/py` (`update_city_overlays.py`) and add a lightweight zoom-gated (`z7–z9`) `web/ambient.js` canvas layer where 1–2 translucent ligne-claire ghosts occasionally materialize, wander smoothly inside cemetery grounds (slightly more active in Dusk/Night, with optional click-to-poof and `prefers-reduced-motion` support), extensible to city-appropriate micro-life like coastal gulls or park ducks.
+
+### 9C — Multi-City System & Pipeline Foundation
+- [ ] **9C.1 — Decouple Static Transit Data onto R2 & Unify City Registry**: Move static GTFS routes/shapes (`marta_routes.json`, `marta_shapes.json`, and future city feeds) out of the `worker/index.js` bundle onto R2 (`tiles.minicities.net/<city>/transit_static.json`) with Edge Cache, and generate a shared manifest so `projects/<city>/*.yaml`, `web/cities.json`, and `worker/index.js` stay in sync.
+- [ ] **9C.2 — Hot-Swappable City Lifecycle (`web/app.js`)**: Implement clean `teardownCity()` → `loadCity(cityId)` teardown/init (aborting polls, clearing Leaflet layers/PMTiles sources, resetting live controllers) so switching cities from the City Selector modal is instant and leak-free.
+- [ ] **9C.3 — Clean City URLs & Dynamic Per-City SEO / OpenGraph Cards**: Support clean city routes (`/atlanta`, `/pensacola`, `/chattanooga`), inject per-city `<title>`, `og:description`, and `og:image` via Cloudflare Worker `HTMLRewriter`, and drive `About` modal live-feed credits & loading text dynamically from `cities.json`.
+- [ ] **9C.4 — Lightweight `--depth-only` Stitch Mode**: Add a fast depth-stitch option in `rendering/build_city_chunks.py` / `run_night_batch.py` so calibrated sector depth PNGs (`_depth/sectors/`) re-stitch automatically after targeted hero rerenders without rebuilding traffic road graphs.
+- [ ] **9C.5 — Remove Random Procedural `park_fountain` Scatter**: Remove the legacy `export_networks.py` loop that drops up to 5 white stone `park_fountain` rings per cell onto any green polygon `>= 1,600 m²` (woods, golf fairways, highway medians); restrict fountains strictly to configured hero fountains (`ring_fountain`) or mapped OSM `amenity=fountain` nodes.
+- [ ] **9C.6 — Procedural Sports Fields, Courts & Running Tracks (Overture `source_tags`)**: Split `class='pitch'` and `class='track'` out of generic `parks_land` using existing Overture `source_tags` (`soccer`, `baseball`, `softball`, `american_football`, `tennis`, `basketball`, `beachvolleyball`) to render oriented turf markings, clay baseball infields, court surfaces, and brick-red running tracks, while excluding trees from playing surfaces.
+
+---
+
+## Milestone 10 — City #2 (`Mini Cities: Pensacola`), Coastal Biomes & Multi-City Showcase
+**Goal**: Validate coastal/non-GA pipeline features, launch Pensacola live, and unlock the multi-city switcher experience.
+
+- [ ] **10A — Declarative Regional Biome Presets & Coastal Pipeline Verification**:
+  - Formalize coastal (2-layer sandy shorelines, shallow turquoise bay rim, palms/pines, piers, long causeway bridges) and mountain/river-gorge (Chattanooga ridge/bluff shading) styling as reusable YAML presets rather than one-off Blender overrides.
+  - Verify coastal/non-GA code live on Pensacola:
+    - **10A.1** — Elevated bridges over wide water crossings (`_elevate_water_crossings`, `clearance_m = 3.2`).
+    - **10A.2** — `biome: "coastal"` palm prototype & 2-layer sandy shorelines / shallow bay rim shader.
+    - **10A.3** — `waterfront_pier` geometry.
+    - **10A.4** — Non-Georgia USGS 3DEP EPT LiDAR configs (land-only coverage over open water).
+- [ ] **10B — Build & Launch `Mini Cities: Pensacola` (`docs/PENSACOLA_PLAN.md`)**: Set up `projects/pensacola/` (`64×64` virtual container at `0.25 m/px`), render Phase 1 `8×8` Downtown & Bayfront, expand west to NAS Pensacola / Fort Pickens and SE to Gulf Breeze / Pensacola Beach (`transit: null` for v1), and publish to R2.
+- [ ] **10C — `"Where do you want to go?"` City Selector Modal & Cross-City Scale Comparator**: Launch the static-Atlanta-backdrop City Selector modal (live cities + Chattanooga Coming Soon, `sq mi` / `buildings` / `labeled parks` / `landmarks` stats, no thumbnails) and equal-zoom cross-city scale comparison.
+- [ ] **10D — Coastal Live Marine / AIS Vessels Layer**: Real-time AIS vessel overlay for coastal/port cities (e.g., Pensacola Bay ferries, barges, tugs, and Coast Guard cutters) with isometric wake/heading sprites alongside live traffic and aircraft.
+- [ ] **10E — City #3 (`Mini Cities: Chattanooga`)**: Mountain-ridge & Tennessee River gorge biome preset, Lookout Mountain / Incline Railway / Walnut Street Bridge hero landmarks.
+
+---
+
+## Milestone 11 — Extra Visual Styles, Atmosphere Twins & Optional Data Layers
+**Goal**: Expand visual moods and optional curiosity overlays across all live cities.
+
+- [ ] **11A — Pre-Rendered Dusk/Night Tile Twin**: Render a twilight/night `ligne_claire` tile twin on the locked camera (deep indigo shadows, glowing streetlamps, warm lit windows, illuminated SkyView & stadium) for the Time of Day switcher.
+- [ ] **11B — Optional Traffic & ALPR/Flock Cameras Layer (OSM)**: Single combined Layers toggle (default OFF) displaying distinct dot colors for traffic cameras vs. ALPR/Flock cameras, plus directional viewing cones where OSM maps `camera:direction`.
+- [ ] **11C — Additional Style Presets (`cyber` / `chunky`)**: Build and bake **`cyber`** and any extra style options in the Styles menu.
 
 ---
 

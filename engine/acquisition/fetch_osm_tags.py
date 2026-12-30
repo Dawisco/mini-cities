@@ -266,6 +266,8 @@ def _build_overpass_query(south: float, west: float, north: float, east: float) 
         f'  node["name"]["tourism"]({bb});\n'
         f'  node["name"]["amenity"~"^(courthouse|townhall|theatre|arts_centre|library|museum|university|college|place_of_worship|community_centre|marketplace)$"]({bb});\n'
         f'  node["name"]["building"]({bb});\n'
+        f'  node["amenity"="fountain"]({bb});\n'
+        f'  way["amenity"="fountain"]({bb});\n'
         ");\n"
         "out center tags;\n"
     )

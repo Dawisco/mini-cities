@@ -679,11 +679,16 @@ def export_networks(
     if rail_poly is not None:
         sub_parts.append(rail_poly.buffer(0.15, quad_segs=2))
     park_subtract = unary_union(sub_parts) if sub_parts else None
-    parks_out, manicured_polys_raw = _export_flat_polys(manicured_parks_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
-    preserves_out, preserve_polys_raw = _export_flat_polys(preserves_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
     cemeteries_out, cemetery_polys_raw = _export_flat_polys(cemeteries_gdf, subtract_geom=park_subtract, terrain_tol_m=0.25)
-    park_polys_raw = manicured_polys_raw + preserve_polys_raw + cemetery_polys_raw
     cemetery_union = unary_union(cemetery_polys_raw) if cemetery_polys_raw else None
+    if cemetery_union is not None and not cemetery_union.is_empty:
+        non_cem_sub_parts = list(sub_parts) + [cemetery_union.buffer(0.10)]
+        non_cem_subtract = unary_union(non_cem_sub_parts)
+    else:
+        non_cem_subtract = park_subtract
+    parks_out, manicured_polys_raw = _export_flat_polys(manicured_parks_gdf, subtract_geom=non_cem_subtract, terrain_tol_m=0.25)
+    preserves_out, preserve_polys_raw = _export_flat_polys(preserves_gdf, subtract_geom=non_cem_subtract, terrain_tol_m=0.25)
+    park_polys_raw = manicured_polys_raw + preserve_polys_raw + cemetery_polys_raw
 
     all_visible_road_geoms = surface_road_geoms + [ln for lns in elev_road_lw.values() for ln, _ in lns]
     bldg_base_union = unary_union(building_polys_for_trees) if building_polys_for_trees else None
@@ -943,37 +948,50 @@ def export_networks(
                     }
                 )
 
-    # Decorative park water fountains in larger parks away from any ring fountain
+    # Mapped park fountains strictly from offline-cached OSM amenity=fountain records (9C.5)
     park_fountain_pts: list[tuple[float, float]] = list(ring_fountain_world_pts)
-    pf_added = 0
-    for pk_p in sorted(park_polys_raw, key=lambda g: g.area, reverse=True):
-        if pf_added >= 5 or pk_p.area < 1600.0:
-            break
-        safe_pf = pk_p.buffer(-5.0)
-        if safe_pf.is_empty:
-            continue
-        cand_pt = pk_p.centroid if safe_pf.contains(pk_p.centroid) else safe_pf.representative_point()
-        px_f, py_f = float(cand_pt.x), float(cand_pt.y)
-        pt_f = Point(px_f, py_f)
-        if bldg_union_tight is not None and bldg_union_tight.contains(pt_f):
-            continue
-        if roads_poly is not None and dwithin(roads_poly, pt_f, 3.0):
-            continue
-        if water_union is not None and water_union.contains(pt_f):
-            continue
-        if any((px_f - ox) ** 2 + (py_f - oy) ** 2 < (70.0 * 70.0) for ox, oy in park_fountain_pts):
-            continue
-        park_fountain_pts.append((px_f, py_f))
-        pfz = float(sample_z_rel([px_f], [py_f])[0])
-        special_landmarks.append(
-            {
-                "type": "park_fountain",
-                "x": round(px_f - cx, 3),
-                "y": round(py_f - cy, 3),
-                "z_base": round(pfz, 3),
-            }
-        )
-        pf_added += 1
+    osm_fountain_bbox = clip_bbox_metric if clip_bbox_metric is not None else (bminx, bminy, bmaxx, bmaxy)
+    if osm_fountain_bbox is not None and len(osm_fountain_bbox) == 4:
+        try:
+            from engine.acquisition.fetch_osm_tags import load_cached_osm_for_bbox
+
+            base_pid = str(cfg.get("base_project_id") or project_id)
+            tf_to_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
+            fx0, fy0, fx1, fy1 = (float(v) for v in osm_fountain_bbox)
+            corners_ll = [tf_to_ll.transform(x, y) for x in (fx0, fx1) for y in (fy0, fy1)]
+            lons_f = [c[0] for c in corners_ll]
+            lats_f = [c[1] for c in corners_ll]
+            osm_recs = load_cached_osm_for_bbox(base_pid, (min(lons_f), min(lats_f), max(lons_f), max(lats_f)))
+        except Exception:
+            osm_recs = []
+
+        for rec in osm_recs:
+            tags = rec.get("tags") or {}
+            if str(tags.get("amenity") or "").strip().lower() != "fountain":
+                continue
+            lat_f, lon_f = rec.get("lat"), rec.get("lon")
+            if lat_f is None or lon_f is None:
+                continue
+            px_f, py_f = to_metric.transform(float(lon_f), float(lat_f))
+            pt_f = Point(float(px_f), float(py_f))
+            if active_poly is not None and not active_poly.contains(pt_f):
+                continue
+            if bldg_union_tight is not None and bldg_union_tight.contains(pt_f):
+                continue
+            if roads_poly is not None and dwithin(roads_poly, pt_f, 3.0):
+                continue
+            if any((float(px_f) - ox) ** 2 + (float(py_f) - oy) ** 2 < (45.0 * 45.0) for ox, oy in park_fountain_pts):
+                continue
+            park_fountain_pts.append((float(px_f), float(py_f)))
+            pfz = float(sample_z_rel([float(px_f)], [float(py_f)])[0])
+            special_landmarks.append(
+                {
+                    "type": "park_fountain",
+                    "x": round(float(px_f) - cx, 3),
+                    "y": round(float(py_f) - cy, 3),
+                    "z_base": round(pfz, 3),
+                }
+            )
 
 
     return {

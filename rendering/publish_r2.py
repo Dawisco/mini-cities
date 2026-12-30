@@ -115,7 +115,7 @@ def _iter_bundle_files(city_dir: Path) -> list[tuple[str, Path]]:
             if json_path.is_file():
                 found.append((f"places/{json_path.name}", json_path))
 
-    for single_name in ("minimap.png", "styles.json", "places.json", "traffic_manifest.json"):
+    for single_name in ("minimap.png", "styles.json", "places.json", "search_index.json", "traffic_manifest.json"):
         p = city_dir / single_name
         if p.is_file():
             found.append((single_name, p))
@@ -259,7 +259,7 @@ def _collect_upload_items(
     )
 
     # Phase 2b: Root compatibility mirrors uploaded AFTER city_meta.json
-    for manifest_name in ("styles.json", "places.json", "traffic_manifest.json"):
+    for manifest_name in ("styles.json", "places.json", "search_index.json", "traffic_manifest.json"):
         add_file(
             city_dir / manifest_name,
             manifest_name,

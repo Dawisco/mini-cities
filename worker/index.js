@@ -1244,7 +1244,52 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
   const lomax = (lon0 + dLon).toFixed(4);
 
   const openSkyUa = (env && env.NWS_USER_AGENT ? String(env.NWS_USER_AGENT) : DEFAULT_NWS_UA).trim();
-  const providers = [
+  const providers = [];
+
+  const relayBase = env && env.AIRCRAFT_RELAY_URL ? String(env.AIRCRAFT_RELAY_URL).trim() : "";
+  if (relayBase) {
+    const sep = relayBase.includes("?") ? "&" : "?";
+    const relayUrl = `${relayBase}${sep}city=${encodeURIComponent(cityId)}&lat=${lat0.toFixed(4)}&lon=${lon0.toFixed(4)}&radius_nm=${radInt}`;
+    const relayHeaders = { "User-Agent": openSkyUa, Accept: "application/json" };
+    const relayToken = env && env.AIRCRAFT_RELAY_TOKEN ? String(env.AIRCRAFT_RELAY_TOKEN).trim() : "";
+    if (relayToken) {
+      relayHeaders.Authorization = `Bearer ${relayToken}`;
+    }
+    providers.push({
+      source: "relay",
+      url: relayUrl,
+      headers: relayHeaders,
+      parse(raw) {
+        if (raw && Array.isArray(raw.aircraft)) {
+          return raw.aircraft;
+        }
+        return parseReadsbAircraft(raw);
+      },
+    });
+  }
+
+  const adsbApiTpl = env && env.ADSB_API_URL ? String(env.ADSB_API_URL).trim() : "";
+  if (adsbApiTpl) {
+    const apiUrl = adsbApiTpl
+      .replaceAll("{lat}", lat0.toFixed(4))
+      .replaceAll("{lon}", lon0.toFixed(4))
+      .replaceAll("{dist}", String(radInt));
+    const apiHeaders = { "User-Agent": openSkyUa, Accept: "application/json" };
+    const apiKey = env && env.ADSB_API_KEY ? String(env.ADSB_API_KEY).trim() : "";
+    if (apiKey) {
+      const apiHeaderName =
+        env && env.ADSB_API_HEADER ? String(env.ADSB_API_HEADER).trim() : "X-API-Key";
+      apiHeaders[apiHeaderName || "X-API-Key"] = apiKey;
+    }
+    providers.push({
+      source: "adsb_api",
+      url: apiUrl,
+      headers: apiHeaders,
+      parse: parseReadsbAircraft,
+    });
+  }
+
+  providers.push(
     {
       source: "adsb.fi",
       url: `https://opendata.adsb.fi/api/v3/lat/${lat0.toFixed(4)}/lon/${lon0.toFixed(4)}/dist/${radInt}`,
@@ -1262,8 +1307,8 @@ async function handleAircraft(ctx, env, cityId, rawRadiusNm) {
       url: `https://opensky-network.org/api/states/all?lamin=${lamin}&lomin=${lomin}&lamax=${lamax}&lomax=${lomax}&extended=1`,
       headers: { "User-Agent": openSkyUa, Accept: "application/json" },
       parse: parseOpenSkyAircraft,
-    },
-  ];
+    }
+  );
 
   let res;
   try {

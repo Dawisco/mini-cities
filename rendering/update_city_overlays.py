@@ -8,40 +8,141 @@ import math
 import re
 import sys
 from pathlib import Path
-
-import geopandas as gpd
-import numpy as np
-import pyogrio
-from pyproj import Transformer
-import rasterio
-from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, box
-from shapely.ops import linemerge
-from shapely.strtree import STRtree
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from engine import load_config, resolve_path
-from engine.io_utils import atomic_write_json
-from engine.sectors import parse_sector_id, resolve_sector_config
-from rendering.common.dem import (
-    combine_dem_samplers as _combine_dem_samplers,
-    load_dem_sampler as _load_dem_sampler,
-    load_multi_dem_lonlat_sampler,
-)
-from rendering.common.geo_utils import (
-    clean_str as _clean_str,
-    densify_line_arrays as _densify_line,
-)
-from rendering.common.projection import (
-    DEFAULT_ATTRIBUTION,
-    get_chunk_frame,
-    project_rel_point,
-    project_rel_xyz,
-    validate_landmarks,
-    verify_landmark_projection,
-)
+
+def _atomic_write_json_stdlib(path: Path, payload: Any, *, indent: int | None = None, compact: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    text = (
+        json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        if compact
+        else json.dumps(payload, indent=indent, ensure_ascii=False)
+    )
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _is_valid_overlay_name(val: Any) -> bool:
+    if val is None:
+        return False
+    s = str(val).strip()
+    if not s:
+        return False
+    return s.lower() not in {"nan", "none", "null", "n/a", "<na>"}
+
+
+def build_search_index_payload(
+    clean_buildings: list[dict],
+    major_roads_out: list[dict],
+    city_meta: dict,
+) -> dict:
+    """Build compact per-city search_index.json payload ([name, kind, px, py, sector, id, cls, h, label])."""
+    sector_cells = int(city_meta.get("sector_cells") or 0)
+    cell_px = int(city_meta.get("cell_px") or 0)
+    sec_span_px = sector_cells * cell_px if sector_cells > 0 and cell_px > 0 else 0
+
+    def _sector_for(px_v: float, py_v: float, explicit: str | None = None) -> str:
+        if explicit:
+            return str(explicit)
+        if sec_span_px > 0:
+            return f"s_{int(math.floor(px_v / sec_span_px))}_{int(math.floor(py_v / sec_span_px))}"
+        return ""
+
+    items: list[list[Any]] = []
+    seen_roads: set[str] = set()
+    for r in major_roads_out:
+        name = str(r.get("name") or "").strip()
+        if not _is_valid_overlay_name(name):
+            continue
+        rid = str(r.get("id") or "")
+        if rid and rid in seen_roads:
+            continue
+        if rid:
+            seen_roads.add(rid)
+        lp = r.get("label_point") or [r.get("px", 0.0), r.get("py", 0.0)]
+        px_v = round(float(lp[0]), 1)
+        py_v = round(float(lp[1]), 1)
+        sec = _sector_for(px_v, py_v, r.get("sector"))
+        cls_name = str(r.get("road_class") or "secondary").strip().lower()
+        label = str(r.get("label") or name).strip()
+        items.append([name, "r", px_v, py_v, sec, rid, cls_name, 0, label])
+
+    seen_bldgs: set[str] = set()
+    for b in clean_buildings:
+        name = str(b.get("name") or "").strip()
+        if not _is_valid_overlay_name(name):
+            continue
+        bid = str(b.get("id") or "")
+        key = bid or f"{name}_{b.get('px')}_{b.get('py')}"
+        if key in seen_bldgs:
+            continue
+        seen_bldgs.add(key)
+        px_v = round(float(b.get("px") or 0.0), 1)
+        py_v = round(float(b.get("py") or 0.0), 1)
+        sec = _sector_for(px_v, py_v, b.get("sector"))
+        cls_name = str(b.get("class") or "building").strip().lower()
+        h_raw = b.get("height_m")
+        h_val = round(float(h_raw), 1) if isinstance(h_raw, (int, float)) and math.isfinite(float(h_raw)) else 0.0
+        items.append([name, "b", px_v, py_v, sec, bid, cls_name, h_val, ""])
+
+    return {
+        "version": 1,
+        "cols": ["name", "kind", "px", "py", "sector", "id", "cls", "h", "label"],
+        "items": items,
+    }
+
+
+def rebuild_search_index_from_tiles(city_tiles_root: Path) -> dict:
+    """Rebuild search_index.json strictly from existing city_meta.json + places.json (+ sector shards)."""
+    meta_path = city_tiles_root / "city_meta.json"
+    places_path = city_tiles_root / "places.json"
+    city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    places_data = json.loads(places_path.read_text(encoding="utf-8"))
+
+    buildings: list[dict] = []
+    roads: list[dict] = []
+    if places_data.get("sharded") and isinstance(places_data.get("sector_shards"), dict):
+        for sid, shard_info in sorted(places_data["sector_shards"].items()):
+            shard_rel = shard_info.get("file") if isinstance(shard_info, dict) else None
+            if not shard_rel:
+                continue
+            shard_path = city_tiles_root / shard_rel
+            if not shard_path.is_file():
+                continue
+            shard_obj = json.loads(shard_path.read_text(encoding="utf-8"))
+            sec_id = str(shard_obj.get("sector_id") or sid)
+            for b in shard_obj.get("buildings") or []:
+                buildings.append({**b, "sector": sec_id})
+            for r in shard_obj.get("major_roads") or []:
+                roads.append({**r, "sector": sec_id})
+    else:
+        buildings = list(places_data.get("buildings") or [])
+        roads = list(places_data.get("major_roads") or [])
+
+    payload = build_search_index_payload(buildings, roads, city_meta)
+    out_path = city_tiles_root / "search_index.json"
+    _atomic_write_json_stdlib(out_path, payload, compact=True)
+    if places_data.get("search_index") != "search_index.json":
+        places_data["search_index"] = "search_index.json"
+        _atomic_write_json_stdlib(places_path, places_data, indent=2)
+
+    b_count = sum(1 for it in payload["items"] if it[1] == "b")
+    r_count = sum(1 for it in payload["items"] if it[1] == "r")
+    print(
+        f"Rebuilt {out_path}: {len(payload['items'])} items "
+        f"({r_count} roads, {b_count} buildings, {out_path.stat().st_size / 1024:.1f} KB raw)"
+    )
+    return {
+        "search_index_items": len(payload["items"]),
+        "roads": r_count,
+        "buildings": b_count,
+        "bytes": out_path.stat().st_size,
+    }
 
 IMPORTANT_CLASSES = {
     "civic",
@@ -131,6 +232,8 @@ def _slugify(text: str) -> str:
 
 
 def _extract_lines(geom) -> list[LineString]:
+    from shapely.geometry import LineString, MultiLineString
+
     if geom is None or geom.is_empty:
         return []
     if isinstance(geom, LineString):
@@ -171,6 +274,35 @@ def update_city_overlays(
     When chunking.sector_cache_dir is configured, loads each rendered sector's isolated
     GPKG/DEM and writes per-sector overlay shards under places/<sid>.json.
     """
+    import geopandas as gpd
+    import numpy as np
+    import pyogrio
+    from pyproj import Transformer
+    from shapely.geometry import LineString, MultiPoint, Point, box
+    from shapely.ops import linemerge
+    from shapely.strtree import STRtree
+
+    from engine import resolve_path
+    from engine.io_utils import atomic_write_json
+    from engine.sectors import parse_sector_id, resolve_sector_config
+    from rendering.common.dem import (
+        combine_dem_samplers as _combine_dem_samplers,
+        load_dem_sampler as _load_dem_sampler,
+        load_multi_dem_lonlat_sampler,
+    )
+    from rendering.common.geo_utils import (
+        clean_str as _clean_str,
+        densify_line_arrays as _densify_line,
+    )
+    from rendering.common.projection import (
+        DEFAULT_ATTRIBUTION,
+        get_chunk_frame,
+        project_rel_point,
+        project_rel_xyz,
+        validate_landmarks,
+        verify_landmark_projection,
+    )
+
     meta_path = city_tiles_root / "city_meta.json"
     places_path = city_tiles_root / "places.json"
     city_meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -710,6 +842,7 @@ def update_city_overlays(
 
         updated_payload = {
             "sharded": True,
+            "search_index": "search_index.json",
             "landmarks": landmarks,
             "neighborhoods": neighborhoods_out,
             "buildings_total": sum(len(b["buildings"]) for b in shard_buckets.values()),
@@ -721,12 +854,17 @@ def update_city_overlays(
     else:
         updated_payload = {
             "sharded": False,
+            "search_index": "search_index.json",
             "landmarks": landmarks,
             "neighborhoods": neighborhoods_out,
             "buildings": clean_buildings,
             "major_roads": major_roads_out,
         }
     atomic_write_json(places_path, updated_payload, indent=2)
+
+    search_index_payload = build_search_index_payload(clean_buildings, major_roads_out, city_meta)
+    search_index_path = city_tiles_root / "search_index.json"
+    atomic_write_json(search_index_path, search_index_payload, compact=True)
 
     audit_payload = {
         "reanchored_towers_count": len(reanchored_towers),
@@ -751,6 +889,7 @@ def update_city_overlays(
         "potential_mismatches": len(potential_mismatches),
         "major_roads": len(major_roads_out),
         "neighborhoods": len(neighborhoods_out),
+        "search_index_items": len(search_index_payload["items"]),
     }
     print(
         f"Updated overlays in {places_path}: "
@@ -759,6 +898,7 @@ def update_city_overlays(
         f"places corroborated {summary['places_corroborated']}, mismatches {summary['potential_mismatches']}), "
         f"{summary['major_roads']} major roads, "
         f"{summary['neighborhoods']} neighborhoods, "
+        f"search_index={summary['search_index_items']} items, "
         f"landmark check max_err={summary['landmark_projection_max_err_px']} px"
     )
     return summary
@@ -766,8 +906,13 @@ def update_city_overlays(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sanitize places.json and project major roads")
-    parser.add_argument("--config", required=True, help="Path to city YAML config")
+    parser.add_argument("--config", default=None, help="Path to city YAML config (optional with --search-index-only)")
     parser.add_argument("--city-id", required=True, help="Web city identifier under output/tiles/")
+    parser.add_argument(
+        "--search-index-only",
+        action="store_true",
+        help="Rebuild search_index.json strictly from existing places.json (+ sector shards) without GIS deps",
+    )
     parser.add_argument(
         "--refresh-landmarks",
         action="store_true",
@@ -780,6 +925,16 @@ def main() -> None:
     )
     parser.add_argument("--style", default="ligne_claire", help="Style folder for rendered cell discovery (default: ligne_claire)")
     args = parser.parse_args()
+
+    if args.search_index_only:
+        city_tiles_root = REPO_ROOT / "output" / "tiles" / args.city_id
+        rebuild_search_index_from_tiles(city_tiles_root)
+        return
+
+    if not args.config:
+        parser.error("--config is required unless --search-index-only is set.")
+
+    from engine import load_config, resolve_path
 
     cfg = load_config(args.config)
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")

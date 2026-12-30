@@ -246,7 +246,7 @@ def _write_night_queue(
             {
                 "id": f"cem_fix_{sid}",
                 "description": f"Cemetery/fountain refresh: {sid} ({len(cells)} cells)",
-                "mode": "cells",
+                "mode": "rerender",
                 "sectors": [sid],
                 "cells": [f"{tx},{ty}" for tx, ty in cells],
                 "auto_stitch": is_last,

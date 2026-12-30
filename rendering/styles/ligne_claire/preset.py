@@ -743,6 +743,8 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "pier_wood": _make_cel_mat("lc_pier_wood", "#9E7852", grain_strength=0.06),
         "bus_body": _make_cel_mat("lc_bus_body", "#4F7CA8", grain_strength=0.02),
         "bus_stripe": _make_cel_mat("lc_bus_stripe", "#D8B064", grain_strength=0.02),
+        "coaster_orange": _make_cel_mat("lc_coaster_orange", "#E8752E", grain_strength=0.03),
+        "coaster_teal": _make_cel_mat("lc_coaster_teal", "#2B99A8", grain_strength=0.03),
     }
 
 

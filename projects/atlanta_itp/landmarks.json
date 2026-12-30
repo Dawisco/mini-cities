@@ -274,7 +274,7 @@
   {
     "id": "oakland-cemetery",
     "name": "Historic Oakland Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.3731,
     "lat": 33.7487,
     "z_offset_m": 4.0,
@@ -611,7 +611,7 @@
   {
     "id": "westview-cemetery",
     "name": "Westview Cemetery & Abbey",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.4499,
     "lat": 33.7465,
     "z_offset_m": 4.0,
@@ -739,7 +739,7 @@
   {
     "id": "lincoln-cemetery",
     "name": "Lincoln Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.4636,
     "lat": 33.7655,
     "z_offset_m": 4.0,
@@ -1002,7 +1002,7 @@
   {
     "id": "south-view-cemetery",
     "name": "South-View Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.3735,
     "lat": 33.7025,
     "z_offset_m": 2.0,
@@ -1084,7 +1084,7 @@
   {
     "id": "sylvester-cemetery",
     "name": "Sylvester Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.3286,
     "lat": 33.7329,
     "z_offset_m": 2.0,
@@ -1445,7 +1445,7 @@
   {
     "id": "greenwood-cemetery",
     "name": "Greenwood Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.4551,
     "lat": 33.7258,
     "z_offset_m": 2.0,
@@ -1653,7 +1653,7 @@
   {
     "id": "hollywood-cemetery",
     "name": "Hollywood Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.468,
     "lat": 33.793,
     "z_offset_m": 2.0,
@@ -1725,7 +1725,7 @@
   {
     "id": "crest-lawn-memorial-park",
     "name": "Crest Lawn Memorial Park",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.4429,
     "lat": 33.809,
     "z_offset_m": 2.0,
@@ -1761,7 +1761,7 @@
   {
     "id": "riverview-memorial-garden",
     "name": "Riverview Memorial Garden",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.4825,
     "lat": 33.8201,
     "z_offset_m": 2.0,
@@ -2440,7 +2440,7 @@
   {
     "id": "arlington-memorial-park",
     "name": "Arlington Memorial Park",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.39217,
     "lat": 33.92234,
     "z_offset_m": 2.0,
@@ -2557,7 +2557,7 @@
   {
     "id": "collins-springs-cemetery",
     "name": "Collins Springs Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.48168,
     "lat": 33.83724,
     "z_offset_m": 2.0,
@@ -2584,7 +2584,7 @@
   {
     "id": "resthaven-memorial-gardens",
     "name": "Resthaven Memorial Gardens",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.27622,
     "lat": 33.72502,
     "z_offset_m": 2.0,
@@ -2710,7 +2710,7 @@
   {
     "id": "kennedy-memorial-gardens",
     "name": "Kennedy Memorial Gardens",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.2895,
     "lat": 33.67809,
     "z_offset_m": 2.0,
@@ -2746,7 +2746,7 @@
   {
     "id": "forest-hills-memorial-gardens",
     "name": "Forest Hills Memorial Gardens",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.36567,
     "lat": 33.64098,
     "z_offset_m": 2.0,
@@ -2809,7 +2809,7 @@
   {
     "id": "jones-memorial-cemetery",
     "name": "Jones Memorial Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.3819,
     "lat": 33.62067,
     "z_offset_m": 2.0,
@@ -2818,7 +2818,7 @@
   {
     "id": "forest-grove-cemetery",
     "name": "Forest Grove Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.3548,
     "lat": 33.62334,
     "z_offset_m": 2.0,
@@ -2890,7 +2890,7 @@
   {
     "id": "old-macedonia-cemetery",
     "name": "Old Macedonia Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.28479,
     "lat": 33.66432,
     "z_offset_m": 2.0,
@@ -3331,7 +3331,7 @@
   {
     "id": "melwood-cemetery",
     "name": "Melwood Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.20763,
     "lat": 33.82324,
     "z_offset_m": 2.0,
@@ -3413,7 +3413,7 @@
   {
     "id": "stone-mountain-cemetery",
     "name": "Stone Mountain Cemetery",
-    "category": "park",
+    "category": "landmark",
     "lon": -84.17098,
     "lat": 33.81383,
     "z_offset_m": 2.0,
@@ -3645,5 +3645,24 @@
     "lat": 33.56898,
     "z_offset_m": 10.0,
     "description": "Clayton County Library System branch serving Riverdale along Valley Hill Road."
+  },
+  {
+    "id": "spaghetti-junction",
+    "name": "Spaghetti Junction (Tom Moreland Interchange)",
+    "category": "landmark",
+    "flagship": true,
+    "lon": -84.25918,
+    "lat": 33.89182,
+    "z_offset_m": 24.0,
+    "description": "Iconic five-level stacked highway interchange uniting I-85 and I-285 in northeast Atlanta."
+  },
+  {
+    "id": "millennium-gate-museum",
+    "name": "Millennium Gate Museum",
+    "category": "landmark",
+    "lon": -84.39973,
+    "lat": 33.79113,
+    "z_offset_m": 26.0,
+    "description": "Monumental Classical Revival Roman triumphal arch overlooking the Atlantic Station pond in Midtown."
   }
 ]

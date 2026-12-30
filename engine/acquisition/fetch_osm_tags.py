@@ -43,7 +43,10 @@ from engine.sectors import (
 from rendering.common.projection import get_chunk_frame
 
 _OSM_FILE_CACHE_LOCK = threading.Lock()
-_OSM_FILE_CACHE: dict[str, tuple[int, tuple[float, float, float, float] | None, list[dict[str, Any]]]] = {}
+_OSM_FILE_CACHE: dict[
+    str,
+    tuple[int, tuple[float, float, float, float] | None, list[dict[str, Any]], list[dict[str, Any]]],
+] = {}
 
 OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
@@ -360,6 +363,83 @@ def _extract_compact_records(elements: list[dict[str, Any]]) -> list[dict[str, A
     return records
 
 
+def _build_rides_overpass_query(south: float, west: float, north: float, east: float) -> str:
+    bb = f"{south:.6f},{west:.6f},{north:.6f},{east:.6f}"
+    return (
+        "[out:json][timeout:25];\n"
+        "(\n"
+        f'  way["roller_coaster"]({bb});\n'
+        f'  way["attraction"~"^(roller_coaster|log_flume|water_slide)$"]({bb});\n'
+        f'  node["attraction"~"^(drop_tower|carousel|ferris_wheel)$"]({bb});\n'
+        f'  way["attraction"~"^(drop_tower|carousel|ferris_wheel)$"]({bb});\n'
+        ");\n"
+        "out geom tags;\n"
+    )
+
+
+def _extract_compact_rides(elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rides: list[dict[str, Any]] = []
+    seen: set[tuple[str, Any]] = set()
+    for el in elements:
+        el_type = str(el.get("type") or "")
+        el_id = el.get("id")
+        tags = el.get("tags") or {}
+        if not isinstance(tags, dict):
+            continue
+        if tags.get("roller_coaster") or tags.get("attraction") == "roller_coaster":
+            kind = "roller_coaster"
+        else:
+            kind = str(tags.get("attraction") or "").strip().lower()
+        if kind not in {"roller_coaster", "log_flume", "water_slide", "drop_tower", "carousel", "ferris_wheel"}:
+            continue
+        key = (kind, el_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        keep_tags = {
+            k: str(v)
+            for k, v in tags.items()
+            if k in {"name", "colour", "height", "material", "roller_coaster", "attraction", "structure"}
+            and v is not None
+            and str(v).strip() != ""
+        }
+        if el_type == "way" and isinstance(el.get("geometry"), list) and len(el["geometry"]) >= 2:
+            coords = [
+                [round(float(pt["lon"]), 6), round(float(pt["lat"]), 6)]
+                for pt in el["geometry"]
+                if pt.get("lon") is not None and pt.get("lat") is not None
+            ]
+            if len(coords) < 2:
+                continue
+            avg_lon = sum(c[0] for c in coords) / len(coords)
+            avg_lat = sum(c[1] for c in coords) / len(coords)
+            rides.append(
+                {
+                    "type": "way",
+                    "kind": kind,
+                    "id": el_id,
+                    "name": str(tags.get("name") or "").strip(),
+                    "lon": round(avg_lon, 6),
+                    "lat": round(avg_lat, 6),
+                    "coords": coords,
+                    "tags": keep_tags,
+                }
+            )
+        elif el_type == "node" and el.get("lon") is not None and el.get("lat") is not None:
+            rides.append(
+                {
+                    "type": "node",
+                    "kind": kind,
+                    "id": el_id,
+                    "name": str(tags.get("name") or "").strip(),
+                    "lon": round(float(el["lon"]), 6),
+                    "lat": round(float(el["lat"]), 6),
+                    "tags": keep_tags,
+                }
+            )
+    return rides
+
+
 def fetch_osm_bbox(
     project_id: str,
     cache_key: str,
@@ -367,21 +447,28 @@ def fetch_osm_bbox(
     *,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Fetch and atomically cache OSM building/POI tags for (west, south, east, north)."""
+    """Fetch and atomically cache OSM building/POI tags and rides for (west, south, east, north)."""
     cache_dir = _osm_cache_dir(project_id)
     cache_dir.mkdir(parents=True, exist_ok=True)
     out_path = cache_dir / f"{cache_key}.json"
     west, south, east, north = (float(v) for v in bbox_wgs84)
 
     if out_path.exists() and not force:
-        import json
-
         data = json.loads(out_path.read_text(encoding="utf-8"))
         return data
 
     query = _build_overpass_query(south, west, north, east)
     raw = _query_overpass(query)
     records = _extract_compact_records(raw.get("elements") or [])
+
+    rides: list[dict[str, Any]] = []
+    try:
+        time.sleep(0.6)
+        raw_rides = _query_overpass(_build_rides_overpass_query(south, west, north, east), timeout_s=30, max_retries=2)
+        rides = _extract_compact_rides(raw_rides.get("elements") or [])
+    except Exception as exc:
+        print(f"  [osm] Rides query failed for {cache_key} ({exc}); continuing with buildings only.", flush=True)
+
     payload = {
         "project_id": project_id,
         "cache_key": cache_key,
@@ -389,6 +476,8 @@ def fetch_osm_bbox(
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "record_count": len(records),
         "records": records,
+        "ride_count": len(rides),
+        "rides": rides,
     }
     atomic_write_json(out_path, payload)
     return payload
@@ -435,17 +524,15 @@ def fetch_osm_for_config(cfg: dict, *, force: bool = False) -> tuple[Path, dict[
     return out_path, payload, existed
 
 
-def load_cached_osm_for_bbox(
+def _iter_cached_osm_entries(
     project_id: str,
     bbox_wgs84: tuple[float, float, float, float],
-) -> list[dict[str, Any]]:
-    """Read ONLY locally cached OSM tag JSON files overlapping bbox_wgs84 (west, south, east, north)."""
+):
+    """Yield (records, rides) from locally cached OSM JSON files overlapping bbox_wgs84."""
     cache_dir = _osm_cache_dir(project_id)
     if not cache_dir.exists():
-        return []
+        return
     w_t, s_t, e_t, n_t = (float(v) for v in bbox_wgs84)
-    seen: set[tuple[str, Any]] = set()
-    out: list[dict[str, Any]] = []
     for fp in sorted(cache_dir.glob("*.json")):
         if fp.name.endswith(".cache.json"):
             continue
@@ -457,7 +544,7 @@ def load_cached_osm_for_bbox(
         with _OSM_FILE_CACHE_LOCK:
             cached = _OSM_FILE_CACHE.get(fp_key)
         if cached is not None and cached[0] == mtime_ns:
-            _, bb_tuple, records = cached
+            _, bb_tuple, records, rides = cached
         else:
             try:
                 payload = json.loads(fp.read_text(encoding="utf-8"))
@@ -470,10 +557,23 @@ def load_cached_osm_for_bbox(
             else:
                 bb_tuple = None
             records = payload.get("records") or []
+            rides = payload.get("rides") or []
             with _OSM_FILE_CACHE_LOCK:
-                _OSM_FILE_CACHE[fp_key] = (mtime_ns, bb_tuple, records)
+                _OSM_FILE_CACHE[fp_key] = (mtime_ns, bb_tuple, records, rides)
         if bb_tuple is not None and (bb_tuple[2] < w_t or bb_tuple[0] > e_t or bb_tuple[3] < s_t or bb_tuple[1] > n_t):
             continue
+        yield records, rides
+
+
+def load_cached_osm_for_bbox(
+    project_id: str,
+    bbox_wgs84: tuple[float, float, float, float],
+) -> list[dict[str, Any]]:
+    """Read ONLY locally cached OSM tag JSON files overlapping bbox_wgs84 (west, south, east, north)."""
+    w_t, s_t, e_t, n_t = (float(v) for v in bbox_wgs84)
+    seen: set[tuple[str, Any]] = set()
+    out: list[dict[str, Any]] = []
+    for records, _ in _iter_cached_osm_entries(project_id, bbox_wgs84):
         for rec in records:
             key = (str(rec.get("type")), rec.get("id"))
             if key in seen:
@@ -485,6 +585,32 @@ def load_cached_osm_for_bbox(
                 continue
             seen.add(key)
             out.append(rec)
+    return out
+
+
+def load_cached_osm_rides_for_bbox(
+    project_id: str,
+    bbox_wgs84: tuple[float, float, float, float],
+) -> list[dict[str, Any]]:
+    """Read ONLY locally cached OSM amusement-park ride features overlapping bbox_wgs84."""
+    w_t, s_t, e_t, n_t = (float(v) for v in bbox_wgs84)
+    seen: set[tuple[str, Any]] = set()
+    out: list[dict[str, Any]] = []
+    for _, rides in _iter_cached_osm_entries(project_id, bbox_wgs84):
+        for rd in rides:
+            key = (str(rd.get("kind")), rd.get("id"))
+            if key in seen:
+                continue
+            coords = rd.get("coords")
+            if isinstance(coords, list) and coords:
+                hit = any(w_t <= float(c[0]) <= e_t and s_t <= float(c[1]) <= n_t for c in coords)
+            else:
+                lon, lat = rd.get("lon"), rd.get("lat")
+                hit = lon is not None and lat is not None and w_t <= float(lon) <= e_t and s_t <= float(lat) <= n_t
+            if not hit:
+                continue
+            seen.add(key)
+            out.append(rd)
     return out
 
 

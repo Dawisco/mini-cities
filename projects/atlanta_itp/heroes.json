@@ -11,6 +11,9 @@
     {
       "name_contains": ["westin peachtree"],
       "archetype": "cylindrical_tower_spire",
+      "wall_color": "#3E5266",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal",
       "suppress_parts": true
     },
     {
@@ -96,6 +99,346 @@
       "wall_color": "#DDD4C3",
       "facade_style": "retail_glass",
       "roof_style": "concrete"
+    },
+    {
+      "name": "Fox Theatre",
+      "lon": -84.38561,
+      "lat": 33.77260,
+      "archetype": "moorish_theatre",
+      "wall_color": "#C99A6B",
+      "facade_style": "brick_industrial",
+      "roof_style": "terracotta"
+    },
+    {
+      "name": "Tech Tower",
+      "lon": -84.39469,
+      "lat": 33.77247,
+      "archetype": "clock_tower_hall",
+      "wall_color": "#9B4A3C",
+      "facade_style": "brick_industrial",
+      "roof_style": "slate"
+    },
+    {
+      "name": "Bobby Dodd Stadium",
+      "lon": -84.39271,
+      "lat": 33.77284,
+      "archetype": "open_bowl_stadium",
+      "stadium_sport": "football",
+      "accent_color_slot": 5,
+      "wall_color": "#C7C2B6",
+      "facade_style": "limestone_civic",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "One Atlantic Center",
+      "lon": -84.38737,
+      "lat": 33.78708,
+      "archetype": "pyramidal_spire_tower",
+      "wall_color": "#9B6D67",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal",
+      "suppress_parts": true
+    },
+    {
+      "name": "1180 Peachtree",
+      "lon": -84.38416,
+      "lat": 33.78692,
+      "archetype": "twin_fin_tower",
+      "wall_color": "#5C7D99",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "Atlanta Marriott Marquis",
+      "lon": -84.38496,
+      "lat": 33.76159,
+      "archetype": "flared_rib_tower",
+      "wall_color": "#C9C0B0",
+      "facade_style": "granite_tower",
+      "roof_style": "concrete",
+      "anchor_tallest_part": true
+    },
+    {
+      "name": "Atlanta City Hall",
+      "lon": -84.39055,
+      "lat": 33.74863,
+      "archetype": "art_deco_setback_tower",
+      "wall_color": "#CCC6B8",
+      "facade_style": "limestone_civic",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "Dorothy Chapman Fuqua Conservatory",
+      "lon": -84.37520,
+      "lat": 33.78901,
+      "archetype": "glass_conservatory",
+      "wall_color": "#EAE6DD",
+      "facade_style": "white_modernist",
+      "roof_style": "white_membrane"
+    },
+    {
+      "name": "The Varsity",
+      "lon": -84.38934,
+      "lat": 33.77168,
+      "archetype": "drive_in_landmark",
+      "wall_color": "#F0ECE4",
+      "facade_style": "white_modernist",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "171 17th Street",
+      "lon": -84.39380,
+      "lat": 33.79154,
+      "archetype": "twin_fin_tower",
+      "wall_color": "#64829C",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "271 17th Street",
+      "lon": -84.39567,
+      "lat": 33.79156,
+      "archetype": "art_deco_setback_tower",
+      "wall_color": "#9BA5AF",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "The Millennium Gate Museum",
+      "lon": -84.39973,
+      "lat": 33.79113,
+      "archetype": "triumphal_arch",
+      "wall_color": "#DDD5C4",
+      "facade_style": "limestone_civic",
+      "roof_style": "charcoal",
+      "height_override_m": 30.0
+    },
+    {
+      "name": "IKEA Atlanta",
+      "lon": -84.40526,
+      "lat": 33.78880,
+      "archetype": "brand_box_store",
+      "wall_color": "#1B5EA8",
+      "facade_style": "retail_glass",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "Krog Street Market",
+      "lon": -84.36404,
+      "lat": 33.75687,
+      "archetype": "historic_brick_mill",
+      "wall_color": "#A44E3B",
+      "facade_style": "brick_industrial",
+      "roof_style": "charcoal"
+    },
+    {
+      "name": "The Carter Center",
+      "lon": -84.35695,
+      "lat": 33.76698,
+      "archetype": "circular_pavilions",
+      "wall_color": "#DCD7CC",
+      "facade_style": "limestone_civic",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "Westview Abbey",
+      "lon": -84.45469,
+      "lat": 33.74714,
+      "archetype": "abbey_mausoleum",
+      "wall_color": "#D4CCBD",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Cathedral of St. Philip",
+      "lon": -84.38714,
+      "lat": 33.83082,
+      "archetype": "gothic_cathedral",
+      "wall_color": "#CFC8B8",
+      "facade_style": "limestone_civic",
+      "roof_style": "copper_sage"
+    },
+    {
+      "name": "Swan House",
+      "lon": -84.38755,
+      "lat": 33.84044,
+      "archetype": "beaux_arts_courthouse",
+      "wall_color": "#EAE1CE",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Phipps Plaza",
+      "lon": -84.36208,
+      "lat": 33.85271,
+      "archetype": "atrium_mall",
+      "wall_color": "#E2DACB",
+      "facade_style": "retail_glass",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "Candler Library",
+      "lon": -84.32353,
+      "lat": 33.79129,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Convocation Hall",
+      "lon": -84.32518,
+      "lat": 33.79086,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Michael C. Carlos Hall",
+      "lon": -84.32459,
+      "lat": 33.79021,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Michael C. Carlos Museum",
+      "lon": -84.32417,
+      "lat": 33.79045,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Bowden Hall",
+      "lon": -84.32378,
+      "lat": 33.79075,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Goodrich C. White Hall",
+      "lon": -84.32592,
+      "lat": 33.79078,
+      "wall_color": "#EFE6D8",
+      "facade_style": "limestone_civic",
+      "roof_style": "terracotta",
+      "roof_shape": "hipped"
+    },
+    {
+      "name": "Fernbank Museum of Natural History",
+      "lon": -84.32773,
+      "lat": 33.77392,
+      "archetype": "modernist_museum",
+      "wall_color": "#DFD9CA",
+      "facade_style": "limestone_civic",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "Truist Park",
+      "lon": -84.46778,
+      "lat": 33.89069,
+      "max_dist_m": 45.0,
+      "archetype": "open_bowl_stadium",
+      "stadium_sport": "baseball",
+      "wall_color": "#A24F3D",
+      "facade_style": "brick_industrial",
+      "roof_style": "slate",
+      "height_override_m": 28.0
+    },
+    {
+      "name": "TK Elevator Test Tower",
+      "lon": -84.46530,
+      "lat": 33.88977,
+      "max_dist_m": 30.0,
+      "wall_color": "#263342",
+      "facade_style": "granite_tower",
+      "roof_style": "charcoal",
+      "height_override_m": 128.0
+    },
+    {
+      "name": "King Tower (Concourse V)",
+      "lon": -84.35456,
+      "lat": 33.91703,
+      "archetype": "king_crown_tower",
+      "wall_color": "#DDE2E8",
+      "facade_style": "white_modernist",
+      "roof_style": "charcoal",
+      "suppress_parts": true
+    },
+    {
+      "name": "Queen Tower (Concourse VI)",
+      "lon": -84.35582,
+      "lat": 33.91705,
+      "archetype": "queen_crown_tower",
+      "wall_color": "#DDE2E8",
+      "facade_style": "white_modernist",
+      "roof_style": "charcoal",
+      "suppress_parts": true
+    },
+    {
+      "name": "Perimeter Mall",
+      "lon": -84.34122,
+      "lat": 33.92372,
+      "archetype": "atrium_mall",
+      "wall_color": "#DDD4C3",
+      "facade_style": "retail_glass",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "ATL Air Traffic Control Tower",
+      "lon": -84.42169,
+      "lat": 33.64171,
+      "archetype": "atc_control_tower",
+      "wall_color": "#C9C6BE",
+      "facade_style": "limestone_civic",
+      "roof_style": "charcoal",
+      "height_override_m": 121.0
+    },
+    {
+      "name": "Hartsfield-Jackson Domestic Terminal",
+      "lon": -84.44466,
+      "lat": 33.64079,
+      "archetype": "wave_canopy_terminal",
+      "wall_color": "#D8DDE3",
+      "facade_style": "retail_glass",
+      "roof_style": "concrete"
+    },
+    {
+      "name": "Delta Flight Museum",
+      "lon": -84.42234,
+      "lat": 33.65619,
+      "archetype": "arched_hangar_museum",
+      "wall_color": "#9B4E3C",
+      "facade_style": "brick_industrial",
+      "roof_style": "slate"
+    },
+    {
+      "name": "Center Parc Stadium",
+      "lon": -84.38943,
+      "lat": 33.73542,
+      "max_dist_m": 40.0,
+      "archetype": "open_bowl_stadium",
+      "stadium_sport": "football",
+      "accent_color_slot": 22,
+      "wall_color": "#9E4F3D",
+      "facade_style": "brick_industrial",
+      "roof_style": "concrete"
+    }
+  ],
+  "theme_park_zones": [
+    {
+      "name": "Six Flags Over Georgia",
+      "lon": -84.5500,
+      "lat": 33.7695,
+      "radius_m": 520.0
     }
   ],
   "point_landmarks": [

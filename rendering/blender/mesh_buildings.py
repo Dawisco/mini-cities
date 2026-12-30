@@ -467,6 +467,27 @@ def _add_oriented_prisms_in_bm(
         f.material_index = mat_idx
 
 
+def _dominant_edge_angle(ext: list[list[float]], fallback: float = 0.0) -> float:
+    """Stable 4-fold Manhattan edge orientation (avoids square PCA angle degeneracy)."""
+    c4, s4 = 0.0, 0.0
+    n_ext = len(ext)
+    for i in range(n_ext):
+        j = (i + 1) % n_ext
+        dx_e = ext[j][0] - ext[i][0]
+        dy_e = ext[j][1] - ext[i][1]
+        sl = math.hypot(dx_e, dy_e)
+        if sl > 1.0:
+            th = math.atan2(dy_e, dx_e)
+            w_e = sl * sl
+            c4 += w_e * math.cos(4.0 * th)
+            s4 += w_e * math.sin(4.0 * th)
+    return 0.25 * math.atan2(s4, c4) if (c4 * c4 + s4 * s4) > 1e-6 else fallback
+
+
+def _scale_ring(ring: list[list[float]], cx: float, cy: float, scale: float) -> list[list[float]]:
+    return [[cx + (x - cx) * scale, cy + (y - cy) * scale] for x, y in ring]
+
+
 def _add_building_record_to_bm(
     bm: bmesh.types.BMesh,
     rec: dict,
@@ -499,25 +520,163 @@ def _add_building_record_to_bm(
         raw_roof_style = ROOF_DIVERSIFY_CYCLE[int(rec.get("palette_idx", 0)) % len(ROOF_DIVERSIFY_CYCLE)]
     resolved_roof_mat_idx = ROOF_STYLE_SLOTS.get(raw_roof_style, roof_mat_idx)
 
-    # Cylindrical glass tower + cantilevered crown + mast archetype
+    # Cylindrical dark smoked-glass tower + cantilevered Sun Dial crown + silver mast (Westin Peachtree Plaza)
     if landmark_tag == "cylindrical_tower_spire" and area >= 400.0 and not roof_tris:
         cx, cy, _, u_span, v_span = _footprint_frame(ext)
+        charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
         z_podium = min(z_top - 20.0, z_bot + 26.0)
-        _extrude_ring_into_bm(bm, ext, z_bot, z_podium, parapet_mat_idx, cap_top=True, roof_mat_idx=resolved_roof_mat_idx)
+        _extrude_ring_into_bm(bm, ext, z_bot, z_podium, parapet_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
         r_cyl = min(21.0, max(13.5, math.sqrt(area / math.pi) * 0.68))
-        n_c = 24
+        n_c = 28
         cyl_ring = [[cx + r_cyl * math.cos(2 * math.pi * k / n_c), cy + r_cyl * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
-        z_crown_bot = z_top - 10.0
-        _extrude_ring_into_bm(bm, cyl_ring, z_podium - 1.5, z_crown_bot, wall_mat_idx, cap_top=False, roof_mat_idx=parapet_mat_idx)
-        sun_ring = [[cx + (r_cyl * 1.07) * math.cos(2 * math.pi * k / n_c), cy + (r_cyl * 1.07) * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
-        _extrude_ring_into_bm(bm, sun_ring, z_crown_bot, z_top - 2.0, 22, cap_top=True, roof_mat_idx=parapet_mat_idx)
-        cap_ring = [[cx + (r_cyl * 0.72) * math.cos(2 * math.pi * k / n_c), cy + (r_cyl * 0.72) * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
-        _extrude_ring_into_bm(bm, cap_ring, z_top - 2.0, z_top + 3.0, 24, cap_top=True, roof_mat_idx=resolved_roof_mat_idx)
+        z_crown_bot = z_top - 12.0
+        _extrude_ring_into_bm(bm, cyl_ring, z_podium - 1.5, z_crown_bot, wall_mat_idx, cap_top=False, roof_mat_idx=charcoal_mat)
+        # Subtle silver lower collar + dark smoked-glass Sun Dial rotating crown drum + upper silver rim
+        trim_ring = [[cx + (r_cyl * 1.09) * math.cos(2 * math.pi * k / n_c), cy + (r_cyl * 1.09) * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
+        _extrude_ring_into_bm(bm, trim_ring, z_crown_bot, z_crown_bot + 1.2, 24, cap_top=False, roof_mat_idx=24)
+        sun_ring = [[cx + (r_cyl * 1.08) * math.cos(2 * math.pi * k / n_c), cy + (r_cyl * 1.08) * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
+        _extrude_ring_into_bm(bm, sun_ring, z_crown_bot + 1.2, z_top - 2.6, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+        _extrude_ring_into_bm(bm, trim_ring, z_top - 2.6, z_top - 1.4, 24, cap_top=True, roof_mat_idx=charcoal_mat)
+        cap_ring = [[cx + (r_cyl * 0.70) * math.cos(2 * math.pi * k / n_c), cy + (r_cyl * 0.70) * math.sin(2 * math.pi * k / n_c)] for k in range(n_c)]
+        _extrude_ring_into_bm(bm, cap_ring, z_top - 1.4, z_top + 2.8, charcoal_mat, cap_top=True, roof_mat_idx=charcoal_mat)
         res_m = bmesh.ops.create_cone(
-            bm, cap_ends=True, cap_tris=False, segments=8, radius1=1.2, radius2=0.18, depth=26.0,
-            matrix=_translate_matrix(cx, cy, z_top + 16.0),
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=1.15, radius2=0.16, depth=28.0,
+            matrix=_translate_matrix(cx, cy, z_top + 16.5),
         )
         for f in set(f for v in res_m["verts"] for f in v.link_faces):
+            f.material_index = 24
+        return
+
+    # Open-air recessed bowl stadium (Truist Park baseball / Bobby Dodd & Center Parc football)
+    if landmark_tag == "open_bowl_stadium" and area >= 2500.0 and not roof_tris:
+        cx_s, cy_s, ang_s, u_sp, v_sp = _footprint_frame(ext)
+        ca_s, sa_s = math.cos(ang_s), math.sin(ang_s)
+        nx_s, ny_s = -sa_s, ca_s
+        sport = str(rec.get("stadium_sport") or "football").lower()
+        charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+        field_z = float(rec["z_base"]) + 2.0
+        rim_z = max(field_z + 10.0, z_top)
+        inner_ring = _scale_ring(ext, cx_s, cy_s, 0.68)
+        # Outer wall + inner stepped bowl wall + flat upper concourse rim
+        _extrude_ring_into_bm(bm, ext, z_bot, rim_z, wall_mat_idx, cap_top=False, roof_mat_idx=resolved_roof_mat_idx)
+        _extrude_ring_into_bm(bm, inner_ring, field_z, rim_z, 11, cap_top=False, roof_mat_idx=11)
+        n_s = len(ext)
+        o_vs = [bm.verts.new((p[0], p[1], rim_z)) for p in ext]
+        i_vs = [bm.verts.new((p[0], p[1], rim_z)) for p in inner_ring]
+        for i in range(n_s):
+            j = (i + 1) % n_s
+            try:
+                f_rim = bm.faces.new((o_vs[i], o_vs[j], i_vs[j], i_vs[i]))
+                f_rim.material_index = resolved_roof_mat_idx
+            except ValueError:
+                pass
+        # Bright manicured turf field floor inside bowl
+        field_vs = [bm.verts.new((p[0], p[1], field_z + 0.15)) for p in inner_ring]
+        try:
+            f_fld = bm.faces.new(field_vs)
+            f_fld.material_index = 16
+        except ValueError:
+            pass
+        if sport == "baseball":
+            # Warm infield clay diamond + inner grass diamond + cantilevered canopy behind home plate
+            d_r = min(u_sp, v_sp) * 0.22
+            _add_oriented_prisms_in_bm(bm, Vector((cx_s - d_r * 0.35 * ca_s, cy_s - d_r * 0.35 * sa_s, field_z + 0.35)), ang_s + math.pi * 0.25, d_r * 1.15, d_r * 1.15, 0.4, 17)
+            _add_oriented_prisms_in_bm(bm, Vector((cx_s - d_r * 0.35 * ca_s, cy_s - d_r * 0.35 * sa_s, field_z + 0.50)), ang_s + math.pi * 0.25, d_r * 0.72, d_r * 0.72, 0.28, 16)
+            for off_a in (-0.32, -0.16, 0.0, 0.16, 0.32):
+                px_c = cx_s - u_sp * 0.24 * ca_s + off_a * v_sp * nx_s
+                py_c = cy_s - u_sp * 0.24 * sa_s + off_a * v_sp * ny_s
+                _add_oriented_prisms_in_bm(bm, Vector((px_c, py_c, rim_z + 2.6)), ang_s, 14.0, v_sp * 0.20, 1.4, 24)
+            _add_oriented_prisms_in_bm(bm, Vector((cx_s, cy_s - v_sp * 0.36 * ny_s, rim_z + 2.4)), ang_s, u_sp * 0.52, 11.0, 1.3, 11)
+        else:
+            # Football yard lines + colored end zones + press box rim
+            fld_l = u_sp * 0.52
+            fld_w = v_sp * 0.38
+            ez_slot = int(rec.get("accent_color_slot") or 5)
+            for side in (-1.0, 1.0):
+                ex = cx_s + side * (fld_l * 0.42) * ca_s
+                ey = cy_s + side * (fld_l * 0.42) * sa_s
+                _add_oriented_prisms_in_bm(bm, Vector((ex, ey, field_z + 0.40)), ang_s, fld_l * 0.15, fld_w, 0.35, ez_slot)
+            for yl in range(-4, 5):
+                yx = cx_s + (yl * fld_l * 0.085) * ca_s
+                yy = cy_s + (yl * fld_l * 0.085) * sa_s
+                _add_oriented_prisms_in_bm(bm, Vector((yx, yy, field_z + 0.42)), ang_s, 0.8, fld_w * 0.96, 0.30, 24)
+            _add_oriented_prisms_in_bm(bm, Vector((cx_s - v_sp * 0.38 * nx_s, cy_s - v_sp * 0.38 * ny_s, rim_z + 2.8)), ang_s, u_sp * 0.42, 9.0, 4.2, charcoal_mat)
+        return
+
+    # Roman Triumphal Arch (Millennium Gate Museum)
+    if landmark_tag == "triumphal_arch" and not roof_tris:
+        cx_a, cy_a, ang_a, u_sp, v_sp = _footprint_frame(ext)
+        ang_e = _dominant_edge_angle(ext, ang_a)
+        ca_a, sa_a = math.cos(ang_e), math.sin(ang_e)
+        z_b0 = float(rec["z_base"])
+        h_arch = max(22.0, z_top - z_b0)
+        span_w = max(14.0, min(28.0, u_sp * 1.1))
+        depth_d = max(7.0, min(14.0, v_sp * 0.95))
+        pier_w = span_w * 0.28
+        arch_z = z_b0 + h_arch * 0.62
+        charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+        for side in (-1.0, 1.0):
+            px_p = cx_a + side * (span_w * 0.5 - pier_w * 0.5) * ca_a
+            py_p = cy_a + side * (span_w * 0.5 - pier_w * 0.5) * sa_a
+            _add_oriented_prisms_in_bm(bm, Vector((px_p, py_p, (z_bot + arch_z) * 0.5)), ang_e, pier_w, depth_d, arch_z - z_bot, wall_mat_idx)
+            # Base plinth & cornice trim
+            _add_oriented_prisms_in_bm(bm, Vector((px_p, py_p, z_b0 + 1.4)), ang_e, pier_w + 0.9, depth_d + 0.9, 2.8, 24)
+        # Solid upper entablature / attic + classical cornice crown
+        ent_h = h_arch * 0.34
+        _add_oriented_prisms_in_bm(bm, Vector((cx_a, cy_a, arch_z + ent_h * 0.5)), ang_e, span_w, depth_d, ent_h, wall_mat_idx)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_a, cy_a, arch_z + 0.5)), ang_e, span_w + 1.2, depth_d + 1.2, 1.2, 24)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_a, cy_a, arch_z + ent_h + 0.6)), ang_e, span_w + 1.4, depth_d + 1.4, 1.4, 24)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_a, cy_a, arch_z + ent_h + 1.5)), ang_e, span_w * 0.92, depth_d * 0.90, 0.7, charcoal_mat)
+        return
+
+    # Tapered ATC Control Tower (Hartsfield-Jackson ATL)
+    if landmark_tag == "atc_control_tower" and not roof_tris:
+        cx_c, cy_c, _, _, _ = _footprint_frame(ext)
+        z_b0 = float(rec["z_base"])
+        h_tot = max(60.0, z_top - z_b0)
+        charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+        z_shaft_top = z_b0 + h_tot * 0.84
+        # Tapered octagonal concrete shaft
+        res_sh = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=8.2, radius2=4.8, depth=z_shaft_top - z_bot,
+            matrix=_translate_matrix(cx_c, cy_c, (z_bot + z_shaft_top) * 0.5),
+        )
+        for f in set(f for v in res_sh["verts"] for f in v.link_faces):
+            f.material_index = wall_mat_idx
+        # Catwalk collar
+        res_cw = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=6.8, radius2=7.2, depth=2.0,
+            matrix=_translate_matrix(cx_c, cy_c, z_shaft_top + 1.0),
+        )
+        for f in set(f for v in res_cw["verts"] for f in v.link_faces):
+            f.material_index = 24
+        # Flared dark-glass octagonal control cab
+        cab_h = max(8.0, h_tot * 0.085)
+        res_cb = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=6.0, radius2=8.6, depth=cab_h,
+            matrix=_translate_matrix(cx_c, cy_c, z_shaft_top + 2.0 + cab_h * 0.5),
+        )
+        for f in set(f for v in res_cb["verts"] for f in v.link_faces):
+            f.material_index = 15
+        # Roof overhang deck & white spherical radar dome
+        z_rf = z_shaft_top + 2.0 + cab_h
+        res_rd = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=9.0, radius2=8.2, depth=1.8,
+            matrix=_translate_matrix(cx_c, cy_c, z_rf + 0.9),
+        )
+        for f in set(f for v in res_rd["verts"] for f in v.link_faces):
+            f.material_index = 24
+        res_bm = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=3.2, radius2=3.0, depth=2.6,
+            matrix=_translate_matrix(cx_c, cy_c, z_rf + 2.8),
+        )
+        for f in set(f for v in res_bm["verts"] for f in v.link_faces):
+            f.material_index = charcoal_mat
+        res_sp_d = bmesh.ops.create_uvsphere(
+            bm, u_segments=12, v_segments=8, radius=3.4,
+            matrix=_translate_matrix(cx_c, cy_c, z_rf + 6.4),
+        )
+        for f in set(f for v in res_sp_d["verts"] for f in v.link_faces):
             f.material_index = 24
         return
 
@@ -707,6 +866,140 @@ def _add_building_record_to_bm(
                 except ValueError:
                     pass
             return
+
+        if landmark_tag == "pyramidal_spire_tower":
+            # One Atlantic Center ("IBM Tower"): stepped rose-granite Art Deco shaft + gleaming pyramidal crown
+            cx_t, cy_t, ang_t, _, _ = _footprint_frame(ext)
+            ang_e = _dominant_edge_angle(ext, ang_t)
+            charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+            z_b0 = float(rec["z_base"])
+            h_tot = max(50.0, z_top - z_b0)
+            z_s1 = z_b0 + h_tot * 0.76
+            z_s2 = z_b0 + h_tot * 0.825
+            z_s3 = z_b0 + h_tot * 0.875
+            ring_s1 = _scale_ring(ext, cx_t, cy_t, 0.86)
+            ring_s2 = _scale_ring(ext, cx_t, cy_t, 0.74)
+            _extrude_ring_into_bm(bm, ext, z_bot, z_s1, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            _extrude_ring_into_bm(bm, ring_s1, z_s1 - 0.5, z_s2, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            _extrude_ring_into_bm(bm, ring_s2, z_s2 - 0.5, z_s3, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            min_r2 = min(math.hypot(x - cx_t, y - cy_t) for x, y in ring_s2)
+            hw_p = max(7.0, min(14.5, min_r2 * 0.86))
+            ca_t, sa_t = math.cos(ang_e), math.sin(ang_e)
+            nx_t, ny_t = -sa_t, ca_t
+            pyr_h = max(18.0, h_tot * 0.145)
+            p_cs = [
+                bm.verts.new((cx_t - hw_p * ca_t - hw_p * nx_t, cy_t - hw_p * sa_t - hw_p * ny_t, z_s3 - 0.3)),
+                bm.verts.new((cx_t + hw_p * ca_t - hw_p * nx_t, cy_t + hw_p * sa_t - hw_p * ny_t, z_s3 - 0.3)),
+                bm.verts.new((cx_t + hw_p * ca_t + hw_p * nx_t, cy_t + hw_p * sa_t + hw_p * ny_t, z_s3 - 0.3)),
+                bm.verts.new((cx_t - hw_p * ca_t + hw_p * nx_t, cy_t - hw_p * sa_t + hw_p * ny_t, z_s3 - 0.3)),
+            ]
+            apex_v = bm.verts.new((cx_t, cy_t, z_s3 + pyr_h))
+            for k in range(4):
+                k2 = (k + 1) % 4
+                try:
+                    f = bm.faces.new((p_cs[k], p_cs[k2], apex_v))
+                    f.material_index = dome_mat_idx
+                except ValueError:
+                    pass
+                _add_strut(bm, p_cs[k].co, apex_v.co, half_r=0.45, mat_idx=24)
+            res_f = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=6, radius1=0.65, radius2=0.14, depth=12.0,
+                matrix=_translate_matrix(cx_t, cy_t, z_s3 + pyr_h + 5.5),
+            )
+            for f in set(f for v in res_f["verts"] for f in v.link_faces):
+                f.material_index = dome_mat_idx
+            return
+
+        if landmark_tag == "art_deco_setback_tower":
+            # Atlanta City Hall / 271 17th St: multi-tier inward-scaled Art Deco setbacks
+            cx_t, cy_t, _, _, _ = _footprint_frame(ext)
+            charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+            z_b0 = float(rec["z_base"])
+            h_tot = max(28.0, z_top - z_b0)
+            tiers = ((1.0, z_bot, 0.62), (0.80, 0.62, 0.80), (0.58, 0.80, 0.94), (0.40, 0.94, 1.00))
+            for sc, f0, f1 in tiers:
+                ring_k = ext if sc == 1.0 else _scale_ring(ext, cx_t, cy_t, sc)
+                zb_k = z_bot if sc == 1.0 else (z_b0 + h_tot * f0 - 0.5)
+                zt_k = z_b0 + h_tot * f1
+                _extrude_ring_into_bm(bm, ring_k, zb_k, zt_k, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            _add_rooftop_box(bm, cx_t, cy_t, z_top, 7.5, 7.5, 4.5, 24)
+            return
+
+        if landmark_tag == "king_crown_tower":
+            # Concourse V ("King Tower"): crisp white tower + 4-sided pitched white steel gable crown
+            cx_t, cy_t, ang_t, _, _ = _footprint_frame(ext)
+            ang_e = _dominant_edge_angle(ext, ang_t)
+            charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+            z_b0 = float(rec["z_base"])
+            h_tot = max(60.0, z_top - z_b0)
+            z_sh = z_b0 + h_tot * 0.83
+            _extrude_ring_into_bm(bm, ext, z_bot, z_sh, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            min_r = min(math.hypot(x - cx_t, y - cy_t) for x, y in ext)
+            hw_c = max(9.0, min(18.0, min_r * 0.88))
+            ch_c = max(16.0, h_tot * 0.165)
+            ca_t, sa_t = math.cos(ang_e), math.sin(ang_e)
+            nx_t, ny_t = -sa_t, ca_t
+            cs = [
+                Vector((cx_t - hw_c * ca_t - hw_c * nx_t, cy_t - hw_c * sa_t - hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t + hw_c * ca_t - hw_c * nx_t, cy_t + hw_c * sa_t - hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t + hw_c * ca_t + hw_c * nx_t, cy_t + hw_c * sa_t + hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t - hw_c * ca_t + hw_c * nx_t, cy_t - hw_c * sa_t + hw_c * ny_t, z_sh + 0.2)),
+            ]
+            # Dark interior core + 4 white peaked triangular gable frames
+            _add_oriented_prisms_in_bm(bm, Vector((cx_t, cy_t, z_sh + ch_c * 0.30)), ang_e, hw_c * 1.15, hw_c * 1.15, ch_c * 0.58, charcoal_mat)
+            apex_top = Vector((cx_t, cy_t, z_sh + ch_c + 4.0))
+            for k in range(4):
+                k2 = (k + 1) % 4
+                peak_mid = cs[k].lerp(cs[k2], 0.5) + Vector((0.0, 0.0, ch_c))
+                _add_strut(bm, cs[k], cs[k2], half_r=0.9, mat_idx=24)
+                _add_strut(bm, cs[k], peak_mid, half_r=0.95, mat_idx=24)
+                _add_strut(bm, cs[k2], peak_mid, half_r=0.95, mat_idx=24)
+                _add_strut(bm, cs[k], cs[k] + Vector((0.0, 0.0, ch_c * 0.58)), half_r=0.85, mat_idx=24)
+                _add_strut(bm, peak_mid, apex_top, half_r=0.55, mat_idx=24)
+            return
+
+        if landmark_tag == "queen_crown_tower":
+            # Concourse VI ("Queen Tower"): crisp white tower + open white steel lattice lantern crown
+            cx_t, cy_t, ang_t, _, _ = _footprint_frame(ext)
+            ang_e = _dominant_edge_angle(ext, ang_t)
+            charcoal_mat = ROOF_STYLE_SLOTS["charcoal"]
+            z_b0 = float(rec["z_base"])
+            h_tot = max(60.0, z_top - z_b0)
+            z_sh = z_b0 + h_tot * 0.83
+            _extrude_ring_into_bm(bm, ext, z_bot, z_sh, wall_mat_idx, cap_top=True, roof_mat_idx=charcoal_mat)
+            min_r = min(math.hypot(x - cx_t, y - cy_t) for x, y in ext)
+            hw_c = max(9.0, min(18.0, min_r * 0.86))
+            ch_c = max(18.0, h_tot * 0.175)
+            hw_top = hw_c * 0.42
+            ca_t, sa_t = math.cos(ang_e), math.sin(ang_e)
+            nx_t, ny_t = -sa_t, ca_t
+            cs_b = [
+                Vector((cx_t - hw_c * ca_t - hw_c * nx_t, cy_t - hw_c * sa_t - hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t + hw_c * ca_t - hw_c * nx_t, cy_t + hw_c * sa_t - hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t + hw_c * ca_t + hw_c * nx_t, cy_t + hw_c * sa_t + hw_c * ny_t, z_sh + 0.2)),
+                Vector((cx_t - hw_c * ca_t + hw_c * nx_t, cy_t - hw_c * sa_t + hw_c * ny_t, z_sh + 0.2)),
+            ]
+            cs_t = [
+                Vector((cx_t - hw_top * ca_t - hw_top * nx_t, cy_t - hw_top * sa_t - hw_top * ny_t, z_sh + ch_c)),
+                Vector((cx_t + hw_top * ca_t - hw_top * nx_t, cy_t + hw_top * sa_t - hw_top * ny_t, z_sh + ch_c)),
+                Vector((cx_t + hw_top * ca_t + hw_top * nx_t, cy_t + hw_top * sa_t + hw_top * ny_t, z_sh + ch_c)),
+                Vector((cx_t - hw_top * ca_t + hw_top * nx_t, cy_t - hw_top * sa_t + hw_top * ny_t, z_sh + ch_c)),
+            ]
+            _add_oriented_prisms_in_bm(bm, Vector((cx_t, cy_t, z_sh + 3.0)), ang_e, hw_c * 0.85, hw_c * 0.85, 6.0, charcoal_mat)
+            for k in range(4):
+                k2 = (k + 1) % 4
+                _add_strut(bm, cs_b[k], cs_t[k], half_r=0.80, mat_idx=24)
+                _add_strut(bm, cs_b[k], cs_b[k2], half_r=0.65, mat_idx=24)
+                _add_strut(bm, cs_t[k], cs_t[k2], half_r=0.72, mat_idx=24)
+                for frac in (0.33, 0.66):
+                    ra = cs_b[k].lerp(cs_t[k], frac)
+                    rb = cs_b[k2].lerp(cs_t[k2], frac)
+                    _add_strut(bm, ra, rb, half_r=0.52, mat_idx=24)
+                    _add_strut(bm, cs_b[k].lerp(cs_b[k2], 0.5), ra, half_r=0.38, mat_idx=24)
+                    _add_strut(bm, cs_b[k].lerp(cs_b[k2], 0.5), rb, half_r=0.38, mat_idx=24)
+            _add_rooftop_box(bm, cx_t, cy_t, z_sh + ch_c - 0.5, hw_top * 1.4, hw_top * 1.4, 3.2, 24)
+            return
+
         _extrude_ring_into_bm(bm, ext, z_bot, z_top, wall_mat_idx, cap_top=True, roof_mat_idx=top_mat)
 
     if landmark_tag == "gold_dome_capitol":
@@ -729,6 +1022,243 @@ def _add_building_record_to_bm(
 
     if landmark_tag == "petal_stadium":
         _add_stadium_roof_detail(bm, ext, z_top, shell_mat_idx=wall_mat_idx, rib_mat_idx=rib_mat_idx)
+        return
+
+    if landmark_tag == "twin_fin_tower" and area >= 350.0:
+        # 1180 Peachtree / 171 17th St: sleek glass shaft + twin continuous tapered rooftop sail blades
+        cx_f, cy_f, ang_f, u_sp, v_sp = _footprint_frame(ext)
+        ca_f, sa_f = math.cos(ang_f), math.sin(ang_f)
+        nx_f, ny_f = -sa_f, ca_f
+        fin_h = min(22.0, max(12.0, height_m * 0.12))
+        fin_l = min(26.0, u_sp * 0.70)
+        hl = fin_l * 0.5
+        ht = 0.80  # 1.6 m blade thickness
+        prof_u = (-hl, -hl * 0.18, hl * 0.42, hl)
+        prof_h = (fin_h * 0.28, fin_h * 0.88, fin_h, fin_h * 0.55)
+        for side in (-1.0, 1.0):
+            fx_c = cx_f + side * (v_sp * 0.34) * nx_f
+            fy_c = cy_f + side * (v_sp * 0.34) * ny_f
+            # Build sleek continuous tapered blade prism from 4 profile stations
+            front_b, front_t, back_b, back_t = [], [], [], []
+            ridge_pts = []
+            for u_p, h_p in zip(prof_u, prof_h):
+                bx = fx_c + u_p * ca_f
+                by = fy_c + u_p * sa_f
+                front_b.append(bm.verts.new((bx + ht * nx_f, by + ht * ny_f, z_top - 0.3)))
+                front_t.append(bm.verts.new((bx + ht * nx_f, by + ht * ny_f, z_top + h_p)))
+                back_b.append(bm.verts.new((bx - ht * nx_f, by - ht * ny_f, z_top - 0.3)))
+                back_t.append(bm.verts.new((bx - ht * nx_f, by - ht * ny_f, z_top + h_p)))
+                ridge_pts.append(Vector((bx, by, z_top + h_p)))
+            for i in range(len(prof_u) - 1):
+                for quad in (
+                    (front_b[i], front_b[i + 1], front_t[i + 1], front_t[i]),
+                    (back_b[i + 1], back_b[i], back_t[i], back_t[i + 1]),
+                    (front_t[i], front_t[i + 1], back_t[i + 1], back_t[i]),
+                ):
+                    try:
+                        f = bm.faces.new(quad)
+                        f.material_index = 15
+                    except ValueError:
+                        pass
+                _add_strut(bm, ridge_pts[i], ridge_pts[i + 1], half_r=0.42, mat_idx=24)
+            # End caps
+            for cap in (
+                (back_b[0], front_b[0], front_t[0], back_t[0]),
+                (front_b[-1], back_b[-1], back_t[-1], front_t[-1]),
+            ):
+                try:
+                    f = bm.faces.new(cap)
+                    f.material_index = 15
+                except ValueError:
+                    pass
+            _add_strut(bm, Vector((ridge_pts[0].x, ridge_pts[0].y, z_top)), ridge_pts[0], half_r=0.38, mat_idx=24)
+            _add_strut(bm, Vector((ridge_pts[-1].x, ridge_pts[-1].y, z_top)), ridge_pts[-1], half_r=0.38, mat_idx=24)
+        return
+
+    if landmark_tag == "moorish_theatre" and area >= 500.0:
+        # Fox Theatre: striped Moorish brick/stone block + central copper onion dome + twin corner minarets + marquee
+        cx_m, cy_m, ang_m, u_sp, v_sp = _footprint_frame(ext)
+        ca_m, sa_m = math.cos(ang_m), math.sin(ang_m)
+        nx_m, ny_m = -sa_m, ca_m
+        _add_dome(bm, cx_m - u_sp * 0.10 * ca_m, cy_m - u_sp * 0.10 * sa_m, z_top, radius=min(10.5, v_sp * 0.24), dome_mat_idx=23, drum_mat_idx=24)
+        res_fin = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=1.1, radius2=0.14, depth=6.5,
+            matrix=_translate_matrix(cx_m - u_sp * 0.10 * ca_m, cy_m - u_sp * 0.10 * sa_m, z_top + min(10.5, v_sp * 0.24) * 1.4 + 2.8),
+        )
+        for f in set(f for v in res_fin["verts"] for f in v.link_faces):
+            f.material_index = dome_mat_idx
+        for side in (-1.0, 1.0):
+            mx_m = cx_m + u_sp * 0.34 * ca_m + side * v_sp * 0.36 * nx_m
+            my_m = cy_m + u_sp * 0.34 * sa_m + side * v_sp * 0.36 * ny_m
+            _add_rooftop_box(bm, mx_m, my_m, z_top, 4.2, 4.2, 14.0, wall_mat_idx)
+            res_mc = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=10, radius1=2.6, radius2=0.16, depth=6.5,
+                matrix=_translate_matrix(mx_m, my_m, z_top + 17.2),
+            )
+            for f in set(f for v in res_mc["verts"] for f in v.link_faces):
+                f.material_index = 23
+        # Glowing red/gold street-side marquee canopy
+        mqx = cx_m + u_sp * 0.44 * ca_m
+        mqy = cy_m + u_sp * 0.44 * sa_m
+        _add_oriented_prisms_in_bm(bm, Vector((mqx, mqy, float(rec["z_base"]) + 6.5)), ang_m, 7.5, min(22.0, v_sp * 0.50), 2.8, 21)
+        _add_oriented_prisms_in_bm(bm, Vector((mqx, mqy, float(rec["z_base"]) + 8.1)), ang_m, 7.9, min(22.6, v_sp * 0.52), 0.7, dome_mat_idx)
+        return
+
+    if landmark_tag == "clock_tower_hall" and area >= 250.0:
+        # Tech Tower: historic red-brick hall + steep slate hipped roof + central brick clock tower
+        cx_k, cy_k, ang_k, u_sp, v_sp = _footprint_frame(ext)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_k, cy_k, z_top + 2.2)), ang_k, u_sp * 0.88, v_sp * 0.82, 4.4, 11)
+        _add_rooftop_box(bm, cx_k, cy_k, z_top + 2.0, 6.8, 6.8, 16.5, wall_mat_idx)
+        _add_rooftop_box(bm, cx_k, cy_k, z_top + 18.0, 7.6, 7.6, 1.4, 24)
+        res_ck = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=4, radius1=5.2, radius2=0.22, depth=9.5,
+            matrix=Matrix.Translation((cx_k, cy_k, z_top + 24.0)) @ Matrix.Rotation(ang_k + math.pi * 0.25, 4, "Z"),
+        )
+        for f in set(f for v in res_ck["verts"] for f in v.link_faces):
+            f.material_index = 11
+        _add_rooftop_box(bm, cx_k, cy_k, z_top + 28.0, 4.4, 1.2, 2.2, dome_mat_idx)
+        return
+
+    if landmark_tag == "glass_conservatory" and area >= 150.0:
+        # Fuqua Conservatory: luminous faceted glass conservatory domes + white structural ribs
+        cx_g, cy_g, ang_g, u_sp, v_sp = _footprint_frame(ext)
+        ca_g, sa_g = math.cos(ang_g), math.sin(ang_g)
+        r_big = min(13.0, max(7.5, min(u_sp, v_sp) * 0.25))
+        for u_off, r_d, h_d in ((-0.20, r_big, 9.0), (0.14, r_big * 0.78, 7.2), (0.34, r_big * 0.56, 5.4)):
+            gx = cx_g + u_sp * u_off * ca_g
+            gy = cy_g + u_sp * u_off * sa_g
+            if _point_in_ring(gx, gy, ext):
+                res_gd = bmesh.ops.create_uvsphere(
+                    bm, u_segments=14, v_segments=8, radius=r_d,
+                    matrix=_translate_matrix(gx, gy, z_top + h_d * 0.25),
+                )
+                for v in res_gd["verts"]:
+                    if v.co.z < z_top:
+                        v.co.z = z_top
+                for f in set(f for v in res_gd["verts"] for f in v.link_faces):
+                    f.material_index = 15
+                _add_rooftop_box(bm, gx, gy, z_top, r_d * 1.9, 0.7, h_d * 0.85, 24)
+        return
+
+    if landmark_tag == "drive_in_landmark" and area >= 200.0:
+        # The Varsity: crisp white/red Art Moderne roof fascia + towering red-and-white "V" pylon sign
+        cx_v, cy_v, ang_v, u_sp, v_sp = _footprint_frame(ext)
+        ca_v, sa_v = math.cos(ang_v), math.sin(ang_v)
+        _extrude_ring_into_bm(bm, ext, z_top - 0.1, z_top + 1.5, 21, cap_top=False, roof_mat_idx=21)
+        px_v = cx_v + u_sp * 0.36 * ca_v
+        py_v = cy_v + u_sp * 0.36 * sa_v
+        _add_rooftop_box(bm, px_v, py_v, z_top, 3.6, 3.6, 22.0, 24)
+        _add_rooftop_box(bm, px_v, py_v, z_top + 13.0, 5.4, 2.2, 10.5, 21)
+        _add_rooftop_box(bm, px_v, py_v, z_top + 23.5, 6.2, 2.6, 2.2, dome_mat_idx)
+        return
+
+    if landmark_tag == "brand_box_store" and area >= 2000.0:
+        # IKEA Atlanta: signature royal-blue box + bold yellow accent bands along long walls
+        cx_b, cy_b, ang_b, u_sp, v_sp = _footprint_frame(ext)
+        _extrude_ring_into_bm(bm, ext, z_top - 3.6, z_top - 0.8, dome_mat_idx, cap_top=False, roof_mat_idx=dome_mat_idx)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_b, cy_b, z_top + 1.2)), ang_b, u_sp * 0.24, v_sp * 0.30, 2.4, dome_mat_idx)
+        return
+
+    if landmark_tag == "circular_pavilions" and area >= 1200.0:
+        # The Carter Center: four circular limestone-and-glass skylight drum pavilions
+        cx_p, cy_p, ang_p, u_sp, v_sp = _footprint_frame(ext)
+        ca_p, sa_p = math.cos(ang_p), math.sin(ang_p)
+        nx_p, ny_p = -sa_p, ca_p
+        r_pav = min(14.0, max(8.5, min(u_sp, v_sp) * 0.20))
+        for uf, vf in ((-0.28, 0.14), (-0.04, -0.18), (0.20, 0.18), (0.34, -0.14)):
+            px_p = cx_p + u_sp * uf * ca_p + v_sp * vf * nx_p
+            py_p = cy_p + u_sp * uf * sa_p + v_sp * vf * ny_p
+            if not _point_in_ring(px_p, py_p, ext):
+                continue
+            res_pv = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=18, radius1=r_pav, radius2=r_pav, depth=5.4,
+                matrix=_translate_matrix(px_p, py_p, z_top + 2.7),
+            )
+            for f in set(f for v in res_pv["verts"] for f in v.link_faces):
+                f.material_index = wall_mat_idx
+            res_pg = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=18, radius1=r_pav * 0.72, radius2=r_pav * 0.50, depth=2.0,
+                matrix=_translate_matrix(px_p, py_p, z_top + 6.2),
+            )
+            for f in set(f for v in res_pg["verts"] for f in v.link_faces):
+                f.material_index = 15
+        return
+
+    if landmark_tag == "abbey_mausoleum" and area >= 600.0:
+        # Westview Abbey: terracotta hipped cornice + Spanish Renaissance central domed rotunda
+        cx_w, cy_w, ang_w, u_sp, v_sp = _footprint_frame(ext)
+        _extrude_ring_into_bm(bm, ext, z_top - 0.5, z_top + 0.8, 24, cap_top=False, roof_mat_idx=24)
+        _add_dome(bm, cx_w, cy_w, z_top, radius=min(13.5, max(8.0, min(u_sp, v_sp) * 0.24)), dome_mat_idx=10, drum_mat_idx=wall_mat_idx)
+        res_af = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=8, radius1=1.2, radius2=0.14, depth=7.0,
+            matrix=_translate_matrix(cx_w, cy_w, z_top + min(13.5, max(8.0, min(u_sp, v_sp) * 0.24)) * 1.4 + 3.2),
+        )
+        for f in set(f for v in res_af["verts"] for f in v.link_faces):
+            f.material_index = dome_mat_idx
+        return
+
+    if landmark_tag == "gothic_cathedral" and area >= 600.0:
+        # Cathedral of St. Philip: steep copper-sage nave roof + tall square Gothic limestone bell tower
+        cx_g, cy_g, ang_g, u_sp, v_sp = _footprint_frame(ext)
+        ca_g, sa_g = math.cos(ang_g), math.sin(ang_g)
+        _add_oriented_prisms_in_bm(bm, Vector((cx_g, cy_g, z_top + 4.0)), ang_g, u_sp * 0.84, v_sp * 0.42, 8.0, 27)
+        tx_g = cx_g - u_sp * 0.26 * ca_g
+        ty_g = cy_g - u_sp * 0.26 * sa_g
+        _add_rooftop_box(bm, tx_g, ty_g, z_top, 10.5, 10.5, 24.0, wall_mat_idx)
+        for sx in (-4.4, 4.4):
+            for sy in (-4.4, 4.4):
+                res_pn = bmesh.ops.create_cone(
+                    bm, cap_ends=True, cap_tris=False, segments=4, radius1=1.1, radius2=0.15, depth=5.5,
+                    matrix=_translate_matrix(tx_g + sx, ty_g + sy, z_top + 26.5),
+                )
+                for f in set(f for v in res_pn["verts"] for f in v.link_faces):
+                    f.material_index = 24
+        res_sp_c = bmesh.ops.create_cone(
+            bm, cap_ends=True, cap_tris=False, segments=4, radius1=3.2, radius2=0.2, depth=10.5,
+            matrix=_translate_matrix(tx_g, ty_g, z_top + 29.0),
+        )
+        for f in set(f for v in res_sp_c["verts"] for f in v.link_faces):
+            f.material_index = 27
+        return
+
+    if landmark_tag == "wave_canopy_terminal" and area >= 4000.0:
+        # Hartsfield-Jackson Domestic Terminal: sweeping white wave-arch curbside canopies
+        cx_w, cy_w, ang_w, u_sp, v_sp = _footprint_frame(ext)
+        ca_w, sa_w = math.cos(ang_w), math.sin(ang_w)
+        nx_w, ny_w = -sa_w, ca_w
+        n_bays = 7
+        for side in (-1.0, 1.0):
+            for b_i in range(n_bays):
+                uf = -0.38 + 0.76 * (b_i / max(1, n_bays - 1))
+                bx_w = cx_w + u_sp * uf * ca_w + side * (v_sp * 0.44) * nx_w
+                by_w = cy_w + u_sp * uf * sa_w + side * (v_sp * 0.44) * ny_w
+                _add_oriented_prisms_in_bm(bm, Vector((bx_w, by_w, z_top + 4.2)), ang_w, u_sp * 0.11, 14.0, 1.4, 24)
+                _add_oriented_prisms_in_bm(bm, Vector((bx_w, by_w, z_top + 2.1)), ang_w, 1.4, 13.5, 4.2, 24)
+                if b_i < n_bays - 1:
+                    mx_w = bx_w + (u_sp * 0.76 / max(1, n_bays - 1)) * 0.5 * ca_w
+                    my_w = by_w + (u_sp * 0.76 / max(1, n_bays - 1)) * 0.5 * sa_w
+                    _add_oriented_prisms_in_bm(bm, Vector((mx_w, my_w, z_top + 3.6)), ang_w, u_sp * 0.10, 12.0, 0.8, 15)
+        return
+
+    if landmark_tag == "arched_hangar_museum" and area >= 1500.0:
+        # Delta Flight Museum: twin historic arched-truss hangar barrel vaults
+        cx_h, cy_h, ang_h, u_sp, v_sp = _footprint_frame(ext)
+        ca_h, sa_h = math.cos(ang_h), math.sin(ang_h)
+        nx_h, ny_h = -sa_h, ca_h
+        for side in (-1.0, 1.0):
+            hx_h = cx_h + side * (v_sp * 0.22) * nx_h
+            hy_h = cy_h + side * (v_sp * 0.22) * ny_h
+            res_bh = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=14, radius1=v_sp * 0.22, radius2=v_sp * 0.22, depth=u_sp * 0.76,
+                matrix=Matrix.Translation((hx_h, hy_h, z_top)) @ Matrix.Rotation(ang_h, 4, "Z") @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
+            )
+            for v in res_bh["verts"]:
+                if v.co.z < z_top:
+                    v.co.z = z_top
+                else:
+                    v.co.z = z_top + (v.co.z - z_top) * 0.42
+            for f in set(f for v in res_bh["verts"] for f in v.link_faces):
+                f.material_index = 11
         return
 
     if landmark_tag == "historic_brick_mill" and area >= 1500.0:
@@ -952,13 +1482,33 @@ def _add_building_record_to_bm(
         return
 
     hero_top = rec.get("hero_top")
-    if hero_top and landmark_tag in ("twin_lantern_crown", "ziggurat_crown", "saucer_dome_crown"):
+    if hero_top and landmark_tag in ("twin_lantern_crown", "ziggurat_crown", "saucer_dome_crown", "flared_rib_tower"):
         z_base_b = float(rec["z_base"])
         hx = float(hero_top["cx"])
         hy = float(hero_top["cy"])
         hz = z_base_b + float(hero_top["h"])
         hr = float(hero_top.get("r", 15.0))
-        if landmark_tag == "saucer_dome_crown":
+        if landmark_tag == "flared_rib_tower":
+            # Atlanta Marriott Marquis: rounded elliptical ribbed crown drum atop 52-story Portman tower
+            res_mc1 = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=18, radius1=max(10.0, hr * 0.85), radius2=max(9.0, hr * 0.78), depth=10.5,
+                matrix=_translate_matrix(hx, hy, hz + 5.2),
+            )
+            for f in set(f for v in res_mc1["verts"] for f in v.link_faces):
+                f.material_index = wall_mat_idx
+            res_mc2 = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=18, radius1=max(9.4, hr * 0.82), radius2=max(9.4, hr * 0.82), depth=1.6,
+                matrix=_translate_matrix(hx, hy, hz + 10.6),
+            )
+            for f in set(f for v in res_mc2["verts"] for f in v.link_faces):
+                f.material_index = 24
+            res_mc3 = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=16, radius1=max(6.2, hr * 0.56), radius2=max(5.8, hr * 0.52), depth=4.0,
+                matrix=_translate_matrix(hx, hy, hz + 12.2),
+            )
+            for f in set(f for v in res_mc3["verts"] for f in v.link_faces):
+                f.material_index = 12
+        elif landmark_tag == "saucer_dome_crown":
             _add_rooftop_box(bm, hx, hy, hz, 6.2, 6.2, 5.8, 24)
             res_u1 = bmesh.ops.create_cone(
                 bm, cap_ends=True, cap_tris=False, segments=20, radius1=6.5, radius2=11.8, depth=2.6,

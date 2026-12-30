@@ -36,6 +36,7 @@ def export_buildings(
     dsm_available: bool,
     naip_available: bool,
     clip_bounds_metric: tuple[float, float, float, float] | None = None,
+    theme_park_union=None,
 ) -> dict[str, Any]:
     """Export buildings, 3D building parts, hero special landmarks, and named buildings."""
     if traffic_only:
@@ -315,12 +316,23 @@ def export_buildings(
                 continue
             building_polys_for_trees.append(p)
             p_eff_h = eff_h
+            if matched_rule and matched_rule.get("height_override_m") is not None:
+                p_eff_h = float(matched_rule["height_override_m"])
+            in_theme_park = (
+                theme_park_union is not None
+                and not theme_park_union.is_empty
+                and not landmark_tag
+                and p.area < 2200.0
+                and theme_park_union.contains(p.centroid)
+            )
+            if in_theme_park and p_eff_h > 9.5:
+                p_eff_h = 9.5
             roof_style = None
             lidar_penthouse = None
 
             if dsm_arr is not None or naip_bands is not None:
                 sxs, sys_pts = _sample_poly_grid(p, erode_m=1.5)
-                if dsm_arr is not None and len(sxs) > 0:
+                if dsm_arr is not None and len(sxs) > 0 and not in_theme_park and not (matched_rule and matched_rule.get("height_override_m") is not None):
                     dsm_vals, dsm_ok = _sample_dsm_abs(sxs, sys_pts)
                     dem_abs = sample_z_rel(sxs, sys_pts) + z_min_m
                     ndsm = dsm_vals - dem_abs
@@ -602,6 +614,10 @@ def export_buildings(
                 extra["hero_roof_pitched"] = True
             if hero_roof_style:
                 extra["explicit_roof_style"] = True
+            if matched_rule and matched_rule.get("stadium_sport"):
+                extra["stadium_sport"] = str(matched_rule["stadium_sport"]).lower()
+            if matched_rule and matched_rule.get("accent_color_slot") is not None:
+                extra["accent_color_slot"] = int(matched_rule["accent_color_slot"])
             if lidar_penthouse:
                 extra["lidar_penthouse"] = lidar_penthouse
             if roof_props:

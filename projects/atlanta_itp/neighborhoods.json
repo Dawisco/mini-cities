@@ -133,6 +133,13 @@
     "lon": -84.3540
   },
   {
+    "id": "nbhd-little-five-points",
+    "name": "Little Five Points",
+    "tier": "district",
+    "lat": 33.7655,
+    "lon": -84.3492
+  },
+  {
     "id": "nbhd-buckhead",
     "name": "Buckhead",
     "tier": "major",

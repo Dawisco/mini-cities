@@ -15,18 +15,180 @@ import pyogrio
 from pyproj import Transformer
 import rasterio
 from shapely import contains_xy
-from shapely.geometry import Point, Polygon, box
-from shapely.ops import unary_union
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import linemerge, unary_union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import compute_bboxes, load_config, resolve_path
+from engine.acquisition.fetch_osm_tags import load_cached_osm_rides_for_bbox
 from rendering.common.dem import load_dem_sampler, metric_bbox_to_crs_bounds, read_raster_window
 from rendering.geometry.export_buildings import export_buildings
 from rendering.geometry.export_networks import export_networks
 from rendering.geometry.export_trees import export_trees
+
+
+def _pick_coaster_color(name: str, tags: dict, idx: int) -> str:
+    nl = (name or "").lower()
+    mat = str(tags.get("material") or "").lower()
+    if "goliath" in nl:
+        return "orange"
+    if "superman" in nl or "dare devil" in nl:
+        return "red" if "superman" in nl else "gold"
+    if "batman" in nl or "blue hawk" in nl:
+        return "blue"
+    if "mind bender" in nl or "riddler" in nl or "georgia scorcher" in nl:
+        return "teal" if "riddler" in nl or "mind bender" in nl else "gold"
+    if "scream machine" in nl or "wood" in mat:
+        return "white_wood"
+    if "twisted cyclone" in nl:
+        return "blue"
+    palette = ("orange", "red", "blue", "teal", "gold", "white_wood")
+    return palette[idx % len(palette)]
+
+
+def _smooth_series(vals: list[float], passes: int = 3, closed: bool = False) -> list[float]:
+    arr = list(vals)
+    n = len(arr)
+    if n < 3:
+        return arr
+    for _ in range(passes):
+        nxt = list(arr)
+        if closed:
+            for i in range(n):
+                nxt[i] = 0.25 * arr[(i - 1) % n] + 0.50 * arr[i] + 0.25 * arr[(i + 1) % n]
+        else:
+            for i in range(1, n - 1):
+                nxt[i] = 0.25 * arr[i - 1] + 0.50 * arr[i] + 0.25 * arr[i + 1]
+        arr = nxt
+    return arr
+
+
+def _build_coaster_tracks_from_rides(
+    rides: list[dict],
+    *,
+    crs_metric: str,
+    active_poly,
+    cx: float,
+    cy: float,
+    sample_z_rel,
+    bldg_base_union=None,
+) -> tuple[list[dict], list[dict]]:
+    """Convert cached OSM amusement-park rides into clean, smoothed 3D coaster tracks & landmarks."""
+    if not rides:
+        return [], []
+    tf_m = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+    tracks: list[dict] = []
+    extra_lms: list[dict] = []
+    clip_zone = active_poly.buffer(60.0) if active_poly is not None else None
+    bldg_clear = bldg_base_union.buffer(2.5) if (bldg_base_union is not None and not bldg_base_union.is_empty) else None
+
+    # Group fragmented roller coaster ways by name and merge connected segments
+    rc_buckets: dict[str, tuple[str, dict, list[LineString]]] = {}
+    for rd in rides:
+        kind = str(rd.get("kind") or "")
+        name = str(rd.get("name") or "").strip()
+        tags = rd.get("tags") or {}
+        if kind == "roller_coaster" and isinstance(rd.get("coords"), list) and len(rd["coords"]) >= 4:
+            if not name and len(rd["coords"]) < 20:
+                continue
+            lons = [float(c[0]) for c in rd["coords"]]
+            lats = [float(c[1]) for c in rd["coords"]]
+            xs, ys = tf_m.transform(lons, lats)
+            ln = LineString(list(zip(xs, ys)))
+            if ln.length < 4.0:
+                continue
+            b_key = name.lower() if name else f"__unnamed_{rd.get('id')}"
+            if b_key not in rc_buckets:
+                rc_buckets[b_key] = (name, tags, [])
+            rc_buckets[b_key][2].append(ln)
+        elif kind in ("drop_tower", "carousel") and rd.get("lon") is not None and rd.get("lat") is not None:
+            wx, wy = tf_m.transform(float(rd["lon"]), float(rd["lat"]))
+            if active_poly is not None and not active_poly.contains(Point(wx, wy)):
+                continue
+            zg = float(sample_z_rel([wx], [wy])[0])
+            extra_lms.append(
+                {
+                    "type": "drop_tower" if kind == "drop_tower" else "carousel_pavilion",
+                    "name": name,
+                    "x": round(float(wx - cx), 3),
+                    "y": round(float(wy - cy), 3),
+                    "z_base": round(zg, 3),
+                    "height_m": 52.0 if kind == "drop_tower" else 9.0,
+                }
+            )
+
+    rc_idx = 0
+    for b_key in sorted(rc_buckets.keys()):
+        name, tags, raw_lines = rc_buckets[b_key]
+        merged = linemerge(raw_lines)
+        if isinstance(merged, LineString):
+            comps = [merged]
+        else:
+            comps = [g for g in getattr(merged, "geoms", []) if isinstance(g, LineString)]
+        # Keep top 1-2 longest clean continuous loops per coaster name
+        comps = [c for c in comps if c.length >= 120.0]
+        comps.sort(key=lambda g: g.length, reverse=True)
+        comps = comps[:2]
+        if not comps:
+            continue
+        color_key = _pick_coaster_color(name, tags, rc_idx)
+        rc_idx += 1
+
+        for ln_raw in comps:
+            ln = ln_raw.simplify(1.2, preserve_topology=False)
+            if ln.length < 120.0:
+                continue
+            if clip_zone is not None and not ln.intersects(clip_zone):
+                continue
+            n_pts = max(14, min(110, int(round(ln.length / 8.0)) + 1))
+            dists = np.linspace(0.0, ln.length, n_pts)
+            pts_w = [ln.interpolate(float(d)) for d in dists]
+            pxs_r = [float(p.x) for p in pts_w]
+            pys_r = [float(p.y) for p in pts_w]
+            is_closed = math.hypot(pxs_r[0] - pxs_r[-1], pys_r[0] - pys_r[-1]) < 25.0
+
+            # Smooth sweeping XY curves (3 passes)
+            pxs = _smooth_series(pxs_r, passes=3, closed=is_closed)
+            pys = _smooth_series(pys_r, passes=3, closed=is_closed)
+            z_grounds = sample_z_rel(pxs, pys)
+
+            # Restrained gentle 2-hill elevation profile (no tangled vertical spikes)
+            peak_h = min(28.0, max(16.0, ln.length * 0.032))
+            lifts: list[float] = []
+            for i_p in range(n_pts):
+                t = i_p / max(1, n_pts - 1)
+                hill1 = math.exp(-((t - 0.25) / 0.16) ** 2)
+                hill2 = 0.62 * math.exp(-((t - 0.65) / 0.18) ** 2)
+                h_rel = 9.0 + (peak_h - 9.0) * min(1.0, max(hill1, hill2))
+                lifts.append(h_rel)
+            lifts = _smooth_series(lifts, passes=4, closed=is_closed)
+
+            # Enforce clearance over any <=9.5 m theme-park buildings so zero tracks pass through roofs
+            if bldg_clear is not None:
+                hits = contains_xy(bldg_clear, np.asarray(pxs, dtype=float), np.asarray(pys, dtype=float))
+                if bool(np.any(hits)):
+                    for i_p, h_flag in enumerate(hits):
+                        if h_flag and lifts[i_p] < 13.5:
+                            lifts[i_p] = 13.5
+                    lifts = _smooth_series(lifts, passes=3, closed=is_closed)
+                    for i_p, h_flag in enumerate(hits):
+                        if h_flag and lifts[i_p] < 13.0:
+                            lifts[i_p] = 13.0
+
+            pts_out = [
+                [
+                    round(float(px - cx), 2),
+                    round(float(py - cy), 2),
+                    round(float(zg), 2),
+                    round(float(zg + lf), 2),
+                ]
+                for px, py, zg, lf in zip(pxs, pys, z_grounds, lifts)
+            ]
+            tracks.append({"name": name, "color": color_key, "pts": pts_out})
+    return tracks, extra_lms
 
 
 def _generate_cemetery_features(
@@ -517,6 +679,36 @@ def export_scene(
         return "charcoal"
 
 
+    # Build theme_park_union from parks_land (theme_park/amusement_park) + heroes.json theme_park_zones
+    theme_park_geoms: list = []
+    try:
+        parks_tp_gdf = _read("parks_land", clip_geoms=True)
+        if len(parks_tp_gdf) > 0:
+            cls_s = parks_tp_gdf["class"].astype(str).str.lower() if "class" in parks_tp_gdf.columns else None
+            sub_s = parks_tp_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_tp_gdf.columns else None
+            m_tp = None
+            if cls_s is not None:
+                m_tp = cls_s.isin(["theme_park", "amusement_park"])
+            if sub_s is not None:
+                ms = sub_s.isin(["theme_park", "amusement_park"])
+                m_tp = ms if m_tp is None else (m_tp | ms)
+            if m_tp is not None and bool(m_tp.any()):
+                theme_park_geoms.extend(parks_tp_gdf[m_tp].geometry.tolist())
+    except Exception:
+        pass
+    heroes_rel_tp = cfg.get("heroes_file")
+    if heroes_rel_tp:
+        hp_tp = resolve_path(heroes_rel_tp)
+        if hp_tp.exists():
+            h_tp_cfg = json.loads(hp_tp.read_text(encoding="utf-8"))
+            tp_zones = h_tp_cfg.get("theme_park_zones") or []
+            if tp_zones:
+                tf_tp = Transformer.from_crs("EPSG:4326", crs_metric, always_xy=True)
+                for tz in tp_zones:
+                    zx, zy = tf_tp.transform(float(tz["lon"]), float(tz["lat"]))
+                    theme_park_geoms.append(Point(zx, zy).buffer(float(tz.get("radius_m", 420.0))))
+    theme_park_union = unary_union(theme_park_geoms) if theme_park_geoms else None
+
     bldg_res = export_buildings(
         cfg=cfg,
         crs_metric=crs_metric,
@@ -534,6 +726,7 @@ def export_scene(
         dsm_available=dsm_arr is not None,
         naip_available=naip_bands is not None,
         clip_bounds_metric=(bminx, bminy, bmaxx, bmaxy),
+        theme_park_union=theme_park_union,
     )
 
     net_res = export_networks(
@@ -609,6 +802,29 @@ def export_scene(
     roof_prop_kinds = bldg_res["roof_prop_kinds"]
     hero_tag_counts = bldg_res["hero_tag_counts"]
     osm_stats = bldg_res.get("osm_stats") or {}
+
+    # Load cached OSM amusement-park roller coasters / drop towers / carousels (offline-only)
+    base_pid_rides = str(cfg.get("base_project_id") or cfg.get("project_id") or "")
+    tf_r_ll = Transformer.from_crs(crs_metric, "EPSG:4326", always_xy=True)
+    rc_corners = [tf_r_ll.transform(x, y) for x in (bminx, bmaxx) for y in (bminy, bmaxy)]
+    rides_bbox_ll = (
+        min(c[0] for c in rc_corners),
+        min(c[1] for c in rc_corners),
+        max(c[0] for c in rc_corners),
+        max(c[1] for c in rc_corners),
+    )
+    cached_rides = load_cached_osm_rides_for_bbox(base_pid_rides, rides_bbox_ll) if base_pid_rides else []
+    coaster_tracks_out, ride_lms_out = _build_coaster_tracks_from_rides(
+        cached_rides,
+        crs_metric=crs_metric,
+        active_poly=active_poly,
+        cx=cx,
+        cy=cy,
+        sample_z_rel=sample_z_rel,
+        bldg_base_union=net_res.get("bldg_base_union"),
+    )
+    if ride_lms_out:
+        special_landmarks.extend(ride_lms_out)
 
     # Style real mapped buildings inside cemeteries as classical stone mausoleums (unless hero/OSM overrode them)
     cemetery_union = net_res.get("cemetery_union")
@@ -714,6 +930,7 @@ def export_scene(
         "cemeteries": cemeteries_out,
         "cemetery_markers": cemetery_markers_out,
         "cemetery_mausoleums": cemetery_mausoleums_out,
+        "coaster_tracks": coaster_tracks_out,
         "plazas": plazas_out,
         "plaza_props": plaza_props_out,
         "parking_lots_tris": parking_lots_tris,

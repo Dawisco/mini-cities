@@ -797,6 +797,42 @@ def _build_special_landmarks(
                 f.material_index = 3
             built += 1
 
+        elif l_type == "drop_tower":
+            cx, cy, z_base = float(lm["x"]), float(lm["y"]), float(lm["z_base"])
+            th = float(lm.get("height_m", 52.0))
+            _add_rooftop_box(bm, cx, cy, z_base - 0.5, 4.2, 4.2, th, 5)
+            for sx, sy in ((-1.8, -1.8), (1.8, -1.8), (1.8, 1.8), (-1.8, 1.8)):
+                _add_strut(bm, Vector((cx + sx, cy + sy, z_base)), Vector((cx + sx * 0.72, cy + sy * 0.72, z_base + th)), 0.35, mat_idx=1)
+            # Gondola ring near 72% height + crown cap
+            _add_ring_band(bm, cx, cy, z_base + th * 0.68, z_base + th * 0.73, 5.2, 2.8, mat_idx=11, segs=16)
+            res_cap = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=12, radius1=4.0, radius2=0.4, depth=3.8,
+                matrix=_translate_matrix(cx, cy, z_base + th + 1.9),
+            )
+            for f in set(f for v in res_cap["verts"] for f in v.link_faces):
+                f.material_index = 8
+            built += 1
+
+        elif l_type == "carousel_pavilion":
+            cx, cy, z_base = float(lm["x"]), float(lm["y"]), float(lm["z_base"])
+            r_c = 7.8
+            res_base = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=18, radius1=r_c * 1.04, radius2=r_c * 1.04, depth=1.0,
+                matrix=_translate_matrix(cx, cy, z_base + 0.5),
+            )
+            for f in set(f for v in res_base["verts"] for f in v.link_faces):
+                f.material_index = 0
+            for k in range(10):
+                th_k = 2.0 * math.pi * k / 10.0
+                _add_rooftop_box(bm, cx + r_c * 0.85 * math.cos(th_k), cy + r_c * 0.85 * math.sin(th_k), z_base + 1.0, 0.36, 0.36, 4.4, 0)
+            res_tent = bmesh.ops.create_cone(
+                bm, cap_ends=True, cap_tris=False, segments=16, radius1=r_c * 1.08, radius2=0.25, depth=4.6,
+                matrix=_translate_matrix(cx, cy, z_base + 7.6),
+            )
+            for f_i, f in enumerate(set(f for v in res_tent["verts"] for f in v.link_faces)):
+                f.material_index = 11 if (f_i % 2 == 0) else 0
+            built += 1
+
     if len(bm.faces) > 0:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         mesh = bpy.data.meshes.new("Special_Landmarks_Mesh")
@@ -927,5 +963,70 @@ def _build_cemetery_features(
         bm_m.free()
 
     return marker_count, maus_count
+
+
+def _build_coaster_tracks(
+    coaster_tracks: list[dict],
+    mats: dict,
+    ink_collection: bpy.types.Collection | None = None,
+) -> int:
+    """Render elevated 3D roller coaster tracks with spine, twin rails, and support columns."""
+    if not coaster_tracks:
+        return 0
+    color_slot = {
+        "orange": 0,
+        "red": 1,
+        "blue": 2,
+        "teal": 3,
+        "gold": 4,
+        "white_wood": 5,
+    }
+    bm = bmesh.new()
+    built = 0
+    for tr in coaster_tracks:
+        pts = tr.get("pts") or []
+        if len(pts) < 4:
+            continue
+        ck = str(tr.get("color") or "orange")
+        m_track = color_slot.get(ck, 0)
+        m_supp = 7 if ck == "white_wood" else 6
+        vecs = [Vector((float(p[0]), float(p[1]), float(p[3]))) for p in pts]
+        g_zs = [float(p[2]) for p in pts]
+        for i in range(len(vecs) - 1):
+            p0, p1 = vecs[i], vecs[i + 1]
+            d = p1 - p0
+            horiz = math.hypot(d.x, d.y)
+            if horiz < 0.25:
+                continue
+            _add_strut(bm, p0, p1, half_r=0.48, mat_idx=m_track)
+            nx = -d.y / horiz
+            ny = d.x / horiz
+            off = Vector((nx * 0.80, ny * 0.80, 0.30))
+            _add_strut(bm, p0 + off, p1 + off, half_r=0.18, mat_idx=m_track)
+            _add_strut(bm, p0 - off, p1 - off, half_r=0.18, mat_idx=m_track)
+        # Support columns every ~4 samples (~32 m) down to terrain
+        for i in range(0, len(vecs), 4):
+            pt = vecs[i]
+            gz = g_zs[i]
+            if pt.z > gz + 4.0:
+                _add_strut(bm, Vector((pt.x, pt.y, gz - 0.5)), Vector((pt.x, pt.y, pt.z - 0.3)), half_r=0.30, mat_idx=m_supp)
+        built += 1
+
+    if len(bm.faces) > 0:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new("Coaster_Tracks_Mesh")
+        bm.to_mesh(mesh)
+        mesh.materials.append(mats.get("coaster_orange", mats.get("accent_red", mats["roof"])))
+        mesh.materials.append(mats.get("accent_red", mats["roof"]))
+        mesh.materials.append(mats.get("accent_blue", mats["roof"]))
+        mesh.materials.append(mats.get("coaster_teal", mats.get("skylight_glass", mats["roof"])))
+        mesh.materials.append(mats.get("gold_dome", mats["roof"]))
+        mesh.materials.append(mats.get("landmark_white", mats["roof"]))
+        mesh.materials.append(mats.get("steel_light", mats["hvac"]))
+        mesh.materials.append(mats.get("wood_deck", mats["roof"]))
+        target_coll = ink_collection if ink_collection is not None else bpy.context.scene.collection
+        target_coll.objects.link(bpy.data.objects.new("Coaster_Tracks", mesh))
+    bm.free()
+    return built
 
 

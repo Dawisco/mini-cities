@@ -24,7 +24,6 @@ for _p in (RENDERER_DIR, REPO_ROOT):
 from mesh_buildings import _build_buildings
 from mesh_props import (
     _build_cemetery_features,
-    _build_coaster_tracks,
     _build_special_landmarks,
     _build_street_life,
     _build_trees,
@@ -249,11 +248,6 @@ def build_full_scene(
     _build_cemetery_features(
         scene_data.get("cemetery_markers", []),
         scene_data.get("cemetery_mausoleums", []),
-        mats,
-        ink_collection=ink_coll,
-    )
-    _build_coaster_tracks(
-        scene_data.get("coaster_tracks", []),
         mats,
         ink_collection=ink_coll,
     )

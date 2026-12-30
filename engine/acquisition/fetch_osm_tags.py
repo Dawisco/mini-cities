@@ -461,14 +461,6 @@ def fetch_osm_bbox(
     raw = _query_overpass(query)
     records = _extract_compact_records(raw.get("elements") or [])
 
-    rides: list[dict[str, Any]] = []
-    try:
-        time.sleep(0.6)
-        raw_rides = _query_overpass(_build_rides_overpass_query(south, west, north, east), timeout_s=30, max_retries=2)
-        rides = _extract_compact_rides(raw_rides.get("elements") or [])
-    except Exception as exc:
-        print(f"  [osm] Rides query failed for {cache_key} ({exc}); continuing with buildings only.", flush=True)
-
     payload = {
         "project_id": project_id,
         "cache_key": cache_key,
@@ -476,8 +468,6 @@ def fetch_osm_bbox(
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "record_count": len(records),
         "records": records,
-        "ride_count": len(rides),
-        "rides": rides,
     }
     atomic_write_json(out_path, payload)
     return payload

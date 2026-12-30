@@ -191,6 +191,7 @@
       sharedAssets = null,
       enabled = true,
       onUpdate = null,
+      onArrivals = null,
       onSelect = null,
       onUnavailable = null
     } = options;
@@ -230,6 +231,8 @@
     let routeShapes = null;
     const projectedShapesCache = new Map();
     const railTrackCache = new Map();
+    let lastRailArrivals = [];
+    let lastTrainLineColors = {};
     let assetsReady = false;
     let hasEverLoaded = false;
 
@@ -601,11 +604,17 @@
         }
 
         const trains = payload.trains || [];
+        const lineColorMap = {};
         for (let i = 0; i < trains.length; i++) {
           const tr = trains[i];
           const id = tr.id || `rail_${tr.train_id || i}`;
+          if (tr.line && tr.line_color) {
+            lineColorMap[String(tr.line).toUpperCase()] = String(tr.line_color);
+          }
           upsertTrackedItem(id, "rail", tr, nowMs);
         }
+        lastRailArrivals = Array.isArray(payload.rail_arrivals) ? payload.rail_arrivals : [];
+        lastTrainLineColors = lineColorMap;
 
         tracked.forEach((entry, key) => {
           if (nowMs - entry.lastSeenTs > STALE_DROP_MS) {
@@ -637,6 +646,9 @@
 
         if (typeof onUpdate === "function") {
           onUpdate(getStats());
+        }
+        if (typeof onArrivals === "function") {
+          onArrivals(lastRailArrivals, lastPayloadMeta);
         }
       } catch (_) {
         consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
@@ -1400,6 +1412,91 @@
       clearSelection() {
         selectedId = null;
         drawFrame();
+      },
+      getStationArrivals(stationRecord) {
+        if (!stationRecord || !lastRailArrivals.length) return [];
+        const normKey = (raw) =>
+          String(raw || "")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, " ")
+            .replace(/\s+STATION$/, "")
+            .trim();
+        const keys = new Set();
+        if (Array.isArray(stationRecord.matchKeys)) {
+          stationRecord.matchKeys.forEach((k) => {
+            const nk = normKey(k);
+            if (nk) keys.add(nk);
+          });
+        }
+        if (stationRecord.name) keys.add(normKey(stationRecord.name));
+        if (Array.isArray(stationRecord.aliases)) {
+          stationRecord.aliases.forEach((a) => {
+            const nk = normKey(a);
+            if (nk) keys.add(nk);
+          });
+        }
+        if (!keys.size) return [];
+
+        const lineColorLookup =
+          stationRecord.lineColorMap && typeof stationRecord.lineColorMap === "object"
+            ? stationRecord.lineColorMap
+            : {};
+
+        const parseWaitSec = (row) => {
+          const rawS = row.waiting_seconds_raw;
+          if (rawS !== undefined && rawS !== null && rawS !== "") {
+            const n = Number(rawS);
+            if (Number.isFinite(n)) return Math.max(0, Math.round(n));
+          }
+          const wt = String(row.waiting_time || "").trim().toLowerCase();
+          if (!wt || wt.includes("board") || wt.includes("arriv")) return 0;
+          const m = /(\d+)\s*min/.exec(wt);
+          if (m) return Number(m[1]) * 60;
+          const s = /(\d+)\s*s/.exec(wt);
+          if (s) return Number(s[1]);
+          return 9999;
+        };
+
+        const parseDelayStatus = (rawDelay) => {
+          const text = String(rawDelay || "").trim();
+          const m = /^T(-?\d+)S$/i.exec(text);
+          if (!m) return null;
+          const sec = Number(m[1]);
+          if (!Number.isFinite(sec) || sec <= 90) return "On time";
+          return `+${Math.round(sec / 60)} min late`;
+        };
+
+        const seen = new Set();
+        const matched = [];
+        for (let i = 0; i < lastRailArrivals.length; i++) {
+          const row = lastRailArrivals[i];
+          if (!row || String(row.is_realtime || "").trim().toLowerCase() === "false") continue;
+          const stKey = normKey(row.station);
+          if (!stKey || !keys.has(stKey)) continue;
+          const line = String(row.line || "").trim().toUpperCase();
+          const dir = String(row.direction || "").trim().toUpperCase();
+          const dest = String(row.destination || "").trim();
+          const wtLabel = String(row.waiting_time || "").trim() || "Arriving";
+          const waitSec = parseWaitSec(row);
+          const dedupeKey = `${line}|${dir}|${row.train_id || dest}|${wtLabel}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          matched.push({
+            line,
+            lineColor: lineColorLookup[line] || lastTrainLineColors[line] || "#38bdf8",
+            direction: dir,
+            destination: dest ? formatStationName(dest, stationAcronyms) : "",
+            waitingTime: wtLabel,
+            waitingSeconds: waitSec,
+            scheduleStatus: parseDelayStatus(row.delay_raw),
+            isDemo: Boolean(lastPayloadMeta.railDemo)
+          });
+        }
+        matched.sort((a, b) => a.waitingSeconds - b.waitingSeconds || a.line.localeCompare(b.line));
+        return matched.slice(0, 6);
+      },
+      formatStationName(raw) {
+        return formatStationName(raw, stationAcronyms);
       },
       getStats,
       destroy() {

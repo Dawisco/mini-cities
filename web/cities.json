@@ -50,6 +50,7 @@
         "streetcarLoopLabel": "Downtown Loop",
         "feedLabel": "MARTA GTFS-Realtime",
         "shapesUrl": "data/marta_shapes.json",
+        "routesUrl": "data/marta_routes.json",
         "stationAcronyms": ["GWCC", "CNN"]
       }
     },

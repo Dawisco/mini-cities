@@ -12,11 +12,33 @@
     secondary: { label: "Secondary Artery", color: "#e2e8f0", weight: 2.2, opacity: 0.62, priority: 1 }
   };
 
+  const IMPORTANT_BUILDING_CLASSES = new Set([
+    "civic",
+    "hotel",
+    "museum",
+    "stadium",
+    "cathedral",
+    "church",
+    "religious",
+    "university",
+    "hospital",
+    "train_station",
+    "government",
+    "public",
+    "theatre",
+    "arena",
+    "library"
+  ]);
+
   function isValidName(val) {
     if (val == null) return false;
     const s = String(val).trim();
     if (!s) return false;
     return !/^(nan|none|null|n\/a|<na>)$/i.test(s);
+  }
+
+  function isCompactHudViewport() {
+    return window.innerWidth < 1100;
   }
 
   const state = {
@@ -33,10 +55,18 @@
     neighborhoods: [],
     highways: [],
     highwayRoutes: [],
+    railStations: [],
+    railLineCount: 0,
+    stationSuppressedPlaceIds: new Set(),
     buildings: [],
     majorRoads: [],
     placesSharded: false,
     sectorShardsIndex: null,
+    searchIndexFile: null,
+    globalSearchRoads: null,
+    globalSearchBuildings: null,
+    searchIndexPromise: null,
+    searchIndexFailed: false,
     buildingsTotal: 0,
     majorRoadsTotal: 0,
     loadedPlaceShards: new Map(),
@@ -49,7 +79,10 @@
     tileLayer: null,
     landmarkMarkers: new Map(),
     neighborhoodMarkers: new Map(),
+    railStationMarkers: new Map(),
     highwayMarkers: new Map(),
+    placedOverlayBoxes: [],
+    visiblePointAnchors: [],
     roadsLayer: null,
     roadsRenderer: null,
     buildingsController: null,
@@ -62,8 +95,10 @@
     showHighways: true,
     showTraffic: true,
     showTransit: true,
-    showAircraft: true,
+    showRailStations: true,
+    showAircraft: false,
     showMajorRoads: false,
+    showBuildingLabels: true,
     showAllBuildings: false,
     geoProjector: null,
     trafficController: null,
@@ -96,8 +131,12 @@
     highwaysCount: document.getElementById("highways-count"),
     toggleTraffic: document.getElementById("toggle-traffic"),
     toggleTransit: document.getElementById("toggle-transit"),
+    toggleRailStations: document.getElementById("toggle-rail-stations"),
+    railStationsCount: document.getElementById("rail-stations-count"),
     toggleAircraft: document.getElementById("toggle-aircraft"),
     toggleRoads: document.getElementById("toggle-roads"),
+    toggleBuildingLabels: document.getElementById("toggle-building-labels"),
+    buildingLabelsCount: document.getElementById("building-labels-count"),
     toggleBuildings: document.getElementById("toggle-buildings"),
     trafficCount: document.getElementById("traffic-count"),
     transitCount: document.getElementById("transit-count"),
@@ -472,7 +511,15 @@
         if (!rMap.has(r.id)) rMap.set(r.id, r);
       }
     }
-    state.buildings = [...bMap.values()];
+    state.buildings = [...bMap.values()].sort((a, b) => {
+      const ia = IMPORTANT_BUILDING_CLASSES.has(a.class) ? 1 : 0;
+      const ib = IMPORTANT_BUILDING_CLASSES.has(b.class) ? 1 : 0;
+      if (ib !== ia) return ib - ia;
+      const ha = Number(a.height_m) || 0;
+      const hb = Number(b.height_m) || 0;
+      if (hb !== ha) return hb - ha;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
     state.majorRoads = [...rMap.values()];
     if (state.roadsLayer) {
       if (state.map && state.showMajorRoads) state.map.removeLayer(state.roadsLayer);
@@ -564,6 +611,89 @@
     }
   }
 
+  function ensureGlobalSearchIndex() {
+    if (!state.placesSharded || !state.searchIndexFile || state.searchIndexFailed) {
+      return Promise.resolve(false);
+    }
+    if (state.globalSearchRoads && state.globalSearchBuildings) {
+      return Promise.resolve(true);
+    }
+    if (state.searchIndexPromise) {
+      return state.searchIndexPromise;
+    }
+    const assetsBase = state.activeAssetsBaseUrl || state.activeBaseUrl || (state.activeCity && state.activeCity.baseUrl) || "";
+    const versionedAssets = Boolean(state.activeAssetsBaseUrl && state.activeAssetsBaseUrl !== state.activeBaseUrl);
+    const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
+    const suffix = versionedAssets ? "" : `?v=${tileVer}`;
+    const opts = { immutable: versionedAssets };
+
+    state.searchIndexPromise = fetchJson(`${assetsBase}/${state.searchIndexFile}${suffix}`, opts)
+      .then((payload) => {
+        const items = payload && Array.isArray(payload.items) ? payload.items : [];
+        const roads = [];
+        const buildings = [];
+        for (let i = 0; i < items.length; i++) {
+          const row = items[i];
+          if (!Array.isArray(row) || row.length < 7) continue;
+          const name = row[0];
+          if (!isValidName(name)) continue;
+          const kindCode = row[1];
+          const px = Number(row[2]);
+          const py = Number(row[3]);
+          if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+          const sector = row[4] ? String(row[4]) : "";
+          const id = row[5] ? String(row[5]) : "";
+          const cls = isValidName(row[6]) ? String(row[6]).trim().toLowerCase() : (kindCode === "r" ? "secondary" : "building");
+          if (kindCode === "r") {
+            const label = isValidName(row[8]) ? String(row[8]).trim() : String(name).trim();
+            roads.push({
+              id,
+              name: String(name).trim(),
+              label,
+              road_class: cls,
+              label_point: [px, py],
+              px,
+              py,
+              sector
+            });
+          } else if (kindCode === "b") {
+            const hVal = Number(row[7]);
+            buildings.push({
+              id,
+              name: String(name).trim(),
+              class: cls,
+              height_m: Number.isFinite(hVal) && hVal > 0 ? hVal : 0,
+              px,
+              py,
+              sector
+            });
+          }
+        }
+        buildings.sort((a, b) => {
+          const ia = IMPORTANT_BUILDING_CLASSES.has(a.class) ? 1 : 0;
+          const ib = IMPORTANT_BUILDING_CLASSES.has(b.class) ? 1 : 0;
+          if (ib !== ia) return ib - ia;
+          if (b.height_m !== a.height_m) return b.height_m - a.height_m;
+          return a.name.localeCompare(b.name);
+        });
+        state.globalSearchRoads = roads;
+        state.globalSearchBuildings = buildings;
+        const panelSearch = document.getElementById("panel-search");
+        if (panelSearch && !panelSearch.hidden) {
+          renderSearchResults(dom.searchInput.value);
+        }
+        return true;
+      })
+      .catch(() => {
+        state.searchIndexFailed = true;
+        return false;
+      })
+      .finally(() => {
+        state.searchIndexPromise = null;
+      });
+    return state.searchIndexPromise;
+  }
+
   function showToast(message) {
     dom.toast.textContent = message;
     dom.toast.hidden = false;
@@ -638,6 +768,9 @@
     safeStorageSet("minicities_theme", next);
     dom.iconSun.hidden = next === "light";
     dom.iconMoon.hidden = next !== "light";
+    if (state.buildingsController) {
+      state.buildingsController.refresh();
+    }
   }
 
   function toggleTheme() {
@@ -666,6 +799,7 @@
     closeAllPopovers(willOpen ? panelId : null);
     panel.hidden = !willOpen;
     if (willOpen && panelId === "panel-search") {
+      ensureGlobalSearchIndex();
       window.setTimeout(() => {
         dom.searchInput.focus();
         dom.searchInput.select();
@@ -771,6 +905,9 @@
   function resolveTileBaseUrl(city) {
     if (!city) return "";
     const params = new URLSearchParams(window.location.search);
+    if (params.get("prodTiles") === "1" && city.prodBaseUrl) {
+      return city.prodBaseUrl;
+    }
     const host = (window.location.hostname || "").toLowerCase();
     const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
     if (isLocal || params.get("localTiles") === "1") {
@@ -1009,6 +1146,43 @@
     });
   }
 
+  function formatStationCardText(station) {
+    const arrivals =
+      state.transitController && typeof state.transitController.getStationArrivals === "function"
+        ? state.transitController.getStationArrivals(station)
+        : [];
+    const lines = [];
+    if (arrivals.length > 0) {
+      const demoTag = arrivals.some((a) => a.isDemo) ? " (demo)" : "";
+      lines.push(`Next arrivals${demoTag}:`);
+      arrivals.slice(0, 5).forEach((arr) => {
+        const dir = arr.direction ? ` ${arr.direction}` : "";
+        const dest = arr.destination ? ` → ${arr.destination}` : "";
+        const delay = arr.scheduleStatus && arr.scheduleStatus !== "On time" ? ` (${arr.scheduleStatus})` : "";
+        lines.push(`• ${arr.line}${dir}${dest} · ${arr.waitingTime}${delay}`);
+      });
+    } else if (state.transitController && typeof state.transitController.getStats === "function") {
+      const st = state.transitController.getStats();
+      if (!st.railConfigured && !st.railDemo) {
+        lines.push("Live rail arrivals require an agency API key.");
+      } else {
+        lines.push("No imminent live rail arrivals reported at this station.");
+      }
+    }
+    if (station.curatedDescription) {
+      if (lines.length) lines.push("");
+      lines.push(station.curatedDescription);
+    }
+    return lines.join("\n");
+  }
+
+  function refreshSelectedStationCard() {
+    if (!state.selectedItem || state.selectedItem.kind !== "station" || dom.selectedCard.hidden) return;
+    const text = formatStationCardText(state.selectedItem);
+    dom.selectedDesc.textContent = text;
+    dom.selectedDesc.hidden = !text;
+  }
+
   function selectItem(item, options) {
     const opts = options || {};
     state.selectedItem = item;
@@ -1022,7 +1196,7 @@
       if (state.aircraftController) {
         state.aircraftController.clearSelection();
       }
-      updateLandmarkPillSelection();
+      updateMapLabelLayout();
       updatePlacesListSelection();
       if (state.buildingsController) {
         state.buildingsController.refresh();
@@ -1033,6 +1207,7 @@
 
     const isTransit = item.kind === "transit";
     const isAircraft = item.kind === "aircraft";
+    const isStation = item.kind === "station";
     if (!isTransit && state.transitController) {
       state.transitController.clearSelection();
     }
@@ -1044,8 +1219,12 @@
     const pxVal = typeof item.px === "number" ? item.px : (item.label_point ? item.label_point[0] : null);
     const pyVal = typeof item.py === "number" ? item.py : (item.label_point ? item.label_point[1] : null);
 
+    const railLabel =
+      (state.activeCity && state.activeCity.transit && state.activeCity.transit.railLabel) || "Rail";
     dom.selectedCategory.textContent = isTransit
       ? (item.category || "Live Transit")
+      : isStation
+      ? (item.underground ? `${railLabel} Station · Underground` : `${railLabel} Station`)
       : isAircraft
       ? (item.category || "Live Aircraft")
       : isPark
@@ -1058,7 +1237,8 @@
     dom.selectedCategory.classList.toggle("is-park", isPark);
     dom.selectedCategory.classList.toggle("is-road", isRoad);
     dom.selectedCategory.classList.toggle("is-transit", isTransit && !item.underground);
-    dom.selectedCategory.classList.toggle("is-underground", isTransit && Boolean(item.underground));
+    dom.selectedCategory.classList.toggle("is-underground", (isTransit || isStation) && Boolean(item.underground));
+    dom.selectedCategory.classList.toggle("is-station", isStation && !item.underground);
     dom.selectedCategory.classList.toggle("is-aircraft", isAircraft);
     if (isTransit && item.lineColor && !item.underground) {
       dom.selectedCategory.style.background = item.lineColor;
@@ -1072,6 +1252,11 @@
     const metaParts = [];
     if ((isTransit || isAircraft) && item.metaLine) {
       metaParts.push(item.metaLine);
+    } else if (isStation) {
+      if (Array.isArray(item.lines) && item.lines.length) {
+        metaParts.push(`${item.lines.join(" / ")} ${item.lines.length === 1 ? "Line" : "Lines"}`);
+      }
+      metaParts.push(item.underground ? "Underground" : "Surface / Elevated");
     } else if (isRoad) {
       const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
       metaParts.push(roadMeta.label);
@@ -1081,7 +1266,7 @@
       const dim = formatMetersFeet(item.height_m);
       if (dim) metaParts.push(`Est. height ${dim}`);
     }
-    if (!isRoad && !isTransit && !isAircraft && item.class) {
+    if (!isRoad && !isTransit && !isAircraft && !isStation && item.class) {
       metaParts.push(item.class);
     }
     if (typeof pxVal === "number" && typeof pyVal === "number") {
@@ -1089,7 +1274,11 @@
     }
     dom.selectedMeta.textContent = metaParts.join(" · ");
 
-    if (item.description) {
+    if (isStation) {
+      const desc = formatStationCardText(item);
+      dom.selectedDesc.textContent = desc;
+      dom.selectedDesc.hidden = !desc;
+    } else if (item.description) {
       dom.selectedDesc.textContent = item.description;
       dom.selectedDesc.hidden = false;
     } else if (isRoad) {
@@ -1102,7 +1291,7 @@
     }
 
     dom.selectedCard.hidden = false;
-    updateLandmarkPillSelection();
+    updateMapLabelLayout();
     updatePlacesListSelection();
     if (state.buildingsController) {
       state.buildingsController.refresh();
@@ -1142,6 +1331,22 @@
     });
   }
 
+  function updateStationPillSelection() {
+    const activeId = state.selectedItem ? state.selectedItem.id : null;
+    state.railStationMarkers.forEach(({ item, marker }) => {
+      const isSelected = item.id === activeId;
+      if (typeof marker.setZIndexOffset === "function") {
+        marker.setZIndexOffset(isSelected ? 520 : 140);
+      }
+      const el = marker.getElement();
+      if (!el) return;
+      const pill = el.querySelector(".tw-station-pill");
+      if (pill) {
+        pill.classList.toggle("is-selected", isSelected);
+      }
+    });
+  }
+
   function isFlagshipPlace(place, idx) {
     if (place && place.flagship) return true;
     if (place && state.cityFlagshipIds.has(place.id)) return true;
@@ -1149,32 +1354,232 @@
     return false;
   }
 
-  function rebuildLandmarkMarkers() {
-    if (!state.map) return;
+  const _measureCanvas = document.createElement("canvas");
+  const _measureCtx = _measureCanvas.getContext("2d");
+  const _textWidthCache = new Map();
 
-    const zoom = state.map.getZoom();
-    const desired = new Map();
-    for (let idx = 0; idx < state.places.length; idx++) {
-      const p = state.places[idx];
-      if (p.category === "park" && !state.showParks) continue;
-      if (p.category !== "park" && !state.showLandmarks) continue;
-      if (zoom < getZoomFromMax(2) && !isFlagshipPlace(p, idx)) continue;
-      desired.set(p.id, p);
+  function measureLabelWidthPx(text, font) {
+    const key = `${font}\0${text}`;
+    if (_textWidthCache.has(key)) return _textWidthCache.get(key);
+    if (_measureCtx) {
+      _measureCtx.font = font;
+      const w = _measureCtx.measureText(String(text || "")).width;
+      if (_textWidthCache.size > 4000) _textWidthCache.clear();
+      _textWidthCache.set(key, w);
+      return w;
     }
+    return String(text || "").length * 6.8;
+  }
 
-    for (const [id, entry] of state.landmarkMarkers.entries()) {
-      if (!desired.has(id)) {
+  function boxesOverlap(a, b) {
+    return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  }
+
+  function normalizeMatchName(raw) {
+    return String(raw || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, " ")
+      .replace(/\s+STATION$/, "")
+      .trim();
+  }
+
+  function syncMarkerGroup(markerMap, desiredMap, createMarkerFn) {
+    for (const [id, entry] of markerMap.entries()) {
+      if (!desiredMap.has(id)) {
         state.map.removeLayer(entry.marker);
-        state.landmarkMarkers.delete(id);
+        markerMap.delete(id);
       }
     }
-
-    const activeId = state.selectedItem ? state.selectedItem.id : null;
-    for (const [id, place] of desired.entries()) {
-      if (state.landmarkMarkers.has(id)) {
-        state.landmarkMarkers.get(id).item = place;
+    for (const [id, item] of desiredMap.entries()) {
+      if (markerMap.has(id)) {
+        markerMap.get(id).item = item;
         continue;
       }
+      const marker = createMarkerFn(item);
+      marker.addTo(state.map);
+      markerMap.set(id, { item, marker });
+    }
+  }
+
+  function updateMapLabelLayout() {
+    if (!state.map || !state.cityMeta) return;
+
+    const zoom = state.map.getZoom();
+    const maxZ = state.cityMeta.max_zoom;
+    const scaleZ = Math.pow(2, zoom - maxZ);
+    const activeId = state.selectedItem ? state.selectedItem.id : null;
+    const activeKind = state.selectedItem ? state.selectedItem.kind : null;
+    const placedBoxes = [];
+    const pointAnchors = [];
+
+    function tryPlaceBox(box, alwaysAllow) {
+      if (!alwaysAllow) {
+        for (let i = 0; i < placedBoxes.length; i++) {
+          if (boxesOverlap(box, placedBoxes[i])) return false;
+        }
+      }
+      placedBoxes.push(box);
+      return true;
+    }
+
+    const desiredNeighborhoods = new Map();
+    const desiredLandmarks = new Map();
+    const desiredStations = new Map();
+    const desiredHighways = new Map();
+
+    // 1. Always reserve & show currently selected landmark/park/station pin first
+    if (activeId && activeKind === "curated") {
+      const p = state.places.find((x) => x.id === activeId);
+      if (p && ((p.category === "park" && state.showParks) || (p.category !== "park" && state.showLandmarks))) {
+        if (!(state.showRailStations && state.stationSuppressedPlaceIds.has(p.id))) {
+          const sx = p.px * scaleZ;
+          const sy = p.py * scaleZ;
+          const w = measureLabelWidthPx(p.name, '600 11.5px "Inter", sans-serif') + 28;
+          tryPlaceBox([sx - w * 0.5 - 3, sy - 27, sx + w * 0.5 + 3, sy + 3], true);
+          desiredLandmarks.set(p.id, p);
+          pointAnchors.push({ px: p.px, py: p.py, norm: normalizeMatchName(p.name) });
+        }
+      }
+    } else if (activeId && activeKind === "station" && state.showRailStations) {
+      const st = state.railStations.find((x) => x.id === activeId);
+      if (st) {
+        const sx = st.px * scaleZ;
+        const sy = st.py * scaleZ;
+        const dotsW = Math.max(1, st.lines.length) * 8.5;
+        const ugW = st.underground ? 17 : 0;
+        const w = measureLabelWidthPx(st.shortName, '600 11px "Inter", sans-serif') + dotsW + ugW + 20;
+        tryPlaceBox([sx - w * 0.5 - 3, sy - 14, sx + w * 0.5 + 3, sy + 14], true);
+        desiredStations.set(st.id, st);
+        pointAnchors.push({ px: st.px, py: st.py, norm: normalizeMatchName(st.name) });
+      }
+    }
+
+    // 2. Neighborhood titles (major before district) — keep DOWNTOWN/MIDTOWN legible at overview zooms
+    if (state.showNeighborhoods && state.neighborhoods.length) {
+      const majorMaxZ = getZoomFromMax(1);
+      const districtMinZ = getZoomFromMax(2);
+      const nCandidates = [];
+      for (let i = 0; i < state.neighborhoods.length; i++) {
+        const nbhd = state.neighborhoods[i];
+        const isMajor = nbhd.tier === "major";
+        if (isMajor && zoom > majorMaxZ) continue;
+        if (!isMajor && zoom < districtMinZ) continue;
+        nCandidates.push({ nbhd, isMajor, idx: i });
+      }
+      nCandidates.sort((a, b) => (b.isMajor ? 1 : 0) - (a.isMajor ? 1 : 0) || a.idx - b.idx);
+      for (let i = 0; i < nCandidates.length; i++) {
+        const { nbhd, isMajor } = nCandidates[i];
+        const sx = nbhd.px * scaleZ;
+        const sy = nbhd.py * scaleZ;
+        const upperName = String(nbhd.name || "").toUpperCase();
+        const font = isMajor ? '700 13px "Inter", sans-serif' : '700 10.5px "Inter", sans-serif';
+        const tracking = isMajor ? 13 * 0.22 : 10.5 * 0.16;
+        const w = measureLabelWidthPx(upperName, font) + Math.max(0, upperName.length - 1) * tracking;
+        const h = isMajor ? 18 : 15;
+        const pad = isMajor ? 8 : 6;
+        const box = [sx - w * 0.5 - pad, sy - h * 0.5 - pad, sx + w * 0.5 + pad, sy + h * 0.5 + pad];
+        if (!tryPlaceBox(box, false)) continue;
+        desiredNeighborhoods.set(nbhd.id || nbhd.name, nbhd);
+      }
+    }
+
+    // 3. Curated landmarks & parks (flagships first; suppress overlapping MARTA pins while Rail Stations ON)
+    const lmCandidates = [];
+    for (let idx = 0; idx < state.places.length; idx++) {
+      const p = state.places[idx];
+      if (desiredLandmarks.has(p.id)) continue;
+      if (p.category === "park" && !state.showParks) continue;
+      if (p.category !== "park" && !state.showLandmarks) continue;
+      if (state.showRailStations && state.stationSuppressedPlaceIds.has(p.id)) continue;
+      const isFlagship = isFlagshipPlace(p, idx);
+      if (zoom < getZoomFromMax(2) && !isFlagship) continue;
+      lmCandidates.push({ place: p, isFlagship, idx });
+    }
+    lmCandidates.sort((a, b) => (b.isFlagship ? 1 : 0) - (a.isFlagship ? 1 : 0) || a.idx - b.idx);
+    const lmPad = zoom >= maxZ - 0.5 ? 2 : 4;
+    for (let i = 0; i < lmCandidates.length; i++) {
+      const p = lmCandidates[i].place;
+      const sx = p.px * scaleZ;
+      const sy = p.py * scaleZ;
+      const w = measureLabelWidthPx(p.name, '600 11.5px "Inter", sans-serif') + 28;
+      const h = 24;
+      const box = [sx - w * 0.5 - lmPad, sy - h - lmPad, sx + w * 0.5 + lmPad, sy + lmPad];
+      if (!tryPlaceBox(box, false)) continue;
+      desiredLandmarks.set(p.id, p);
+      pointAnchors.push({ px: p.px, py: p.py, norm: normalizeMatchName(p.name) });
+    }
+
+    // 4. Transit rail station pills (transfer/terminal hubs at z6+, all stations at z7+)
+    if (state.showRailStations && state.railStations.length) {
+      const hubMinZ = getZoomFromMax(3);
+      const allMinZ = getZoomFromMax(2);
+      const stCandidates = [];
+      for (let i = 0; i < state.railStations.length; i++) {
+        const st = state.railStations[i];
+        if (desiredStations.has(st.id)) continue;
+        const isHub = st.lines.length >= 2 || st.isTerminal;
+        if (zoom < hubMinZ) continue;
+        if (zoom < allMinZ && !isHub) continue;
+        stCandidates.push(st);
+      }
+      stCandidates.sort((a, b) => b.lines.length - a.lines.length || (b.isTerminal ? 1 : 0) - (a.isTerminal ? 1 : 0) || a.name.localeCompare(b.name));
+      for (let i = 0; i < stCandidates.length; i++) {
+        const st = stCandidates[i];
+        const sx = st.px * scaleZ;
+        const sy = st.py * scaleZ;
+        const dotsW = Math.max(1, st.lines.length) * 8.5;
+        const ugW = st.underground ? 17 : 0;
+        const w = measureLabelWidthPx(st.shortName, '600 11px "Inter", sans-serif') + dotsW + ugW + 20;
+        const h = 22;
+        const box = [sx - w * 0.5 - 3, sy - h * 0.5 - 3, sx + w * 0.5 + 3, sy + h * 0.5 + 3];
+        if (!tryPlaceBox(box, false)) continue;
+        desiredStations.set(st.id, st);
+        pointAnchors.push({ px: st.px, py: st.py, norm: normalizeMatchName(st.name) });
+      }
+    }
+
+    // 5. Permanent highway shields (major before detail)
+    if (state.showHighways && state.highways.length) {
+      const majorMinZ = Math.max(state.cityMeta.min_zoom, maxZ - 7);
+      const detailMinZ = getZoomFromMax(3);
+      const hwCandidates = [];
+      for (let i = 0; i < state.highways.length; i++) {
+        const sh = state.highways[i];
+        const isMajor = sh.tier === "major";
+        if (isMajor && zoom < majorMinZ) continue;
+        if (!isMajor && zoom < detailMinZ) continue;
+        hwCandidates.push({ sh, isMajor, idx: i });
+      }
+      hwCandidates.sort((a, b) => (b.isMajor ? 1 : 0) - (a.isMajor ? 1 : 0) || a.idx - b.idx);
+      for (let i = 0; i < hwCandidates.length; i++) {
+        const sh = hwCandidates[i].sh;
+        const sx = sh.px * scaleZ;
+        const sy = sh.py * scaleZ;
+        const txt = sh.kind === "interstate" ? sh.ref : sh.label;
+        const w = Math.max(28, measureLabelWidthPx(txt, '800 10px "Inter", sans-serif') + 14);
+        const h = 22;
+        const box = [sx - w * 0.5 - 4, sy - h * 0.5 - 4, sx + w * 0.5 + 4, sy + h * 0.5 + 4];
+        if (!tryPlaceBox(box, false)) continue;
+        desiredHighways.set(sh.id, sh);
+      }
+    }
+
+    syncMarkerGroup(state.neighborhoodMarkers, desiredNeighborhoods, (nbhd) => {
+      const isMajor = nbhd.tier === "major";
+      const icon = L.divIcon({
+        className: "tw-nbhd-marker",
+        iconSize: null,
+        html: `<span class="tw-nbhd-label ${isMajor ? "is-major" : "is-district"}">${escapeHtml(nbhd.name)}</span>`
+      });
+      return L.marker(pxToLatLng(nbhd.px, nbhd.py), {
+        icon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: -50
+      });
+    });
+
+    syncMarkerGroup(state.landmarkMarkers, desiredLandmarks, (place) => {
       const isPark = place.category === "park";
       const isSelected = activeId === place.id;
       const icon = L.divIcon({
@@ -1192,56 +1597,75 @@
         closeAllPopovers(null);
         selectItem({ ...place, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
       });
-      marker.addTo(state.map);
-      state.landmarkMarkers.set(id, { item: place, marker });
-    }
+      return marker;
+    });
 
-    updateLandmarkPillSelection();
-  }
-
-  function rebuildNeighborhoodMarkers() {
-    if (!state.map) return;
-
-    const desired = new Map();
-    if (state.showNeighborhoods && state.neighborhoods.length) {
-      const zoom = state.map.getZoom();
-      const majorMaxZ = getZoomFromMax(1);
-      const districtMinZ = getZoomFromMax(2);
-      for (const nbhd of state.neighborhoods) {
-        const isMajor = nbhd.tier === "major";
-        if (isMajor && zoom > majorMaxZ) continue;
-        if (!isMajor && zoom < districtMinZ) continue;
-        desired.set(nbhd.id || nbhd.name, nbhd);
-      }
-    }
-
-    for (const [id, entry] of state.neighborhoodMarkers.entries()) {
-      if (!desired.has(id)) {
-        state.map.removeLayer(entry.marker);
-        state.neighborhoodMarkers.delete(id);
-      }
-    }
-
-    for (const [id, nbhd] of desired.entries()) {
-      if (state.neighborhoodMarkers.has(id)) {
-        state.neighborhoodMarkers.get(id).item = nbhd;
-        continue;
-      }
-      const isMajor = nbhd.tier === "major";
+    syncMarkerGroup(state.railStationMarkers, desiredStations, (st) => {
+      const isSelected = activeId === st.id;
+      const dotsHtml = st.lines
+        .map((ln, idx) => `<span class="tw-station-dot" style="background:${escapeHtml(st.lineColors[idx] || "#38bdf8")}"></span>`)
+        .join("");
+      const ugHtml = st.underground ? `<span class="tw-station-ug" title="Underground station">U</span>` : "";
       const icon = L.divIcon({
-        className: "tw-nbhd-marker",
+        className: "tw-station-marker",
         iconSize: null,
-        html: `<span class="tw-nbhd-label ${isMajor ? "is-major" : "is-district"}">${escapeHtml(nbhd.name)}</span>`
+        html: `<button type="button" class="tw-station-pill ${st.underground ? "is-underground" : ""} ${isSelected ? "is-selected" : ""}" aria-label="${escapeHtml(st.name)}"><span class="tw-station-dots">${dotsHtml}</span><span>${escapeHtml(st.shortName)}</span>${ugHtml}</button>`
       });
-      const marker = L.marker(pxToLatLng(nbhd.px, nbhd.py), {
+      const marker = L.marker(pxToLatLng(st.px, st.py), {
+        icon,
+        keyboard: false,
+        zIndexOffset: isSelected ? 520 : 140
+      });
+      marker.on("click", (evt) => {
+        L.DomEvent.stopPropagation(evt);
+        closeAllPopovers(null);
+        selectItem({ ...st, kind: "station", category: "station" }, { pan: true, minZoom: getFocusZoom(false) });
+      });
+      return marker;
+    });
+
+    syncMarkerGroup(state.highwayMarkers, desiredHighways, (sh) => {
+      const tierCls = sh.tier === "major" ? "is-major" : "is-detail";
+      let html;
+      if (sh.kind === "interstate") {
+        html = `<span class="tw-hw-shield is-interstate ${tierCls}" aria-hidden="true"><span class="tw-hw-crown"></span><span class="tw-hw-num">${escapeHtml(sh.ref)}</span></span>`;
+      } else if (sh.kind === "us") {
+        html = `<span class="tw-hw-shield is-us ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
+      } else {
+        html = `<span class="tw-hw-shield is-state ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
+      }
+      const icon = L.divIcon({
+        className: "tw-hw-marker",
+        iconSize: null,
+        html
+      });
+      return L.marker(pxToLatLng(sh.px, sh.py), {
         icon,
         interactive: false,
         keyboard: false,
-        zIndexOffset: -50
+        zIndexOffset: -20
       });
-      marker.addTo(state.map);
-      state.neighborhoodMarkers.set(id, { item: nbhd, marker });
+    });
+
+    state.placedOverlayBoxes = placedBoxes;
+    state.visiblePointAnchors = pointAnchors;
+    updateLandmarkPillSelection();
+    updateStationPillSelection();
+    if (state.buildingsController) {
+      state.buildingsController.refresh();
     }
+  }
+
+  function rebuildLandmarkMarkers() {
+    updateMapLabelLayout();
+  }
+
+  function rebuildNeighborhoodMarkers() {
+    updateMapLabelLayout();
+  }
+
+  function rebuildHighwayShields() {
+    updateMapLabelLayout();
   }
 
   function getRenderedSectorBoxesForShields(cityMeta) {
@@ -1283,57 +1707,6 @@
     }
     const c = (cityMeta && cityMeta.canvas_px) || 0;
     return [[0, 0, c, c]];
-  }
-
-  function rebuildHighwayShields() {
-    if (!state.map) return;
-
-    const desired = new Map();
-    if (state.showHighways && state.highways.length && state.cityMeta) {
-      const zoom = state.map.getZoom();
-      const maxZ = state.cityMeta.max_zoom;
-      const majorMinZ = Math.max(state.cityMeta.min_zoom, maxZ - 7);
-      const detailMinZ = getZoomFromMax(3);
-      for (const sh of state.highways) {
-        const isMajor = sh.tier === "major";
-        if (isMajor && zoom < majorMinZ) continue;
-        if (!isMajor && zoom < detailMinZ) continue;
-        desired.set(sh.id, sh);
-      }
-    }
-
-    for (const [id, entry] of state.highwayMarkers.entries()) {
-      if (!desired.has(id)) {
-        state.map.removeLayer(entry.marker);
-        state.highwayMarkers.delete(id);
-      }
-    }
-
-    for (const [id, sh] of desired.entries()) {
-      if (state.highwayMarkers.has(id)) continue;
-      const tierCls = sh.tier === "major" ? "is-major" : "is-detail";
-      let html;
-      if (sh.kind === "interstate") {
-        html = `<span class="tw-hw-shield is-interstate ${tierCls}" aria-hidden="true"><span class="tw-hw-crown"></span><span class="tw-hw-num">${escapeHtml(sh.ref)}</span></span>`;
-      } else if (sh.kind === "us") {
-        html = `<span class="tw-hw-shield is-us ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
-      } else {
-        html = `<span class="tw-hw-shield is-state ${tierCls}" aria-hidden="true"><span class="tw-hw-num">${escapeHtml(sh.label)}</span></span>`;
-      }
-      const icon = L.divIcon({
-        className: "tw-hw-marker",
-        iconSize: null,
-        html
-      });
-      const marker = L.marker(pxToLatLng(sh.px, sh.py), {
-        icon,
-        interactive: false,
-        keyboard: false,
-        zIndexOffset: -20
-      });
-      marker.addTo(state.map);
-      state.highwayMarkers.set(id, { item: sh, marker });
-    }
   }
 
   function toggleMajorRoadsLayer() {
@@ -1437,7 +1810,8 @@
       className: "tw-bldg-tooltip"
     });
 
-    let isEnabled = false;
+    let showDots = false;
+    let showLabels = true;
     let isZooming = false;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = 0;
@@ -1445,8 +1819,17 @@
     let lastStyleW = 0;
     let lastStyleH = 0;
     let visibleHits = [];
+    let visibleLabelCount = 0;
     let hoveredId = null;
     let tooltipOpen = false;
+    let mapCursorActive = false;
+
+    function setMapCursor(active) {
+      if (mapCursorActive === active) return;
+      mapCursorActive = active;
+      const el = map.getContainer();
+      if (el) el.style.cursor = active ? "pointer" : "";
+    }
 
     function closeTooltip() {
       if (tooltipOpen) {
@@ -1456,6 +1839,7 @@
       if (hoveredId !== null) {
         hoveredId = null;
       }
+      setMapCursor(false);
     }
 
     function syncLayout() {
@@ -1484,9 +1868,43 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+    function formatBuildingLabel(name) {
+      const s = String(name || "").trim();
+      return s.length > 30 ? `${s.slice(0, 29).trimEnd()}…` : s;
+    }
+
+    function qualifiesForAutoLabel(b, zFromMax) {
+      if (zFromMax > 2.0) return false;
+      const h = Number(b.height_m) || 0;
+      const imp = IMPORTANT_BUILDING_CLASSES.has(b.class);
+      if (zFromMax <= 0.25) {
+        return h >= 22 || (imp && h >= 12);
+      }
+      if (zFromMax <= 1.25) {
+        return h >= 45 || (imp && h >= 18);
+      }
+      return h >= 95;
+    }
+
+    function isNearLandmarkOrStation(b, scaleZ, anchors) {
+      const bNorm = normalizeMatchName(b.name);
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        const dx = (b.px - a.px) * scaleZ;
+        const dy = (b.py - a.py) * scaleZ;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 44) return true;
+        if (dist < 130 && bNorm && a.norm && bNorm.length >= 4 && a.norm.length >= 4) {
+          if (bNorm.includes(a.norm) || a.norm.includes(bNorm)) return true;
+        }
+      }
+      return false;
+    }
+
     function draw() {
-      if (!isEnabled || isZooming || !state.cityMeta) {
+      if ((!showDots && !showLabels) || isZooming || !state.cityMeta) {
         visibleHits = [];
+        visibleLabelCount = 0;
         clearCanvas();
         return;
       }
@@ -1495,6 +1913,7 @@
 
       const maxZ = state.cityMeta.max_zoom;
       const z = map.getZoom();
+      const zFromMax = maxZ - z;
       const scaleZ = Math.pow(2, z - maxZ);
       const originPt = map.latLngToContainerPoint(map.unproject([0, 0], maxZ));
       const pad = 24 / scaleZ;
@@ -1505,6 +1924,7 @@
 
       const selectedId =
         state.selectedItem && state.selectedItem.kind === "building" ? state.selectedItem.id : null;
+      const list = state.buildings;
       const nextHits = [];
       let hoveredHit = null;
       let selectedHit = null;
@@ -1512,25 +1932,124 @@
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      ctx.beginPath();
-      const list = state.buildings;
-      for (let i = 0; i < list.length; i++) {
-        const b = list[i];
-        if (b.px < minPx || b.px > maxPx || b.py < minPy || b.py > maxPy) continue;
-        const sx = originPt.x + b.px * scaleZ;
-        const sy = originPt.y + b.py * scaleZ;
-        const hit = { b, sx, sy };
-        nextHits.push(hit);
-        if (b.id === hoveredId) hoveredHit = hit;
-        if (b.id === selectedId) selectedHit = hit;
-        ctx.moveTo(sx + 4.5, sy);
-        ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+      if (showDots) {
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (b.px < minPx || b.px > maxPx || b.py < minPy || b.py > maxPy) continue;
+          const sx = originPt.x + b.px * scaleZ;
+          const sy = originPt.y + b.py * scaleZ;
+          const hit = { b, sx, sy, labelBox: null };
+          nextHits.push(hit);
+          if (b.id === hoveredId) hoveredHit = hit;
+          if (b.id === selectedId) selectedHit = hit;
+          ctx.moveTo(sx + 4.5, sy);
+          ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = "rgba(229, 154, 71, 0.72)";
+        ctx.fill();
+        ctx.strokeStyle = "#f4f6f8";
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
-      ctx.fillStyle = "rgba(229, 154, 71, 0.72)";
-      ctx.fill();
-      ctx.strokeStyle = "#f4f6f8";
-      ctx.lineWidth = 1;
-      ctx.stroke();
+
+      const drawnLabels = [];
+      if (showLabels && zFromMax <= 2.0 && list.length > 0) {
+        const isLight = document.documentElement.getAttribute("data-theme") === "light";
+        const labelFont = '600 11px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        const overlayBoxes = state.placedOverlayBoxes || [];
+        const anchors = state.visiblePointAnchors || [];
+        const placedBldgBoxes = [];
+        const hitById = new Map();
+        for (let i = 0; i < nextHits.length; i++) {
+          hitById.set(nextHits[i].b.id, nextHits[i]);
+        }
+
+        // Collision check runs over all loaded buildings in zoom-scaled space (zero pan flicker)
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          const isSelected = b.id === selectedId;
+          if (!isSelected && !qualifiesForAutoLabel(b, zFromMax)) continue;
+          if (!isSelected && isNearLandmarkOrStation(b, scaleZ, anchors)) continue;
+
+          const text = formatBuildingLabel(b.name);
+          const gx = b.px * scaleZ;
+          const gy = b.py * scaleZ;
+          const tw = measureLabelWidthPx(text, labelFont);
+          const w = tw + 10;
+          const h = 15;
+          const zBox = [gx - w * 0.5 - 4, gy - h - 5, gx + w * 0.5 + 4, gy + 5];
+
+          if (!isSelected) {
+            let collides = false;
+            for (let j = 0; j < overlayBoxes.length; j++) {
+              if (boxesOverlap(zBox, overlayBoxes[j])) {
+                collides = true;
+                break;
+              }
+            }
+            if (!collides) {
+              for (let j = 0; j < placedBldgBoxes.length; j++) {
+                if (boxesOverlap(zBox, placedBldgBoxes[j])) {
+                  collides = true;
+                  break;
+                }
+              }
+            }
+            if (collides) continue;
+          }
+          placedBldgBoxes.push(zBox);
+
+          const sx = originPt.x + gx;
+          const sy = originPt.y + gy;
+          if (sx + tw * 0.5 + 10 < 0 || sx - tw * 0.5 - 10 > viewW || sy + 12 < 0 || sy - 26 > viewH) {
+            continue;
+          }
+          const labelBox = {
+            x0: sx - tw * 0.5 - 4,
+            y0: sy - 20,
+            x1: sx + tw * 0.5 + 4,
+            y1: sy + 4
+          };
+          drawnLabels.push({ b, text, sx, sy, isSelected, isHovered: b.id === hoveredId });
+          if (hitById.has(b.id)) {
+            hitById.get(b.id).labelBox = labelBox;
+          } else {
+            const hit = { b, sx, sy, labelBox };
+            nextHits.push(hit);
+            if (b.id === hoveredId) hoveredHit = hit;
+            if (isSelected) selectedHit = hit;
+          }
+        }
+
+        if (drawnLabels.length > 0) {
+          ctx.font = labelFont;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.lineJoin = "round";
+          ctx.miterLimit = 2;
+
+          for (let i = 0; i < drawnLabels.length; i++) {
+            const lbl = drawnLabels[i];
+            const active = lbl.isSelected || lbl.isHovered;
+            ctx.beginPath();
+            ctx.arc(lbl.sx, lbl.sy, active ? 3.2 : 2.2, 0, Math.PI * 2);
+            ctx.fillStyle = active ? "#fde047" : (isLight ? "rgba(30, 41, 59, 0.72)" : "rgba(241, 245, 249, 0.78)");
+            ctx.fill();
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = isLight ? "rgba(255, 255, 255, 0.92)" : "rgba(15, 23, 42, 0.85)";
+            ctx.stroke();
+
+            ctx.lineWidth = 3.2;
+            ctx.strokeStyle = isLight ? "rgba(255, 253, 249, 0.95)" : "rgba(15, 23, 42, 0.88)";
+            ctx.strokeText(lbl.text, lbl.sx, lbl.sy - 5);
+            ctx.fillStyle = active
+              ? (isLight ? "#b45309" : "#fde047")
+              : (isLight ? "rgba(15, 23, 42, 0.92)" : "rgba(248, 250, 252, 0.92)");
+            ctx.fillText(lbl.text, lbl.sx, lbl.sy - 5);
+          }
+        }
+      }
 
       const drawHighlight = (hit) => {
         ctx.beginPath();
@@ -1541,21 +2060,26 @@
         ctx.lineWidth = 2;
         ctx.stroke();
       };
-      if (selectedHit) drawHighlight(selectedHit);
-      if (hoveredHit && (!selectedHit || hoveredHit.b.id !== selectedHit.b.id)) {
+      if (showDots && selectedHit) drawHighlight(selectedHit);
+      if (showDots && hoveredHit && (!selectedHit || hoveredHit.b.id !== selectedHit.b.id)) {
         drawHighlight(hoveredHit);
       }
 
       ctx.restore();
       visibleHits = nextHits;
+      visibleLabelCount = drawnLabels.length;
     }
 
     function findClosestHit(containerPt) {
-      if (!isEnabled || !visibleHits.length) return null;
+      if ((!showDots && !showLabels) || !visibleHits.length) return null;
       let best = null;
       let bestDist = 10;
       for (let i = 0; i < visibleHits.length; i++) {
         const h = visibleHits[i];
+        const lb = h.labelBox;
+        if (lb && containerPt.x >= lb.x0 && containerPt.x <= lb.x1 && containerPt.y >= lb.y0 && containerPt.y <= lb.y1) {
+          return h;
+        }
         const d = Math.hypot(containerPt.x - h.sx, containerPt.y - h.sy);
         if (d <= bestDist) {
           bestDist = d;
@@ -1566,7 +2090,7 @@
     }
 
     function onMouseMove(evt) {
-      if (!isEnabled || isZooming || !visibleHits.length) {
+      if ((!showDots && !showLabels) || isZooming || !visibleHits.length) {
         if (hoveredId !== null || tooltipOpen) {
           closeTooltip();
           draw();
@@ -1577,28 +2101,34 @@
       if (best) {
         const changed = hoveredId !== best.b.id;
         hoveredId = best.b.id;
-        tooltip.setContent(escapeHtml(best.b.name));
-        tooltip.setLatLng(pxToLatLng(best.b.px, best.b.py));
-        if (!tooltipOpen) {
-          tooltip.openOn(map);
-          tooltipOpen = true;
+        setMapCursor(true);
+        if (showDots && !best.labelBox) {
+          tooltip.setContent(escapeHtml(best.b.name));
+          tooltip.setLatLng(pxToLatLng(best.b.px, best.b.py));
+          if (!tooltipOpen) {
+            tooltip.openOn(map);
+            tooltipOpen = true;
+          }
+        } else if (tooltipOpen) {
+          map.closeTooltip(tooltip);
+          tooltipOpen = false;
         }
         if (changed) draw();
-      } else if (hoveredId !== null || tooltipOpen) {
+      } else if (hoveredId !== null || tooltipOpen || mapCursorActive) {
         closeTooltip();
         draw();
       }
     }
 
     function onMouseOut() {
-      if (hoveredId !== null || tooltipOpen) {
+      if (hoveredId !== null || tooltipOpen || mapCursorActive) {
         closeTooltip();
         draw();
       }
     }
 
     function onMapClick(evt) {
-      if (!isEnabled || isZooming || !visibleHits.length) return;
+      if ((!showDots && !showLabels) || isZooming || !visibleHits.length) return;
       const best = findClosestHit(evt.containerPoint);
       if (best) {
         closeAllPopovers(null);
@@ -1635,15 +2165,30 @@
     map.on("click", onMapClick);
 
     const api = {
-      setEnabled(flag) {
-        isEnabled = Boolean(flag);
-        if (!isEnabled) {
+      setShowDots(flag) {
+        showDots = Boolean(flag);
+        if (!showDots && !showLabels) {
           closeTooltip();
           visibleHits = [];
+          visibleLabelCount = 0;
           clearCanvas();
         } else {
           draw();
         }
+      },
+      setShowLabels(flag) {
+        showLabels = Boolean(flag);
+        if (!showDots && !showLabels) {
+          closeTooltip();
+          visibleHits = [];
+          visibleLabelCount = 0;
+          clearCanvas();
+        } else {
+          draw();
+        }
+      },
+      setEnabled(flag) {
+        api.setShowDots(flag);
       },
       refresh() {
         draw();
@@ -1651,9 +2196,12 @@
       getStats() {
         const first = visibleHits.length ? visibleHits[0] : null;
         return {
-          enabled: isEnabled,
+          showDots,
+          showLabels,
+          enabled: showDots || showLabels,
           totalBuildings: state.buildings.length,
           visibleCount: visibleHits.length,
+          visibleLabelCount,
           hoveredId,
           sampleHit: first
             ? { id: first.b.id, name: first.b.name, sx: Math.round(first.sx), sy: Math.round(first.sy) }
@@ -1670,7 +2218,7 @@
 
   function toggleAllBuildingsLayer() {
     if (!state.map || !state.buildingsController) return;
-    state.buildingsController.setEnabled(state.showAllBuildings);
+    state.buildingsController.setShowDots(state.showAllBuildings);
   }
 
   function getFilteredPlaces() {
@@ -1707,8 +2255,8 @@
         return `
           <button class="list-item ${isSelected ? "is-selected" : ""}" type="button" data-place-id="${escapeHtml(p.id)}">
             <span class="item-main">
-              <span class="item-title">${escapeHtml(p.name)}</span>
-              <span class="item-sub">${escapeHtml(p.description || "")}</span>
+              <span class="item-title" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
+              <span class="item-sub" title="${escapeHtml(p.description || "")}">${escapeHtml(p.description || "")}</span>
             </span>
             <span class="item-pill ${pillClass}">${escapeHtml(p.category)}</span>
           </button>
@@ -1721,15 +2269,30 @@
         const id = btn.getAttribute("data-place-id");
         const target = state.places.find((p) => p.id === id);
         if (target) {
+          if (isCompactHudViewport()) {
+            closeAllPopovers(null);
+          }
           selectItem({ ...target, kind: "curated" }, { pan: true, minZoom: getFocusZoom(false) });
         }
       });
     });
   }
 
+  function scoreSearchMatch(nameLower, hayLower, query) {
+    if (!query) return 5;
+    if (nameLower === query) return 0;
+    if (nameLower.startsWith(query)) return 1;
+    const words = nameLower.split(/[^a-z0-9]+/);
+    if (words.some((w) => w && w.startsWith(query))) return 2;
+    if (nameLower.includes(query)) return 3;
+    if (hayLower.includes(query)) return 4;
+    return -1;
+  }
+
   function renderSearchResults(queryRaw) {
     const query = queryRaw.trim().toLowerCase();
     const curatedHits = [];
+    const stationHits = [];
     const roadHits = [];
     const buildingHits = [];
     const seenCuratedNames = new Set();
@@ -1737,51 +2300,84 @@
     state.places.forEach((p, idx) => {
       const nameLower = String(p.name || "").toLowerCase();
       const hay = `${nameLower} ${p.category || ""} ${p.description || ""}`.toLowerCase();
-      if (!query || hay.includes(query)) {
-        let rank = 3;
-        if (query) {
-          if (nameLower === query) rank = 0;
-          else if (nameLower.startsWith(query)) rank = 1;
-          else if (nameLower.includes(query)) rank = 2;
-        }
-        curatedHits.push({ ...p, kind: "curated", _rank: rank, _idx: idx });
+      const rank = scoreSearchMatch(nameLower, hay, query);
+      if (rank >= 0) {
+        curatedHits.push({ ...p, kind: "curated", _rank: rank, _group: 0, _idx: idx });
         seenCuratedNames.add(nameLower);
       }
     });
-    if (query) {
-      curatedHits.sort((a, b) => (a._rank - b._rank) || (a._idx - b._idx));
-    }
 
     if (query) {
-      for (const r of state.majorRoads) {
-        const hay = `${r.name} ${r.label || ""} ${r.road_class || ""}`.toLowerCase();
-        if (hay.includes(query)) {
+      state.railStations.forEach((st, idx) => {
+        const nameLower = String(st.name || "").toLowerCase();
+        const aliasStr = Array.isArray(st.aliases) ? st.aliases.join(" ") : "";
+        const lineStr = Array.isArray(st.lines) ? st.lines.join(" ") : "";
+        const hay = `${nameLower} ${aliasStr} ${lineStr} station rail transit`.toLowerCase();
+        const rank = scoreSearchMatch(nameLower, hay, query);
+        if (rank >= 0) {
+          stationHits.push({
+            ...st,
+            kind: "station",
+            category: "station",
+            _rank: rank,
+            _group: 1,
+            _idx: idx
+          });
+        }
+      });
+
+      const roadSource = state.globalSearchRoads || state.majorRoads;
+      for (let i = 0; i < roadSource.length; i++) {
+        const r = roadSource[i];
+        const nameLower = String(r.name || "").toLowerCase();
+        const hay = `${nameLower} ${r.label || ""} ${r.road_class || ""}`.toLowerCase();
+        const rank = scoreSearchMatch(nameLower, hay, query);
+        if (rank >= 0) {
           const [cx, cy] = getCanvasCenterPx();
-          const px = r.label_point ? r.label_point[0] : cx;
-          const py = r.label_point ? r.label_point[1] : cy;
-          roadHits.push({ ...r, kind: "road", category: "road", px, py });
-          if (roadHits.length >= 12) break;
+          const px = r.label_point ? r.label_point[0] : (typeof r.px === "number" ? r.px : cx);
+          const py = r.label_point ? r.label_point[1] : (typeof r.py === "number" ? r.py : cy);
+          roadHits.push({ ...r, kind: "road", category: "road", px, py, _rank: rank, _group: 2, _idx: i });
         }
       }
-      for (const b of state.buildings) {
-        const hay = `${b.name} ${b.class || ""}`.toLowerCase();
-        if (hay.includes(query) && !seenCuratedNames.has(b.name.toLowerCase())) {
-          buildingHits.push({ ...b, kind: "building", category: "building" });
-          if (buildingHits.length >= 25) break;
+
+      const bldgSource = state.globalSearchBuildings || state.buildings;
+      for (let i = 0; i < bldgSource.length; i++) {
+        const b = bldgSource[i];
+        const nameLower = String(b.name || "").toLowerCase();
+        if (seenCuratedNames.has(nameLower)) continue;
+        const hay = `${nameLower} ${b.class || ""}`.toLowerCase();
+        const rank = scoreSearchMatch(nameLower, hay, query);
+        if (rank >= 0) {
+          buildingHits.push({ ...b, kind: "building", category: "building", _rank: rank, _group: 3, _idx: i });
         }
       }
     }
 
-    const totalRoads = state.majorRoadsTotal || state.majorRoads.length;
-    const totalBuildings = state.buildingsTotal || state.buildings.length;
-    const combined = query ? [...curatedHits, ...roadHits, ...buildingHits].slice(0, 35) : curatedHits;
+    const totalRoads = state.globalSearchRoads
+      ? state.globalSearchRoads.length
+      : (state.majorRoadsTotal || state.majorRoads.length);
+    const totalBuildings = state.globalSearchBuildings
+      ? state.globalSearchBuildings.length
+      : (state.buildingsTotal || state.buildings.length);
+
+    let combined;
+    if (query) {
+      combined = [...curatedHits, ...stationHits, ...roadHits, ...buildingHits]
+        .sort((a, b) => (a._rank - b._rank) || (a._group - b._group) || ((Number(b.height_m) || 0) - (Number(a.height_m) || 0)) || (a._idx - b._idx))
+        .slice(0, 35);
+    } else {
+      combined = curatedHits;
+    }
+
+    const indexingNote = state.searchIndexPromise ? " (loading full index…)" : "";
+    const stationNote = state.railStations.length ? `, ${state.railStations.length} stations` : "";
     dom.searchMeta.textContent = query
-      ? `${combined.length} matching place${combined.length === 1 ? "" : "s"}`
-      : `Showing ${curatedHits.length} curated landmarks & parks — type to search ${totalRoads.toLocaleString()} roads & ${totalBuildings.toLocaleString()} buildings`;
+      ? `${combined.length} matching place${combined.length === 1 ? "" : "s"}${indexingNote}`
+      : `Showing ${curatedHits.length} curated places — search ${totalRoads.toLocaleString()} roads, ${totalBuildings.toLocaleString()} buildings${stationNote}${indexingNote}`;
 
     if (!combined.length) {
       state.lastSearchResults = [];
-      dom.searchResults.innerHTML = `<div class="panel-submeta">No landmarks, roads, or buildings matched "${escapeHtml(queryRaw)}".</div>`;
+      dom.searchResults.innerHTML = `<div class="panel-submeta">No landmarks, stations, roads, or buildings matched "${escapeHtml(queryRaw)}".</div>`;
       return;
     }
 
@@ -1790,20 +2386,29 @@
       .map((item, idx) => {
         const isPark = item.category === "park";
         const isRoad = item.kind === "road";
+        const isStation = item.kind === "station";
         const isCurated = item.kind === "curated";
-        const pillClass = isPark ? "pill-park" : isRoad ? "pill-road" : isCurated ? "pill-landmark" : "";
+        const pillClass = isPark ? "pill-park" : isRoad ? "pill-road" : isStation ? "pill-station" : isCurated ? "pill-landmark" : "";
         const pillLabel = isCurated
           ? item.category
+          : isStation
+          ? "station"
           : isRoad
           ? (ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary).label
           : (item.class || "building");
         const subText = item.description
-          || (isRoad ? `Major ${getAreaLabel()} corridor` : item.height_m ? `Est. height ${Math.round(item.height_m)} m` : "Named building");
+          || (isStation
+            ? `${(item.lines || []).join(" / ")} · ${item.underground ? "Underground" : "Surface"}`
+            : isRoad
+            ? `Major ${getAreaLabel()} corridor`
+            : item.height_m
+            ? `Est. height ${Math.round(item.height_m)} m`
+            : "Named building");
         return `
           <button class="list-item" type="button" data-search-idx="${idx}">
             <span class="item-main">
-              <span class="item-title">${escapeHtml(item.name)}</span>
-              <span class="item-sub">${escapeHtml(subText)}</span>
+              <span class="item-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+              <span class="item-sub" title="${escapeHtml(subText)}">${escapeHtml(subText)}</span>
             </span>
             <span class="item-pill ${pillClass}">${escapeHtml(pillLabel)}</span>
           </button>
@@ -1930,8 +2535,12 @@
     });
     dom.selectedCopy.addEventListener("click", copyShareUrl);
 
+    dom.searchInput.addEventListener("focus", () => {
+      ensureGlobalSearchIndex();
+    });
     dom.searchInput.addEventListener("input", (evt) => {
       const value = evt.target.value;
+      ensureGlobalSearchIndex();
       window.clearTimeout(state.searchTimer);
       state.searchTimer = window.setTimeout(() => {
         state.searchTimer = null;
@@ -1968,6 +2577,11 @@
         state.showMajorRoads = true;
         dom.toggleRoads.checked = true;
         toggleMajorRoadsLayer();
+      }
+      if (chosen.kind === "station" && !state.showRailStations && dom.toggleRailStations && !dom.toggleRailStations.disabled) {
+        state.showRailStations = true;
+        dom.toggleRailStations.checked = true;
+        updateMapLabelLayout();
       }
       selectItem(chosen, { pan: true, minZoom: getFocusZoom(chosen.kind === "road") });
       closeAllPopovers(null);
@@ -2012,22 +2626,22 @@
 
     dom.toggleLandmarks.addEventListener("change", () => {
       state.showLandmarks = dom.toggleLandmarks.checked;
-      rebuildLandmarkMarkers();
+      updateMapLabelLayout();
     });
     dom.toggleParks.addEventListener("change", () => {
       state.showParks = dom.toggleParks.checked;
-      rebuildLandmarkMarkers();
+      updateMapLabelLayout();
     });
     if (dom.toggleNeighborhoods) {
       dom.toggleNeighborhoods.addEventListener("change", () => {
         state.showNeighborhoods = dom.toggleNeighborhoods.checked;
-        rebuildNeighborhoodMarkers();
+        updateMapLabelLayout();
       });
     }
     if (dom.toggleHighways) {
       dom.toggleHighways.addEventListener("change", () => {
         state.showHighways = dom.toggleHighways.checked;
-        rebuildHighwayShields();
+        updateMapLabelLayout();
       });
     }
     if (dom.toggleTraffic) {
@@ -2046,9 +2660,20 @@
         }
       });
     }
+    if (dom.toggleRailStations) {
+      dom.toggleRailStations.addEventListener("change", () => {
+        state.showRailStations = dom.toggleRailStations.checked;
+        updateMapLabelLayout();
+      });
+    }
     if (dom.toggleAircraft) {
       dom.toggleAircraft.addEventListener("change", () => {
         state.showAircraft = dom.toggleAircraft.checked;
+        if (dom.aircraftCount) {
+          dom.aircraftCount.textContent = state.showAircraft
+            ? "Connecting to live ADS-B…"
+            : "ADS-B flights & ground shadows";
+        }
         if (state.aircraftController) {
           state.aircraftController.setEnabled(state.showAircraft);
         }
@@ -2058,6 +2683,14 @@
       state.showMajorRoads = dom.toggleRoads.checked;
       toggleMajorRoadsLayer();
     });
+    if (dom.toggleBuildingLabels) {
+      dom.toggleBuildingLabels.addEventListener("change", () => {
+        state.showBuildingLabels = dom.toggleBuildingLabels.checked;
+        if (state.buildingsController) {
+          state.buildingsController.setShowLabels(state.showBuildingLabels);
+        }
+      });
+    }
     dom.toggleBuildings.addEventListener("change", () => {
       state.showAllBuildings = dom.toggleBuildings.checked;
       toggleAllBuildingsLayer();
@@ -2103,9 +2736,12 @@
   function resolveInitialHash(hashId, allowPan) {
     if (!hashId) return false;
     const placeMatch = state.places.find((p) => p.id === hashId);
-    const roadMatch = !placeMatch ? state.majorRoads.find((r) => r.id === hashId) : null;
-    const bldgMatch = !placeMatch && !roadMatch ? state.buildings.find((b) => b.id === hashId) : null;
-    const match = placeMatch || roadMatch || bldgMatch;
+    const stationMatch = !placeMatch ? state.railStations.find((s) => s.id === hashId) : null;
+    const roadList = state.globalSearchRoads || state.majorRoads;
+    const bldgList = state.globalSearchBuildings || state.buildings;
+    const roadMatch = !placeMatch && !stationMatch ? roadList.find((r) => r.id === hashId) : null;
+    const bldgMatch = !placeMatch && !stationMatch && !roadMatch ? bldgList.find((b) => b.id === hashId) : null;
+    const match = placeMatch || stationMatch || roadMatch || bldgMatch;
     if (!match) return false;
     if (roadMatch) {
       state.showMajorRoads = true;
@@ -2115,8 +2751,8 @@
     selectItem(
       {
         ...match,
-        kind: placeMatch ? "curated" : roadMatch ? "road" : "building",
-        category: roadMatch ? "road" : match.category || "building",
+        kind: placeMatch ? "curated" : stationMatch ? "station" : roadMatch ? "road" : "building",
+        category: stationMatch ? "station" : roadMatch ? "road" : match.category || "building",
         px: roadMatch && match.label_point ? match.label_point[0] : match.px,
         py: roadMatch && match.label_point ? match.label_point[1] : match.py
       },
@@ -2142,11 +2778,18 @@
       throw new Error("No ready cities configured in cities.json");
     }
 
+    const initTransitCfg = state.activeCity && state.activeCity.transit;
+    const initTransitEnabled = Boolean(initTransitCfg && typeof initTransitCfg === "object" && initTransitCfg.enabled !== false);
+    const routesUrl = initTransitEnabled && typeof initTransitCfg.routesUrl === "string" && initTransitCfg.routesUrl.trim()
+      ? `${initTransitCfg.routesUrl.trim()}?v=${encodeURIComponent(getAssetVersion())}`
+      : null;
+
     const base = resolveTileBaseUrl(state.activeCity);
     state.activeBaseUrl = base;
-    const [cityMeta, highwaysData] = await Promise.all([
+    const [cityMeta, highwaysData, routesData] = await Promise.all([
       fetchJson(`${base}/city_meta.json`),
-      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${encodeURIComponent(getAssetVersion())}`).catch(() => null)
+      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${encodeURIComponent(getAssetVersion())}`).catch(() => null),
+      routesUrl ? fetchJson(routesUrl).catch(() => null) : Promise.resolve(null)
     ]);
 
     const assetsBase = resolveAssetsBaseUrl(base, cityMeta);
@@ -2194,6 +2837,127 @@
     state.neighborhoods = (placesData.neighborhoods || []).filter((n) => isValidName(n.name));
     state.placesSharded = Boolean(placesData.sharded && placesData.sector_shards);
     state.sectorShardsIndex = state.placesSharded ? placesData.sector_shards : null;
+    state.searchIndexFile =
+      typeof placesData.search_index === "string" && placesData.search_index.trim()
+        ? placesData.search_index.trim()
+        : (state.placesSharded ? "search_index.json" : null);
+    state.globalSearchRoads = null;
+    state.globalSearchBuildings = null;
+    state.searchIndexPromise = null;
+    state.searchIndexFailed = false;
+
+    // Build deduplicated rail stations from routesData.rail_corridors (city-agnostic)
+    state.railStations = [];
+    state.railLineCount = 0;
+    state.stationSuppressedPlaceIds = new Set();
+    if (routesData && routesData.rail_corridors && state.geoProjector) {
+      const corridors = routesData.rail_corridors;
+      const lineColorsRaw = routesData.line_colors || {};
+      const lineColorMap = {};
+      Object.keys(lineColorsRaw).forEach((k) => {
+        lineColorMap[String(k).toUpperCase()] = String(lineColorsRaw[k]);
+      });
+      const stationAcronyms =
+        (initTransitCfg && Array.isArray(initTransitCfg.stationAcronyms) && initTransitCfg.stationAcronyms) || [];
+      const formatStName = (raw) => {
+        let out = String(raw || "")
+          .toLowerCase()
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+        stationAcronyms.forEach((acr) => {
+          const clean = String(acr || "").trim();
+          if (!clean) return;
+          out = out.replace(new RegExp(`\\b${clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), clean.toUpperCase());
+        });
+        return out;
+      };
+      const boxes = getRenderedSectorBoxesForShields(cityMeta);
+      const stMap = new Map();
+      const corridorKeys = Object.keys(corridors);
+      state.railLineCount = corridorKeys.length;
+      corridorKeys.forEach((lineKey) => {
+        const lineUp = String(lineKey).toUpperCase();
+        const lineColor = lineColorMap[lineUp] || "#38bdf8";
+        const corr = corridors[lineKey];
+        const stList = (corr && Array.isArray(corr.stations)) ? corr.stations : [];
+        stList.forEach((st, idx) => {
+          if (!st || typeof st.lat !== "number" || typeof st.lon !== "number" || !st.name) return;
+          const key = normalizeMatchName(st.name);
+          if (!key) return;
+          const isTerm = idx === 0 || idx === stList.length - 1;
+          let rec = stMap.get(key);
+          if (!rec) {
+            const proj = state.geoProjector.projectLatLon(st.lat, st.lon, { zAboveMeanM: 0 });
+            if (!proj) return;
+            const inRendered = boxes.some((b) => proj.px >= b[0] && proj.px <= b[2] && proj.py >= b[1] && proj.py <= b[3]);
+            if (!inRendered) return;
+            const fullName = formatStName(st.name);
+            const shortName = fullName.replace(/\s+Station$/i, "").trim() || fullName;
+            const slug = key.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+            rec = {
+              id: `station-${slug}`,
+              name: fullName,
+              shortName,
+              lat: st.lat,
+              lon: st.lon,
+              px: proj.px,
+              py: proj.py,
+              underground: Boolean(st.underground),
+              lines: [],
+              lineColors: [],
+              lineColorMap,
+              aliases: [],
+              matchKeys: [key],
+              isTerminal: isTerm,
+              curatedDescription: ""
+            };
+            stMap.set(key, rec);
+          } else {
+            if (st.underground) rec.underground = true;
+            if (isTerm) rec.isTerminal = true;
+          }
+          if (!rec.lines.includes(lineUp)) {
+            rec.lines.push(lineUp);
+            rec.lineColors.push(lineColor);
+          }
+          if (Array.isArray(st.aliases)) {
+            st.aliases.forEach((a) => {
+              const aTrim = String(a || "").trim();
+              const aKey = normalizeMatchName(aTrim);
+              if (aTrim && !rec.aliases.includes(aTrim)) rec.aliases.push(aTrim);
+              if (aKey && !rec.matchKeys.includes(aKey)) rec.matchKeys.push(aKey);
+            });
+          }
+        });
+      });
+
+      const agencyWord = (initTransitCfg && initTransitCfg.agency ? String(initTransitCfg.agency) : "").toLowerCase();
+      const stationArr = [...stMap.values()];
+      stationArr.forEach((st) => {
+        for (let i = 0; i < state.places.length; i++) {
+          const p = state.places[i];
+          if (!p || p.category === "park") continue;
+          const pNameLow = String(p.name || "").toLowerCase();
+          const looksTransit =
+            pNameLow.includes("station") ||
+            pNameLow.includes(" hub") ||
+            (agencyWord && pNameLow.includes(agencyWord));
+          if (!looksTransit) continue;
+          const dist = Math.hypot((p.px || 0) - st.px, (p.py || 0) - st.py);
+          const pNorm = normalizeMatchName(pNameLow.replace(agencyWord, "").replace(/\bhub\b/g, ""));
+          const exactAlias = st.matchKeys.some(
+            (mk) => mk.length >= 4 && pNorm.length >= 4 && (pNorm === mk || pNorm.includes(mk) || mk.includes(pNorm))
+          );
+          if (dist <= 90 || (exactAlias && dist <= 700)) {
+            state.stationSuppressedPlaceIds.add(p.id);
+            if (!st.curatedDescription && p.description) {
+              st.curatedDescription = p.description;
+            }
+          }
+        }
+      });
+      state.railStations = stationArr;
+    }
+
     if (state.placesSharded) {
       state.buildings = [];
       state.majorRoads = [];
@@ -2206,7 +2970,13 @@
           ...b,
           name: String(b.name).trim(),
           class: isValidName(b.class) ? String(b.class).trim().toLowerCase() : "building"
-        }));
+        }))
+        .sort((a, b) => {
+          const ia = IMPORTANT_BUILDING_CLASSES.has(a.class) ? 1 : 0;
+          const ib = IMPORTANT_BUILDING_CLASSES.has(b.class) ? 1 : 0;
+          if (ib !== ia) return ib - ia;
+          return (Number(b.height_m) || 0) - (Number(a.height_m) || 0);
+        });
       state.majorRoads = (placesData.major_roads || []).filter((r) => isValidName(r.name));
       state.buildingsTotal = state.buildings.length;
       state.majorRoadsTotal = state.majorRoads.length;
@@ -2245,6 +3015,25 @@
         : "Not available for this city";
     }
     dom.namedBuildingsCount.textContent = `${state.buildingsTotal.toLocaleString()} officially named buildings`;
+    if (dom.buildingLabelsCount) {
+      dom.buildingLabelsCount.textContent =
+        state.buildingsTotal > 0 ? "Towers & civic buildings at z7–z9" : "Not available for this city";
+    }
+    if (dom.toggleRailStations) {
+      if (state.railStations.length > 0) {
+        state.showRailStations = dom.toggleRailStations.checked;
+        if (dom.railStationsCount) {
+          dom.railStationsCount.textContent = `${state.railStations.length} stations across ${state.railLineCount} ${state.railLineCount === 1 ? "line" : "lines"}`;
+        }
+      } else {
+        state.showRailStations = false;
+        dom.toggleRailStations.checked = false;
+        dom.toggleRailStations.disabled = true;
+        if (dom.railStationsCount) {
+          dom.railStationsCount.textContent = "Not available for this city";
+        }
+      }
+    }
     dom.attributionBar.textContent = cityMeta.attribution || "Overture Maps · USGS 3DEP";
     dom.aboutTileStats.textContent = `${cityMeta.canvas_px} × ${cityMeta.canvas_px} px (z${cityMeta.min_zoom}–z${cityMeta.max_zoom})`;
     if (cityMeta.camera_orientation) {
@@ -2340,10 +3129,10 @@
 
     // Register buildings canvas click handler before transit/aircraft so live vehicles win overlaps
     state.buildingsController = createBuildingsCanvasLayer(map);
-    if (dom.toggleBuildings) {
-      state.showAllBuildings = dom.toggleBuildings.checked;
-      state.buildingsController.setEnabled(state.showAllBuildings);
-    }
+    state.showBuildingLabels = dom.toggleBuildingLabels ? dom.toggleBuildingLabels.checked : true;
+    state.buildingsController.setShowLabels(state.showBuildingLabels);
+    state.showAllBuildings = dom.toggleBuildings ? dom.toggleBuildings.checked : false;
+    state.buildingsController.setShowDots(state.showAllBuildings);
 
     if (window.MiniCitiesTraffic && dom.toggleTraffic) {
       state.showTraffic = dom.toggleTraffic.checked;
@@ -2414,6 +3203,9 @@
             : "";
           dom.transitCount.textContent = `${summary}${railNote}${staleNote}`;
         },
+        onArrivals() {
+          refreshSelectedStationCard();
+        },
         onSelect(item) {
           closeAllPopovers(null);
           selectItem(item, { pan: false });
@@ -2430,7 +3222,10 @@
     }
 
     if (window.MiniCitiesAircraft && dom.toggleAircraft && state.geoProjector) {
-      state.showAircraft = dom.toggleAircraft.checked;
+      state.showAircraft = Boolean(dom.toggleAircraft.checked);
+      if (!state.showAircraft && dom.aircraftCount) {
+        dom.aircraftCount.textContent = "ADS-B flights & ground shadows";
+      }
       state.aircraftController = window.MiniCitiesAircraft.create({
         map,
         cityMeta,
@@ -2440,9 +3235,9 @@
         radiusNm: 15,
         enabled: state.showAircraft,
         onUpdate(stats) {
-          if (!dom.aircraftCount) return;
+          if (!dom.aircraftCount || !state.showAircraft) return;
           if (stats.unavailable && stats.metroCount === 0) {
-            dom.aircraftCount.textContent = "Feed temporarily offline";
+            dom.aircraftCount.textContent = "Live ADS-B unavailable right now";
             return;
           }
           const overTxt = `${stats.visibleCount} over map`;
@@ -2502,14 +3297,26 @@
             ? `${wState.previewCategory.replace("_", " ")} (preview)`
             : live.condition || "Clear";
 
+          const fullSummaryParts = [live.station || "NWS", tempStr, condLabel];
+          if (windStr) fullSummaryParts.push(`Wind ${windStr}`);
+          const fullSummary = fullSummaryParts.filter(Boolean).join(" · ");
           if (dom.weatherSummary) {
-            const parts = [live.station || "NWS", tempStr, condLabel];
-            if (windStr) parts.push(`Wind ${windStr}`);
-            dom.weatherSummary.textContent = parts.filter(Boolean).join(" · ");
+            dom.weatherSummary.textContent = fullSummary;
           }
           if (dom.weatherPill && dom.weatherPillText) {
-            const pillParts = [`${icon} ${tempStr}`.trim(), condLabel];
+            let pillCond = condLabel;
+            if (window.innerWidth <= 640) {
+              pillCond = String(condLabel)
+                .replace(/\s*\(preview\)/i, "*")
+                .split(/\s*(?:\/|\band\b)\s*/i)[0]
+                .trim();
+              if (pillCond.length > 18) {
+                pillCond = `${pillCond.slice(0, 17).trimEnd()}…`;
+              }
+            }
+            const pillParts = [`${icon} ${tempStr}`.trim(), pillCond];
             dom.weatherPillText.textContent = pillParts.filter(Boolean).join(" · ");
+            dom.weatherPill.title = fullSummary;
             dom.weatherPill.hidden = false;
           }
         }
@@ -2519,9 +3326,7 @@
     map.on("click", () => closeAllPopovers(null));
     map.on("zoomend", () => {
       updateZoomReadout();
-      rebuildLandmarkMarkers();
-      rebuildNeighborhoodMarkers();
-      rebuildHighwayShields();
+      updateMapLabelLayout();
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
       if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3], map.getZoom());
@@ -2542,9 +3347,7 @@
     renderSearchResults("");
     bindUiEvents();
     updateZoomReadout();
-    rebuildLandmarkMarkers();
-    rebuildNeighborhoodMarkers();
-    rebuildHighwayShields();
+    updateMapLabelLayout();
     updateMinimapViewport();
 
     if (initialUrl.hashId) {
@@ -2552,6 +3355,15 @@
       if (!resolved && state.placesSharded) {
         state.pendingHashId = initialUrl.hashId;
         state.pendingHashPan = !initialUrl.at;
+        ensureGlobalSearchIndex().then((loaded) => {
+          if (loaded && state.pendingHashId) {
+            const hid = state.pendingHashId;
+            const pan = state.pendingHashPan;
+            if (resolveInitialHash(hid, pan)) {
+              state.pendingHashId = null;
+            }
+          }
+        });
       }
     }
   }

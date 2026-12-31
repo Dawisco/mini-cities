@@ -259,7 +259,13 @@ def _collect_upload_items(
     )
 
     # Phase 2b: Root compatibility mirrors uploaded AFTER city_meta.json
-    for manifest_name in ("styles.json", "places.json", "search_index.json", "traffic_manifest.json"):
+    for manifest_name in (
+        "styles.json",
+        "places.json",
+        "search_index.json",
+        "traffic_manifest.json",
+        "transit_static.json",
+    ):
         add_file(
             city_dir / manifest_name,
             manifest_name,
@@ -272,6 +278,28 @@ def _collect_upload_items(
 
     items.sort(key=lambda it: (it.phase, it.phase_order, it.r2_key))
     return items
+
+
+def _collect_transit_only_items(city_id: str) -> list[UploadItem]:
+    """Collect only {city}/transit_static.json for standalone GTFS refreshes."""
+    city_dir = REPO_ROOT / "output" / "tiles" / city_id
+    transit_path = city_dir / "transit_static.json"
+    if not transit_path.is_file():
+        raise FileNotFoundError(
+            f"Static transit file missing: {transit_path}. Run engine/acquisition/sync_marta_gtfs.py first."
+        )
+    return [
+        UploadItem(
+            local_path=transit_path,
+            r2_key=f"{city_id}/transit_static.json",
+            content_type="application/json; charset=utf-8",
+            cache_control="public, max-age=300",
+            phase=2,
+            size_bytes=transit_path.stat().st_size,
+            immutable=False,
+            phase_order=0,
+        )
+    ]
 
 
 class _ProgressPrinter:
@@ -687,7 +715,59 @@ def main() -> None:
         action="store_true",
         help="Ensure R2 bucket lifecycle rule aborts incomplete multipart uploads after 7 days (requires admin token)",
     )
+    parser.add_argument(
+        "--transit-only",
+        action="store_true",
+        help="Publish only output/tiles/<city-id>/transit_static.json without packing PMTiles or pruning",
+    )
     args = parser.parse_args()
+
+    env_file = _load_env_file()
+    bucket = args.bucket.strip() or _get_env("R2_BUCKET", env_file, DEFAULT_BUCKET)
+
+    if args.transit_only:
+        items = _collect_transit_only_items(args.city_id)
+        total_bytes = sum(it.size_bytes for it in items)
+        print(f"Transit-only publish plan for '{args.city_id}' -> r2://{bucket}/")
+        for it in items:
+            print(
+                f"  [P{it.phase}] {it.r2_key:<68} {_format_mb(it.size_bytes):>10}  {it.content_type:<32}  {it.cache_control}"
+            )
+        print(f"Total: {len(items)} file(s), {_format_mb(total_bytes)}")
+        if args.dry_run:
+            print("DRY RUN: No files uploaded.")
+            return
+
+        account_id = _get_env("R2_ACCOUNT_ID", env_file)
+        access_key = _get_env("R2_ACCESS_KEY_ID", env_file)
+        secret_key = _get_env("R2_SECRET_ACCESS_KEY", env_file)
+        missing = [
+            name
+            for name, val in (
+                ("R2_ACCOUNT_ID", account_id),
+                ("R2_ACCESS_KEY_ID", access_key),
+                ("R2_SECRET_ACCESS_KEY", secret_key),
+            )
+            if not val
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Missing required R2 credentials in environment or Tiny World/.env: {', '.join(missing)}"
+            )
+        _upload_items(
+            items=items,
+            bucket=bucket,
+            account_id=account_id,
+            access_key=access_key,
+            secret_key=secret_key,
+            city_id=args.city_id,
+            style=args.style,
+            active_pmtiles_key="",
+            active_release_id="",
+            prune_old=False,
+            ensure_lifecycle=False,
+        )
+        return
 
     city_dir = REPO_ROOT / "output" / "tiles" / args.city_id
     meta_path = city_dir / "city_meta.json"
@@ -701,9 +781,6 @@ def main() -> None:
 
     pmtiles_path = city_dir / f"{args.style}.{tiles_version}.pmtiles"
     needs_pack = args.repack or (not args.skip_pack and not pmtiles_path.is_file())
-
-    env_file = _load_env_file()
-    bucket = args.bucket.strip() or _get_env("R2_BUCKET", env_file, DEFAULT_BUCKET)
 
     if args.dry_run:
         if needs_pack:

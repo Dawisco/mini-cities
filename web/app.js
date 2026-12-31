@@ -2778,19 +2778,25 @@
       throw new Error("No ready cities configured in cities.json");
     }
 
-    const initTransitCfg = state.activeCity && state.activeCity.transit;
-    const initTransitEnabled = Boolean(initTransitCfg && typeof initTransitCfg === "object" && initTransitCfg.enabled !== false);
-    const routesUrl = initTransitEnabled && typeof initTransitCfg.routesUrl === "string" && initTransitCfg.routesUrl.trim()
-      ? `${initTransitCfg.routesUrl.trim()}?v=${encodeURIComponent(getAssetVersion())}`
-      : null;
-
     const base = resolveTileBaseUrl(state.activeCity);
     state.activeBaseUrl = base;
-    const [cityMeta, highwaysData, routesData] = await Promise.all([
+    const initTransitCfg = state.activeCity && state.activeCity.transit;
+    const initTransitEnabled = Boolean(initTransitCfg && typeof initTransitCfg === "object" && initTransitCfg.enabled !== false);
+    const assetVer = encodeURIComponent(getAssetVersion());
+    const transitStaticUrl = initTransitEnabled
+      ? (typeof initTransitCfg.staticFile === "string" && initTransitCfg.staticFile.trim()
+          ? `${base}/${initTransitCfg.staticFile.trim().replace(/^\/+/, "")}?v=${assetVer}`
+          : (typeof initTransitCfg.routesUrl === "string" && initTransitCfg.routesUrl.trim()
+              ? `${initTransitCfg.routesUrl.trim()}?v=${assetVer}`
+              : null))
+      : null;
+
+    const [cityMeta, highwaysData, transitStaticData] = await Promise.all([
       fetchJson(`${base}/city_meta.json`),
-      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${encodeURIComponent(getAssetVersion())}`).catch(() => null),
-      routesUrl ? fetchJson(routesUrl).catch(() => null) : Promise.resolve(null)
+      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${assetVer}`).catch(() => null),
+      transitStaticUrl ? fetchJson(transitStaticUrl).catch(() => null) : Promise.resolve(null)
     ]);
+    const routesData = transitStaticData;
 
     const assetsBase = resolveAssetsBaseUrl(base, cityMeta);
     state.activeAssetsBaseUrl = assetsBase;
@@ -3184,8 +3190,10 @@
         cityMeta,
         projector: state.geoProjector,
         baseUrl: assetsBase,
+        tileBaseUrl: base,
         cityId: state.activeCity.id,
         transitConfig: transitCfg,
+        transitStatic: transitStaticData,
         sharedAssets,
         enabled: state.showTransit,
         onUpdate(stats) {

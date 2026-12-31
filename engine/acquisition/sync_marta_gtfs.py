@@ -1,10 +1,11 @@
 """Download and compile MARTA's official static GTFS feed into compact web JSON.
 
 Produces:
-  - web/data/marta_routes.json : route metadata, stop_id -> name lookup, and full-metro
-                                 MARTA rail corridors (RED, GOLD, BLUE, GREEN)
-  - web/data/marta_shapes.json : Douglas-Peucker simplified polylines per route_id and
-                                 rail line for live route highlighting in web/transit.js
+  - output/tiles/<city_id>/transit_static.json : combined route metadata, stop_id -> name
+                                                 lookup, full-metro MARTA rail corridors
+                                                 (RED, GOLD, BLUE, GREEN), and simplified
+                                                 polylines for live route highlighting in
+                                                 web/transit.js and server rail snapping.
 
 Zero third-party dependencies (Python stdlib only).
 """
@@ -35,8 +36,7 @@ from engine.io_utils import (
     write_cache_manifest,
 )
 DEFAULT_CACHE_ZIP = PROJECT_ROOT / "data" / "original" / "marta_gtfs" / "google_transit.zip"
-ROUTES_OUT = PROJECT_ROOT / "web" / "data" / "marta_routes.json"
-SHAPES_OUT = PROJECT_ROOT / "web" / "data" / "marta_shapes.json"
+DEFAULT_OUT_DIR = PROJECT_ROOT / "output" / "tiles"
 
 LINE_COLORS = {
     "RED": "#CE242B",
@@ -481,23 +481,63 @@ def build_marta_data(zip_path: Path, tol_deg: float = 0.00018) -> tuple[dict[str
     return routes_payload, shapes_payload
 
 
+def build_transit_static_payload(
+    routes_payload: dict[str, Any],
+    shapes_payload: dict[str, Any],
+    city_id: str = "atlanta",
+) -> dict[str, Any]:
+    """Combine routes/stops/corridors and simplified shapes into one R2-ready payload."""
+    return {
+        "version": 1,
+        "city_id": city_id,
+        "source": routes_payload.get("source", "MARTA Static GTFS"),
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "line_colors": routes_payload["line_colors"],
+        "routes": routes_payload["routes"],
+        "stops": routes_payload["stops"],
+        "rail_corridors": routes_payload["rail_corridors"],
+        "shapes": {
+            "routes": shapes_payload["routes"],
+            "rail": shapes_payload["rail"],
+        },
+    }
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sync MARTA static GTFS into Mini Cities web/data/*.json")
+    parser = argparse.ArgumentParser(
+        description="Sync MARTA static GTFS into output/tiles/<city_id>/transit_static.json"
+    )
     parser.add_argument("--refresh", action="store_true", help="Force re-download of google_transit.zip")
     parser.add_argument("--zip", type=Path, default=DEFAULT_CACHE_ZIP, help="Local cache path for google_transit.zip")
+    parser.add_argument("--city-id", default="atlanta", help="Target city ID under output/tiles/ (default: atlanta)")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional explicit output path (default: output/tiles/<city-id>/transit_static.json)",
+    )
     parser.add_argument("--tol", type=float, default=0.00018, help="Douglas-Peucker simplification tolerance in degrees")
     args = parser.parse_args()
 
     zip_path = _download_gtfs(args.zip, refresh=args.refresh)
     routes_payload, shapes_payload = build_marta_data(zip_path, tol_deg=args.tol)
+    static_payload = build_transit_static_payload(routes_payload, shapes_payload, city_id=args.city_id)
 
-    ROUTES_OUT.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(ROUTES_OUT, routes_payload, compact=True)
-    atomic_write_json(SHAPES_OUT, shapes_payload, compact=True)
+    out_path = args.out if args.out is not None else (DEFAULT_OUT_DIR / args.city_id / "transit_static.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(out_path, static_payload, compact=True)
 
+    size_kb = out_path.stat().st_size / 1024.0
     print(f"Synced MARTA static GTFS from {zip_path}")
-    print(f"  routes.json : {len(routes_payload['routes'])} routes, {len(routes_payload['stops'])} stops, {len(routes_payload['rail_corridors'])} rail corridors ({ROUTES_OUT.stat().st_size / 1024:.1f} KB)")
-    print(f"  shapes.json : {len(shapes_payload['routes'])} route shapes, {len(shapes_payload['rail'])} rail lines ({SHAPES_OUT.stat().st_size / 1024:.1f} KB)")
+    print(
+        f"  {out_path} : "
+        f"{len(static_payload['routes'])} routes, "
+        f"{len(static_payload['stops'])} stops, "
+        f"{len(static_payload['rail_corridors'])} rail corridors, "
+        f"{len(static_payload['shapes']['routes'])} route shapes, "
+        f"{len(static_payload['shapes']['rail'])} rail lines "
+        f"({size_kb:.1f} KB)"
+    )
 
 
 if __name__ == "__main__":

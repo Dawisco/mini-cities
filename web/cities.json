@@ -9,25 +9,25 @@
       "areaLabel": "Atlanta Inside the Perimeter",
       "aboutDescription": "An interactive isometric 3D city map of Atlanta Inside the Perimeter rendered in Blender from open GIS geometry, LiDAR terrain, and aerial imagery.",
       "flagshipIds": [
-        "mercedes-benz-stadium",
         "centennial-olympic-park",
+        "mercedes-benz-stadium",
         "georgia-aquarium",
         "bank-of-america-plaza",
         "piedmont-park",
         "ponce-city-market",
         "grant-park",
         "westside-park",
-        "tyler-perry-studios",
-        "east-lake-golf-club",
-        "constitution-lakes-dolls-head-trail",
-        "lenox-square",
         "emory-university",
         "decatur-square",
-        "chastain-park-golf-course",
-        "dekalb-peachtree-airport",
+        "lenox-square",
+        "tyler-perry-studios",
         "hartsfield-jackson-domestic-terminal",
-        "omni-hotel-the-battery",
+        "constitution-lakes-dolls-head-trail",
+        "east-lake-golf-club",
+        "dekalb-peachtree-airport",
+        "chastain-park-golf-course",
         "concourse-king-queen-v",
+        "omni-hotel-the-battery",
         "city-green-city-springs",
         "stone-mountain",
         "six-flags-over-georgia",
@@ -37,7 +37,10 @@
       "status": "ready",
       "baseUrl": "/tiles/atlanta",
       "prodBaseUrl": "https://tiles.minicities.net/atlanta",
-      "centerLatLon": [33.7705, -84.3885],
+      "centerLatLon": [
+        33.7705,
+        -84.3885
+      ],
       "groundMslM": 305,
       "transit": {
         "enabled": true,
@@ -49,9 +52,11 @@
         "streetcarLabel": "Atlanta Streetcar",
         "streetcarLoopLabel": "Downtown Loop",
         "feedLabel": "MARTA GTFS-Realtime",
-        "shapesUrl": "data/marta_shapes.json",
-        "routesUrl": "data/marta_routes.json",
-        "stationAcronyms": ["GWCC", "CNN"]
+        "staticFile": "transit_static.json",
+        "stationAcronyms": [
+          "GWCC",
+          "CNN"
+        ]
       }
     },
     {
@@ -62,7 +67,10 @@
       "aboutDescription": "An interactive isometric 3D city map of Pensacola, Florida rendered in Blender from open GIS geometry, coastal terrain, and aerial imagery.",
       "flagshipIds": [],
       "status": "coming_soon",
-      "centerLatLon": [30.4133, -87.2169],
+      "centerLatLon": [
+        30.4133,
+        -87.2169
+      ],
       "groundMslM": 10,
       "transit": null,
       "badge": "Coming soon"

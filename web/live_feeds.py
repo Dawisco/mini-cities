@@ -22,38 +22,61 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote
 from urllib.request import Request, urlopen
 
-CITIES: dict[str, dict[str, Any]] = {
-    "atlanta": {
-        "center": (33.7565, -84.3930),
-        # (min_lat, min_lon, max_lat, max_lon) covering full Atlanta ITP (I-285 + buffer)
-        "bbox": (33.6140, -84.5100, 33.9250, -84.2360),
-        "default_aircraft_radius_nm": 15,
-        "transit": {
-            "provider": "marta",
-            "source_label": "MARTA GTFS-RT",
-            "vehicles_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
-            "trip_updates_url": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
-            "routes_file": "data/marta_routes.json",
-            "shapes_file": "data/marta_shapes.json",
-            "rail": {
-                "url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
-                "api_key_env": "MARTA_API_KEY",
-                "gps_box": (33.4, -84.8, 34.2, -84.0),
-            },
-        },
-        "nws_user_agent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
-    },
-    "pensacola": {
-        "center": (30.4133, -87.2169),
-        "bbox": (30.3400, -87.3500, 30.5200, -87.0800),
-        "default_aircraft_radius_nm": 15,
-        "transit": None,
-        "nws_user_agent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
-    },
-}
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_WEB_ROOT = Path(__file__).resolve().parent
+_TILES_ROOT = (_REPO_ROOT / "output" / "tiles").resolve()
+_CITY_MANIFEST_PATH = _REPO_ROOT / "worker" / "cities_manifest.json"
+_DEFAULT_TILES_ORIGIN = "https://tiles.minicities.net"
+_DEFAULT_NWS_UA = "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
+
+
+def _load_cities_manifest() -> tuple[str, dict[str, dict[str, Any]]]:
+    """Load unified city config from worker/cities_manifest.json (synced from projects/cities.yaml)."""
+    raw = json.loads(_CITY_MANIFEST_PATH.read_text(encoding="utf-8"))
+    tiles_origin = str(raw.get("tilesOrigin") or _DEFAULT_TILES_ORIGIN).strip().rstrip("/")
+    default_ua = str(raw.get("nwsUserAgent") or _DEFAULT_NWS_UA).strip()
+    cities: dict[str, dict[str, Any]] = {}
+    for cid, entry in (raw.get("cities") or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        center_raw = entry.get("center") or (0.0, 0.0)
+        bbox_raw = entry.get("bbox") or (0.0, 0.0, 0.0, 0.0)
+        t_raw = entry.get("transit")
+        transit_cfg: dict[str, Any] | None = None
+        if isinstance(t_raw, dict) and t_raw.get("vehiclesUrl"):
+            rail_raw = t_raw.get("rail")
+            rail_cfg: dict[str, Any] | None = None
+            if isinstance(rail_raw, dict) and rail_raw.get("url"):
+                gps_box_raw = rail_raw.get("gpsBox")
+                rail_cfg = {
+                    "url": str(rail_raw["url"]).strip(),
+                    "api_key_env": str(rail_raw.get("apiKeyEnv") or "").strip(),
+                    "gps_box": tuple(float(x) for x in gps_box_raw) if isinstance(gps_box_raw, list) and len(gps_box_raw) == 4 else None,
+                }
+            transit_cfg = {
+                "provider": str(t_raw.get("provider") or "gtfs-rt").strip(),
+                "source_label": str(t_raw.get("sourceLabel") or "GTFS-RT").strip(),
+                "static_path": str(t_raw.get("staticPath") or f"{cid}/transit_static.json").strip().lstrip("/"),
+                "vehicles_url": str(t_raw["vehiclesUrl"]).strip(),
+                "trip_updates_url": str(t_raw.get("tripUpdatesUrl") or "").strip() or None,
+                "rail": rail_cfg,
+            }
+        cities[str(cid)] = {
+            "center": (float(center_raw[0]), float(center_raw[1])),
+            "bbox": (float(bbox_raw[0]), float(bbox_raw[1]), float(bbox_raw[2]), float(bbox_raw[3])),
+            "default_aircraft_radius_nm": int(entry.get("defaultAircraftRadiusNm") or 15),
+            "transit": transit_cfg,
+            "nws_user_agent": default_ua,
+        }
+    return tiles_origin, cities
+
+
+TILES_ORIGIN, CITIES = _load_cities_manifest()
 
 TRANSIT_TTL_S = 15.0
 TRANSIT_MAX_STALE_S = 300.0
+TRANSIT_STATIC_TTL_S = 3600.0
+TRANSIT_STATIC_MAX_STALE_S = 86400.0 * 7
 RAIL_TTL_S = 10.0
 AIRCRAFT_TTL_S = 30.0
 AIRCRAFT_UNAVAILABLE_TTL_S = 120.0
@@ -77,8 +100,7 @@ _KEY_LOCKS: dict[str, threading.Lock] = {}
 _ENV_LOCK = threading.Lock()
 _ENV_FILE_CACHE: dict[str, str] | None = None
 _TRANSIT_JSON_LOCK = threading.Lock()
-_TRANSIT_JSON_CACHE: dict[str, dict[str, Any]] = {}
-_WEB_ROOT = Path(__file__).resolve().parent
+_TRANSIT_JSON_CACHE: dict[str, tuple[int, dict[str, Any]]] = {}
 _ENV_CANDIDATES = (
     Path(__file__).resolve().parents[1] / ".env",
     Path(__file__).resolve().parents[1] / ".env.local",
@@ -168,21 +190,46 @@ def _get_env_secret(key: str) -> str:
     return _load_env_file_cache().get(key, "")
 
 
-def _load_transit_json(rel_path: str | None) -> dict[str, Any]:
-    if not rel_path:
+def _load_transit_static(city_id: str, transit_cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Load unified transit_static.json from local output/tiles/ (mtime-cached), falling back to R2."""
+    if not transit_cfg:
         return {}
-    with _TRANSIT_JSON_LOCK:
-        cached = _TRANSIT_JSON_CACHE.get(rel_path)
-        if cached is not None:
-            return cached
-        full_path = (_WEB_ROOT / rel_path).resolve()
+    static_path = str(transit_cfg.get("static_path") or f"{city_id}/transit_static.json").strip().lstrip("/")
+    full_path = (_TILES_ROOT / static_path).resolve()
+    try:
+        full_path.relative_to(_TILES_ROOT)
+    except ValueError:
+        return {}
+
+    if full_path.is_file():
         try:
-            full_path.relative_to(_WEB_ROOT.resolve())
+            mtime_ns = full_path.stat().st_mtime_ns
+            cache_key = str(full_path)
+            with _TRANSIT_JSON_LOCK:
+                cached = _TRANSIT_JSON_CACHE.get(cache_key)
+                if cached is not None and cached[0] == mtime_ns:
+                    return cached[1]
             loaded = json.loads(full_path.read_text(encoding="utf-8"))
-        except Exception:
-            loaded = {}
-        _TRANSIT_JSON_CACHE[rel_path] = loaded
-        return loaded
+            if isinstance(loaded, dict):
+                with _TRANSIT_JSON_LOCK:
+                    _TRANSIT_JSON_CACHE[cache_key] = (mtime_ns, loaded)
+                return loaded
+        except Exception as exc:
+            _log_proxy_error(f"transit_static.disk({city_id})", exc)
+            return {}
+
+    url = f"{TILES_ORIGIN}/{static_path}"
+    try:
+        data, _, _, _, _ = _cached_fetch(
+            f"transit_static:{city_id}",
+            TRANSIT_STATIC_TTL_S,
+            TRANSIT_STATIC_MAX_STALE_S,
+            lambda: _http_get_json(url, headers={"User-Agent": _DEFAULT_NWS_UA, "Accept": "application/json"}, timeout_s=8.0),
+        )
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        _log_proxy_error(f"transit_static.r2({city_id})", exc)
+        return {}
 
 
 def _prune_cache_locked() -> None:
@@ -903,8 +950,9 @@ def get_transit(city_id: str, scope: str = "bbox", demo_rail: bool = False) -> t
         f"transit:{city_id}", TRANSIT_TTL_S, TRANSIT_MAX_STALE_S, _fetch
     )
 
-    routes_lookup = _load_transit_json(transit_cfg.get("routes_file"))
-    route_shapes = _load_transit_json(transit_cfg.get("shapes_file"))
+    static_data = _load_transit_static(city_id, transit_cfg)
+    routes_lookup = static_data
+    route_shapes = static_data.get("shapes") if isinstance(static_data.get("shapes"), dict) else {}
     routes_map = routes_lookup.get("routes") or {}
     stops_map = routes_lookup.get("stops") or {}
 

@@ -267,6 +267,8 @@ class TestCemeteryCellScanner(unittest.TestCase):
 
 class TestWorkerAircraftProviders(unittest.TestCase):
     def test_aircraft_relay_api_key_and_offline_fallback(self) -> None:
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed in this environment")
         script = r"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -276,7 +278,7 @@ import { pathToFileURL } from "node:url";
 const workerSrcPath = path.resolve("worker/index.js");
 const rawSrc = fs.readFileSync(workerSrcPath, "utf8");
 const patched = rawSrc.replace(
-  /from\s+"(\.\.\/web\/data\/[^"]+\.json)"\s*;/g,
+  /from\s+"(\.[^"]+\.json)"\s*;/g,
   (_m, rel) => {
     const abs = path.resolve(path.dirname(workerSrcPath), rel);
     return `from ${JSON.stringify(pathToFileURL(abs).href)} with { type: "json" };`;

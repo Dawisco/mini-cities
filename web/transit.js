@@ -186,8 +186,10 @@
       cityMeta,
       projector,
       baseUrl,
+      tileBaseUrl = "",
       cityId,
       transitConfig = null,
+      transitStatic = null,
       sharedAssets = null,
       enabled = true,
       onUpdate = null,
@@ -1320,9 +1322,20 @@
     );
     const tv = encodeURIComponent((cityMeta && cityMeta.tiles_version) || v);
 
-    const shapesPromise = shapesUrl
-      ? fetchJson(`${shapesUrl}?v=${v}`).catch(() => null)
-      : Promise.resolve(null);
+    const shapesPromise =
+      transitStatic && typeof transitStatic === "object" && transitStatic.shapes
+        ? Promise.resolve(transitStatic.shapes)
+        : typeof tc.staticFile === "string" && tc.staticFile.trim()
+        ? fetchJson(
+            `${String(tileBaseUrl || baseUrl || "").replace(/\/+$/, "")}/${tc.staticFile
+              .trim()
+              .replace(/^\/+/, "")}?v=${v}`
+          )
+            .then((d) => (d && d.shapes ? d.shapes : null))
+            .catch(() => null)
+        : shapesUrl
+        ? fetchJson(`${shapesUrl}?v=${v}`).catch(() => null)
+        : Promise.resolve(null);
 
     const loadAssetsPromise = sharedAssets
       ? Promise.all([

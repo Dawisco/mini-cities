@@ -11,44 +11,20 @@
  * Heavy map assets (PMTiles, depth maps, traffic/places shards) live on R2 (tiles.minicities.net).
  */
 
-import martaRoutes from "../web/data/marta_routes.json";
-import martaShapes from "../web/data/marta_shapes.json";
+import cityManifest from "./cities_manifest.json";
 
-const TRANSIT_DATASETS = Object.assign(Object.create(null), {
-  atlanta: {
-    routes: martaRoutes,
-    shapes: martaShapes,
-  },
-});
+const CITIES = Object.assign(
+  Object.create(null),
+  (cityManifest && cityManifest.cities) || {}
+);
 
-const CITIES = Object.assign(Object.create(null), {
-  atlanta: {
-    center: [33.7565, -84.393],
-    // Full Atlanta ITP (I-285 + buffer) matching projects/atlanta_itp/itp.yaml
-    bbox: [33.614, -84.51, 33.925, -84.236],
-    defaultAircraftRadiusNm: 15,
-    transit: {
-      provider: "marta",
-      sourceLabel: "MARTA GTFS-RT",
-      vehiclesUrl:
-        "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
-      tripUpdatesUrl:
-        "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
-      rail: {
-        url: "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
-        apiKeyEnv: "MARTA_API_KEY",
-        // (minLat, minLon, maxLat, maxLon) sanity bounds for rail track-circuit GPS
-        gpsBox: [33.4, -84.8, 34.2, -84.0],
-      },
-    },
-  },
-  pensacola: {
-    center: [30.4133, -87.2169],
-    bbox: [30.34, -87.35, 30.52, -87.08],
-    defaultAircraftRadiusNm: 15,
-    transit: null,
-  },
-});
+const DEFAULT_TILES_ORIGIN = String(
+  (cityManifest && cityManifest.tilesOrigin) || "https://tiles.minicities.net"
+).replace(/\/+$/, "");
+
+const TRANSIT_STATIC_MEM = new Map();
+const TRANSIT_STATIC_MEM_TTL_MS = 300_000;
+const TRANSIT_STATIC_MEM_MAX = 16;
 
 const CITY_ID_RE = /^[a-z0-9-]{1,32}$/;
 
@@ -62,6 +38,8 @@ function getCityConfig(cityId) {
 const TTL = {
   transit: 15,
   transitNegative: 30,
+  transitStatic: 3600,
+  transitStaticNegative: 60,
   rail: 10,
   railNegative: 30,
   aircraft: 30,
@@ -73,6 +51,7 @@ const TTL = {
 
 const MAX_STALE = {
   transit: 300,
+  transitStatic: 86400 * 7,
   rail: 300,
   aircraft: 600,
   weather: 3600,
@@ -81,7 +60,10 @@ const MAX_STALE = {
 
 const MAX_UPSTREAM_BYTES = 5 * 1024 * 1024;
 
-const DEFAULT_NWS_UA = "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)";
+const DEFAULT_NWS_UA = String(
+  (cityManifest && cityManifest.nwsUserAgent) ||
+    "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
+);
 const DEFAULT_SITE_ORIGIN = "https://minicities.net";
 const CACHE_BASE = "https://cache.minicities.internal";
 
@@ -950,6 +932,48 @@ function interpolateRailTrains(railArrivals, routesData, shapesData, gpsBox) {
   return trains;
 }
 
+async function loadTransitStatic(ctx, env, cityId, transitCfg) {
+  const tilesOrigin = (
+    env && env.TILES_ORIGIN ? String(env.TILES_ORIGIN) : DEFAULT_TILES_ORIGIN
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const staticPath = String(
+    (transitCfg && transitCfg.staticPath) || `${cityId}/transit_static.json`
+  ).replace(/^\/+/, "");
+  const url = `${tilesOrigin}/${staticPath}`;
+  const memKey = `${cityId}:${url}`;
+  const nowMs = Date.now();
+  const memHit = TRANSIT_STATIC_MEM.get(memKey);
+  if (memHit && nowMs - memHit.fetchedAtMs < TRANSIT_STATIC_MEM_TTL_MS) {
+    TRANSIT_STATIC_MEM.delete(memKey);
+    TRANSIT_STATIC_MEM.set(memKey, memHit);
+    return memHit.payload;
+  }
+  try {
+    const res = await cachedFetch(
+      ctx,
+      `transit_static:${cityId}`,
+      TTL.transitStatic,
+      MAX_STALE.transitStatic,
+      () => fetchJson(url, { "User-Agent": DEFAULT_NWS_UA, Accept: "application/json" }, 8000),
+      { negTtlSec: TTL.transitStaticNegative }
+    );
+    if (res && res.payload && typeof res.payload === "object") {
+      if (TRANSIT_STATIC_MEM.size >= TRANSIT_STATIC_MEM_MAX) {
+        const oldestKey = TRANSIT_STATIC_MEM.keys().next().value;
+        TRANSIT_STATIC_MEM.delete(oldestKey);
+      }
+      TRANSIT_STATIC_MEM.set(memKey, { fetchedAtMs: nowMs, payload: res.payload });
+      return res.payload;
+    }
+    return null;
+  } catch (err) {
+    logError(`transitStatic(${cityId})`, err);
+    return null;
+  }
+}
+
 /* ---------------- Endpoint handlers ---------------- */
 
 async function handleTransit(ctx, env, cityId, scope) {
@@ -986,9 +1010,7 @@ async function handleTransit(ctx, env, cityId, scope) {
     ];
   }
 
-  const transitDataset = Object.hasOwn(TRANSIT_DATASETS, cityId) ? TRANSIT_DATASETS[cityId] : null;
-  const routesData = (transitDataset && transitDataset.routes) || null;
-  const shapesData = (transitDataset && transitDataset.shapes) || null;
+  const staticPromise = loadTransitStatic(ctx, env, cityId, transitCfg);
 
   const vehiclesPromise = cachedFetch(
     ctx,
@@ -1037,7 +1059,14 @@ async function handleTransit(ctx, env, cityId, scope) {
       })
     : Promise.resolve(null);
 
-  const [vRes, tuRes, railRes] = await Promise.all([vehiclesPromise, tripUpdatesPromise, railPromise]);
+  const [staticData, vRes, tuRes, railRes] = await Promise.all([
+    staticPromise,
+    vehiclesPromise,
+    tripUpdatesPromise,
+    railPromise,
+  ]);
+  const routesData = staticData || null;
+  const shapesData = (staticData && staticData.shapes) || null;
   let warning = vRes.warning;
 
   const routesMap = (routesData && routesData.routes) || {};

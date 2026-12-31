@@ -1,0 +1,53 @@
+brand: "Mini Cities"
+default_city: "atlanta"
+tiles_origin: "https://tiles.minicities.net"
+nws_user_agent: "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
+
+cities:
+  - id: "atlanta"
+    name: "Atlanta"
+    title: "Mini Cities: Atlanta"
+    area_label: "Atlanta Inside the Perimeter"
+    about_description: "An interactive isometric 3D city map of Atlanta Inside the Perimeter rendered in Blender from open GIS geometry, LiDAR terrain, and aerial imagery."
+    status: "ready"
+    project_config: "projects/atlanta_itp/itp.yaml"
+    landmarks_file: "projects/atlanta_itp/landmarks.json"
+    base_url: "/tiles/atlanta"
+    prod_base_url: "https://tiles.minicities.net/atlanta"
+    center_lat_lon: [33.7705, -84.3885]
+    api_center: [33.7565, -84.393]
+    ground_msl_m: 305
+    default_aircraft_radius_nm: 15
+    transit:
+      enabled: true
+      static_file: "transit_static.json"
+      agency: "MARTA"
+      summary_label: "MARTA buses, streetcar & rail"
+      bus_label: "MARTA Bus"
+      route_prefix: "MARTA Route"
+      rail_label: "MARTA Rail"
+      streetcar_label: "Atlanta Streetcar"
+      streetcar_loop_label: "Downtown Loop"
+      feed_label: "MARTA GTFS-Realtime"
+      station_acronyms: ["GWCC", "CNN"]
+      provider: "marta"
+      source_label: "MARTA GTFS-RT"
+      vehicles_url: "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb"
+      trip_updates_url: "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb"
+      rail:
+        url: "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata"
+        api_key_env: "MARTA_API_KEY"
+        gps_box: [33.4, -84.8, 34.2, -84.0]
+
+  - id: "pensacola"
+    name: "Pensacola"
+    title: "Mini Cities: Pensacola"
+    area_label: "Downtown Pensacola"
+    about_description: "An interactive isometric 3D city map of Pensacola, Florida rendered in Blender from open GIS geometry, coastal terrain, and aerial imagery."
+    status: "coming_soon"
+    badge: "Coming soon"
+    center_lat_lon: [30.4133, -87.2169]
+    bbox: [30.34, -87.35, 30.52, -87.08]
+    ground_msl_m: 10
+    default_aircraft_radius_nm: 15
+    transit: null

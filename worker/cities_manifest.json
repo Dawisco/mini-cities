@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "brand": "Mini Cities",
+  "defaultCity": "atlanta",
+  "tilesOrigin": "https://tiles.minicities.net",
+  "nwsUserAgent": "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)",
+  "cities": {
+    "atlanta": {
+      "id": "atlanta",
+      "name": "Atlanta",
+      "title": "Mini Cities: Atlanta",
+      "areaLabel": "Atlanta Inside the Perimeter",
+      "aboutDescription": "An interactive isometric 3D city map of Atlanta Inside the Perimeter rendered in Blender from open GIS geometry, LiDAR terrain, and aerial imagery.",
+      "status": "ready",
+      "center": [
+        33.7565,
+        -84.393
+      ],
+      "bbox": [
+        33.614,
+        -84.51,
+        33.925,
+        -84.236
+      ],
+      "defaultAircraftRadiusNm": 15,
+      "transit": {
+        "provider": "marta",
+        "sourceLabel": "MARTA GTFS-RT",
+        "staticPath": "atlanta/transit_static.json",
+        "vehiclesUrl": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb",
+        "tripUpdatesUrl": "https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/tripupdate/tripupdates.pb",
+        "rail": {
+          "url": "https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata",
+          "apiKeyEnv": "MARTA_API_KEY",
+          "gpsBox": [
+            33.4,
+            -84.8,
+            34.2,
+            -84.0
+          ]
+        }
+      }
+    },
+    "pensacola": {
+      "id": "pensacola",
+      "name": "Pensacola",
+      "title": "Mini Cities: Pensacola",
+      "areaLabel": "Downtown Pensacola",
+      "aboutDescription": "An interactive isometric 3D city map of Pensacola, Florida rendered in Blender from open GIS geometry, coastal terrain, and aerial imagery.",
+      "status": "coming_soon",
+      "center": [
+        30.4133,
+        -87.2169
+      ],
+      "bbox": [
+        30.34,
+        -87.35,
+        30.52,
+        -87.08
+      ],
+      "defaultAircraftRadiusNm": 15,
+      "transit": null
+    }
+  }
+}

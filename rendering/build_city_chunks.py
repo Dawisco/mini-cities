@@ -42,6 +42,7 @@ from rendering.build_city_tiles import (
     _verify_png,
     seed_stitch_manifest,
 )
+from rendering.build_traffic_layer import stitch_sector_calibrated_depths
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.projection import (
     DEFAULT_ATTRIBUTION,
@@ -271,6 +272,8 @@ def _stitch_cells(
     z_min_m: float,
     z_mean_rel: float,
     force_full: bool = False,
+    depth_stitch: bool = True,
+    depth_res: int = 1024,
 ) -> None:
     """Stream rendered cells into bottom-up Leaflet z/x/y JPEG pyramid (<20 MB RAM), depth pass & previews."""
     city_tiles_root = resolve_path(f"output/tiles/{city_id}")
@@ -498,6 +501,24 @@ def _stitch_cells(
     atomic_write_json(city_tiles_root / "places.json", places_payload, indent=2)
     overlay_summary = update_city_overlays(cfg, city_tiles_root, rendered_cells=list(cell_paths.keys()))
 
+    depth_refresh_line = ""
+    if depth_stitch and (city_tiles_root / "_depth" / "sectors").is_dir() and rendered_sectors:
+        depth_summary = stitch_sector_calibrated_depths(
+            cfg,
+            city_id,
+            sector_specs=rendered_sectors,
+            style=style,
+            depth_res=depth_res,
+            only_stale=True,
+            existing_only=True,
+            city_tiles_root=city_tiles_root,
+        )
+        if depth_summary["updated"]:
+            depth_refresh_line = (
+                f"Depth refresh:   {len(depth_summary['updated'])} stale sector(s) re-stitched "
+                f"in {depth_summary['elapsed_s']:.2f}s"
+            )
+
     tiles_mb = int(pyr["total_bytes"]) / (1024 * 1024)
     print(f"\n=== Stitched Chunked Tile Pyramid ({city_id} / {style}) ===")
     if pyr.get("mode") == "incremental":
@@ -512,6 +533,8 @@ def _stitch_cells(
         f"({total_tiles} {tile_ext.upper()}s, skipped={skipped_tiles}, z=0..{max_zoom}, {tiles_mb:.2f} MB)"
     )
     print(f"Overlays:        {len(projected_landmarks)} landmarks + {overlay_summary['clean_buildings']} buildings + {overlay_summary['major_roads']} roads")
+    if depth_refresh_line:
+        print(depth_refresh_line)
 
 
 def main() -> None:
@@ -535,6 +558,27 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="Skip cells whose verified PNG, depth, and ok log exist")
     parser.add_argument("--no-stitch", action="store_true", help="Render cells only without rebuilding Leaflet tiles")
     parser.add_argument("--stitch-only", action="store_true", help="Skip rendering and stitch existing cells")
+    parser.add_argument(
+        "--depth-only",
+        action="store_true",
+        help="Skip rendering and tile stitching; re-stitch calibrated sector depth PNGs only",
+    )
+    parser.add_argument(
+        "--only-stale",
+        action="store_true",
+        help="With --depth-only, skip sectors whose _depth_rg.png is already newer than all source depth PNGs",
+    )
+    parser.add_argument(
+        "--depth-res",
+        type=int,
+        default=1024,
+        help="Target calibrated sector depth PNG resolution for depth stitching (default: 1024)",
+    )
+    parser.add_argument(
+        "--no-depth-stitch",
+        action="store_true",
+        help="Disable automatic stale calibrated sector depth re-stitching during normal stitch runs",
+    )
     parser.add_argument(
         "--full-stitch",
         action="store_true",
@@ -606,6 +650,54 @@ def main() -> None:
         if sec_key not in sector_cfg_cache:
             sector_cfg_cache[sec_key] = resolve_sector_config(cfg, sec_key[0], sec_key[1])
         return sector_cfg_cache[sec_key]
+
+    if args.depth_only:
+        if args.no_stitch:
+            raise ValueError("--depth-only cannot be combined with --no-stitch")
+        if args.seed_stitch_manifest:
+            raise ValueError("--depth-only cannot be combined with --seed-stitch-manifest")
+        if args.cells_dir:
+            raise ValueError("--depth-only cannot be combined with --cells-dir")
+        if args.sector:
+            depth_sector_specs: list[str] | None = list(args.sector)
+        elif args.cells:
+            cell_set = target_cells or raw_cells
+            depth_sector_specs = sorted(
+                {sector_id_str(*cell_to_sector(tx, ty, sector_cells=sector_cells)) for tx, ty in cell_set}
+            )
+        else:
+            depth_sector_specs = None
+        summary = stitch_sector_calibrated_depths(
+            cfg,
+            args.city_id,
+            sector_specs=depth_sector_specs,
+            style=args.style,
+            depth_res=args.depth_res,
+            only_stale=args.only_stale,
+            dry_run=args.dry_run,
+        )
+        if args.dry_run:
+            stale_n = sum(1 for item in summary["dry_run_plan"] if item["stale"])
+            print(
+                f"=== Depth-Only Dry Run ({args.city_id} / {args.style}) ===\n"
+                f"Sectors planned: {len(summary['dry_run_plan'])} ({stale_n} stale), "
+                f"fresh_skipped={len(summary['skipped_fresh'])}, "
+                f"empty_skipped={len(summary['skipped_empty'])} ({summary['elapsed_s']:.2f}s)"
+            )
+            for item in summary["dry_run_plan"]:
+                print(
+                    f"  {item['sector_id']}: stale={item['stale']} "
+                    f"primary={item['primary_cells']} fallback={item['fallback_cells']} preserved={item['preserved_cells']}"
+                )
+        else:
+            print(
+                f"=== Depth-Only Stitch Complete ({args.city_id} / {args.style}) ===\n"
+                f"Updated:         {len(summary['updated'])} sector(s) "
+                f"(fresh_skipped={len(summary['skipped_fresh'])}, empty_skipped={len(summary['skipped_empty'])}) "
+                f"in {summary['elapsed_s']:.2f}s"
+            )
+        print(f"Total chunked pipeline wall time: {time.perf_counter() - t_all:.1f}s")
+        return
 
     if args.dry_run:
         full_px = grid_n * cell_px
@@ -825,6 +917,8 @@ def main() -> None:
             z_min_m=z_min_m,
             z_mean_rel=z_mean_rel,
             force_full=args.full_stitch,
+            depth_stitch=not args.no_depth_stitch,
+            depth_res=args.depth_res,
         )
 
     print(f"Total chunked pipeline wall time: {time.perf_counter() - t_all:.1f}s")

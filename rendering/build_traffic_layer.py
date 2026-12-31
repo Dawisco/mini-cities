@@ -7,9 +7,12 @@ from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import math
+import os
+import re
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -19,14 +22,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from engine import load_config, resolve_path
-from engine.io_utils import atomic_write_json
+from engine.io_utils import atomic_write_json, replace_with_retry
 from engine.sectors import (
     cell_clip_bbox_metric as _cell_clip_bbox_metric,
+    cell_to_sector,
     parse_sector_id,
     resolve_sector_config,
     sector_cell_coords,
     sector_id_str,
 )
+from rendering.build_city_tiles import _verify_png
 from rendering.common.blender_runner import run_blender_script
 from rendering.common.camera import (
     DEPTH_MAX_M,
@@ -573,6 +578,16 @@ def _build_and_prune_lane_graph(
     return kept_lanes, stats
 
 
+def _save_png_atomic(img: Image.Image, out_path: Path) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(f".{out_path.name}.tmp.{os.getpid()}")
+    try:
+        img.save(tmp_path, format="PNG")
+        replace_with_retry(tmp_path, out_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def _pack_depth_16_to_rg(depth16_path: Path, rg_out_path: Path) -> None:
     """Pack lossless uint16 PNG into opaque RGB PNG (R=high byte, G=low byte, B=0)."""
     with Image.open(depth16_path) as im:
@@ -581,8 +596,171 @@ def _pack_depth_16_to_rg(depth16_path: Path, rg_out_path: Path) -> None:
     rgb = np.zeros((h, w, 3), dtype=np.uint8)
     rgb[:, :, 0] = (arr16 >> 8).astype(np.uint8)
     rgb[:, :, 1] = (arr16 & 0xFF).astype(np.uint8)
-    rg_out_path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(rgb, mode="RGB").save(rg_out_path, format="PNG")
+    img_rg = Image.fromarray(rgb, mode="RGB")
+    try:
+        _save_png_atomic(img_rg, rg_out_path)
+    finally:
+        img_rg.close()
+
+
+_CELL_CAL_RE = re.compile(r"^cell_(\d+)_(\d+)_depth_cal\.png$")
+_SECTOR_DEPTH_RE = re.compile(r"^s_(\d+)_(\d+)_depth_16\.png$")
+
+
+def stitch_sector_calibrated_depths(
+    cfg: dict,
+    city_id: str,
+    sector_specs: list[str] | None = None,
+    *,
+    style: str = "ligne_claire",
+    depth_res: int = 1024,
+    only_stale: bool = False,
+    existing_only: bool = False,
+    dry_run: bool = False,
+    city_tiles_root: Path | None = None,
+) -> dict[str, Any]:
+    """Re-stitch calibrated sector depth PNGs from existing cell_*_depth_cal.png files (zero Blender)."""
+    t0 = time.perf_counter()
+    frame = get_chunk_frame(cfg)
+    grid_n = frame.grid_n
+    sector_cells = frame.sector_cells
+
+    tiles_root = city_tiles_root if city_tiles_root is not None else resolve_path(f"output/tiles/{city_id}")
+    cells_dir = tiles_root / "_cells" / style
+    depth_sec_dir = tiles_root / "_depth" / "sectors"
+    fallback_cal_dir = depth_sec_dir / "_cells_cal"
+
+    if sector_specs:
+        target_sectors = sorted({parse_sector_id(spec, cfg) for spec in sector_specs})
+    else:
+        discovered: set[tuple[int, int]] = set()
+        if cells_dir.is_dir():
+            for p in cells_dir.iterdir():
+                m = _CELL_CAL_RE.match(p.name)
+                if m:
+                    tx, ty = int(m.group(1)), int(m.group(2))
+                    if 0 <= tx < grid_n and 0 <= ty < grid_n:
+                        discovered.add(cell_to_sector(tx, ty, sector_cells=sector_cells))
+        if depth_sec_dir.is_dir():
+            for p in depth_sec_dir.iterdir():
+                m = _SECTOR_DEPTH_RE.match(p.name)
+                if m:
+                    discovered.add((int(m.group(1)), int(m.group(2))))
+        target_sectors = sorted(discovered)
+
+    updated: list[str] = []
+    skipped_fresh: list[str] = []
+    skipped_missing: list[str] = []
+    skipped_empty: list[str] = []
+    dry_run_plan: list[dict[str, Any]] = []
+
+    cell_res = max(64, depth_res // sector_cells)
+    master_px = sector_cells * cell_res
+
+    for sx, sy in target_sectors:
+        sid = sector_id_str(sx, sy)
+        depth_16_path = depth_sec_dir / f"{sid}_depth_16.png"
+        depth_rg_path = depth_sec_dir / f"{sid}_depth_rg.png"
+        if existing_only and not depth_rg_path.exists():
+            skipped_missing.append(sid)
+            continue
+
+        x0_cell = sx * sector_cells
+        y0_cell = sy * sector_cells
+        cells = sector_cell_coords(sx, sy, sector_cells=sector_cells, grid_n=grid_n)
+
+        has_both_outputs = depth_16_path.exists() and depth_rg_path.exists()
+        out_mtime_ns = depth_rg_path.stat().st_mtime_ns if has_both_outputs else -1
+
+        resolved_sources: list[tuple[int, int, Path, bool]] = []
+        is_stale = not has_both_outputs
+        primary_count = 0
+        fallback_count = 0
+        for tx, ty in cells:
+            primary_p = cells_dir / f"cell_{tx}_{ty}_depth_cal.png"
+            fallback_p = fallback_cal_dir / f"cal_{tx}_{ty}.png"
+            src_p: Path | None = None
+            is_primary = False
+            if primary_p.exists() and _verify_png(primary_p):
+                src_p = primary_p
+                is_primary = True
+                primary_count += 1
+            elif fallback_p.exists() and _verify_png(fallback_p):
+                src_p = fallback_p
+                fallback_count += 1
+            if src_p is not None:
+                resolved_sources.append((tx, ty, src_p, is_primary))
+                if not is_stale and src_p.stat().st_mtime_ns > out_mtime_ns:
+                    is_stale = True
+
+        if not resolved_sources and not depth_16_path.exists():
+            skipped_empty.append(sid)
+            continue
+
+        if only_stale and not is_stale:
+            skipped_fresh.append(sid)
+            continue
+
+        preserved_count = max(0, len(cells) - len(resolved_sources))
+        if dry_run:
+            dry_run_plan.append(
+                {
+                    "sector_id": sid,
+                    "stale": is_stale,
+                    "primary_cells": primary_count,
+                    "fallback_cells": fallback_count,
+                    "preserved_cells": preserved_count,
+                }
+            )
+            continue
+
+        if depth_16_path.exists() and _verify_png(depth_16_path):
+            with Image.open(depth_16_path) as existing_im:
+                base_16 = existing_im.convert("I;16") if existing_im.mode != "I;16" else existing_im.copy()
+            if base_16.size != (master_px, master_px):
+                master = base_16.resize((master_px, master_px), Image.Resampling.NEAREST)
+                base_16.close()
+            else:
+                master = base_16
+        else:
+            master = Image.new("I;16", (master_px, master_px), 0)
+
+        try:
+            for tx, ty, src_p, _is_primary in resolved_sources:
+                with Image.open(src_p) as cim:
+                    c16 = cim if cim.mode == "I;16" else cim.convert("I;16")
+                    try:
+                        if c16.size != (cell_res, cell_res):
+                            with c16.resize((cell_res, cell_res), Image.Resampling.NEAREST) as resized_c:
+                                master.paste(resized_c, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
+                        else:
+                            master.paste(c16, ((tx - x0_cell) * cell_res, (ty - y0_cell) * cell_res))
+                    finally:
+                        if c16 is not cim:
+                            c16.close()
+
+            if master.width != depth_res or master.height != depth_res:
+                final_im = master.resize((depth_res, depth_res), Image.Resampling.NEAREST)
+                try:
+                    _save_png_atomic(final_im, depth_16_path)
+                finally:
+                    final_im.close()
+            else:
+                _save_png_atomic(master, depth_16_path)
+        finally:
+            master.close()
+
+        _pack_depth_16_to_rg(depth_16_path, depth_rg_path)
+        updated.append(sid)
+
+    return {
+        "updated": updated,
+        "skipped_fresh": skipped_fresh,
+        "skipped_missing": skipped_missing,
+        "skipped_empty": skipped_empty,
+        "dry_run_plan": dry_run_plan,
+        "elapsed_s": round(time.perf_counter() - t0, 3),
+    }
 
 
 def _run_blender_calibrated_depth(
@@ -1335,10 +1513,54 @@ def main() -> None:
     parser.add_argument("--style", default="ligne_claire")
     parser.add_argument("--depth-res", type=int, default=1024)
     parser.add_argument("--skip-depth", action="store_true")
+    parser.add_argument(
+        "--depth-only",
+        action="store_true",
+        help="Re-stitch calibrated sector depth PNGs from existing cell_*_depth_cal.png without Blender or traffic graph rebuild",
+    )
+    parser.add_argument(
+        "--only-stale",
+        action="store_true",
+        help="With --depth-only, skip sectors whose _depth_rg.png is newer than all source depth PNGs",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="With --depth-only, print plan without writing PNGs")
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--sector", nargs="*", default=[], help="Optional sector IDs (e.g. s_3_4) for chunked R11+W6 mode")
     parser.add_argument("--workers", type=int, default=3)
     args = parser.parse_args()
+    if args.depth_only:
+        cfg = load_config(args.config)
+        summary = stitch_sector_calibrated_depths(
+            cfg,
+            args.city_id,
+            sector_specs=args.sector or None,
+            style=args.style,
+            depth_res=args.depth_res,
+            only_stale=args.only_stale,
+            dry_run=args.dry_run,
+        )
+        if args.dry_run:
+            stale_n = sum(1 for item in summary["dry_run_plan"] if item["stale"])
+            print(
+                f"[DEPTH-ONLY DRY RUN] {len(summary['dry_run_plan'])} sector(s) would be re-stitched "
+                f"({stale_n} stale), fresh_skipped={len(summary['skipped_fresh'])}, "
+                f"empty_skipped={len(summary['skipped_empty'])} in {summary['elapsed_s']:.2f}s",
+                flush=True,
+            )
+            for item in summary["dry_run_plan"]:
+                print(
+                    f"  {item['sector_id']}: stale={item['stale']} "
+                    f"primary={item['primary_cells']} fallback={item['fallback_cells']} preserved={item['preserved_cells']}",
+                    flush=True,
+                )
+        else:
+            print(
+                f"[DEPTH-ONLY OK] updated={len(summary['updated'])} sector(s), "
+                f"fresh_skipped={len(summary['skipped_fresh'])}, "
+                f"empty_skipped={len(summary['skipped_empty'])} in {summary['elapsed_s']:.2f}s",
+                flush=True,
+            )
+        return
     if args.sector:
         build_sector_traffic_layers(
             config_path=args.config,

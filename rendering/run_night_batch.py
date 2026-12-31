@@ -24,7 +24,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from engine import load_config, resolve_path
 from engine.io_utils import atomic_write_json, replace_with_retry
-from engine.sectors import filter_cells_by_mask, load_mask_polygon_metric, parse_sector_id, sector_cell_coords
+from engine.sectors import (
+    cell_to_sector,
+    filter_cells_by_mask,
+    load_mask_polygon_metric,
+    parse_sector_id,
+    sector_cell_coords,
+    sector_id_str,
+)
 from rendering.build_city_chunks import _cell_is_complete
 from rendering.common.blender_runner import terminate_blender_by_substring
 from rendering.common.projection import get_chunk_frame
@@ -445,6 +452,32 @@ def _resolve_job_cells(job: dict, cfg: dict) -> list[str]:
     return [f"{tx},{ty}" for tx, ty in active]
 
 
+def _resolve_job_depth_sectors(job: dict, jcells: list[str], cfg: dict) -> list[str]:
+    explicit = job.get("depth_sectors")
+    if explicit:
+        return [str(s).strip() for s in explicit if str(s).strip()]
+    traffic_secs = job.get("traffic_sectors")
+    if traffic_secs:
+        return [str(s).strip() for s in traffic_secs if str(s).strip()]
+    if not jcells:
+        return []
+    frame = get_chunk_frame(cfg)
+    seen: set[str] = set()
+    for c in jcells:
+        tx_s, ty_s = c.split(",")
+        sx, sy = cell_to_sector(int(tx_s), int(ty_s), sector_cells=frame.sector_cells)
+        seen.add(sector_id_str(sx, sy))
+    return sorted(seen)
+
+
+def _job_wants_depth_only(job: dict) -> bool:
+    if job.get("rebuild_traffic"):
+        return False
+    if "rebuild_depth" in job or "depth_only" in job:
+        return bool(job.get("rebuild_depth") or job.get("depth_only"))
+    return job.get("mode", "resume") == "rerender"
+
+
 def _kill_process_tree(pid: int) -> None:
     if pid <= 0:
         return
@@ -642,9 +675,13 @@ def main() -> None:
                     c for c in jcells
                     if c not in done_set and not _cell_all_verified(cells_dir, c)
                 ]
+            d_sectors = _resolve_job_depth_sectors(job, jcells, cfg)
+            wants_depth = _job_wants_depth_only(job)
             print(
                 f"  Job {jid} (mode={mode}): {len(pending)}/{len(jcells)} pending | "
-                f"auto_stitch={bool(job.get('auto_stitch'))} | rebuild_traffic={bool(job.get('rebuild_traffic'))}"
+                f"auto_stitch={bool(job.get('auto_stitch'))} | "
+                f"rebuild_depth={wants_depth} ({len(d_sectors)} sec) | "
+                f"rebuild_traffic={bool(job.get('rebuild_traffic'))}"
             )
         return
 
@@ -682,6 +719,7 @@ def main() -> None:
                     "status": "in_progress",
                     "completed_cells": [],
                     "stitched": False,
+                    "depth_built": False,
                     "traffic_built": False,
                     "updated_at": datetime.now().isoformat(timespec="seconds"),
                 },
@@ -876,6 +914,40 @@ def main() -> None:
                 jstate["stitched"] = True
                 jstate["updated_at"] = datetime.now().isoformat(timespec="seconds")
                 _save_state(state_path, state)
+
+            if _job_wants_depth_only(job) and not jstate.get("depth_built"):
+                d_sectors = _resolve_job_depth_sectors(job, jcells, cfg)
+                if d_sectors:
+                    if cutoff_dt is not None and datetime.now() >= cutoff_dt:
+                        log_fn("Cutoff reached before rebuild_depth — pausing cleanly until next night.")
+                        return
+                    depth_cmd = [
+                        sys.executable,
+                        "-u",
+                        chunk_script,
+                        "--config", config_rel,
+                        "--city-id", city_id,
+                        "--style", style,
+                        "--depth-only",
+                        "--sector", *d_sectors,
+                    ]
+                    rc, cutoff_hit = _run_subprocess(
+                        depth_cmd,
+                        f"job={jid} rebuild_depth ({len(d_sectors)} sector(s))",
+                        log_path=log_path,
+                        log_fn=log_fn,
+                        step_timeout_s=min(stitch_timeout_s, 600),
+                        cutoff_dt=cutoff_dt,
+                    )
+                    if cutoff_hit:
+                        log_fn("Cutoff reached during rebuild_depth — pausing cleanly until next night.")
+                        return
+                    if rc != 0:
+                        log_fn(f"ERROR: rebuild_depth failed for job '{jid}' (rc={rc}).")
+                        raise SystemExit(rc)
+                    jstate["depth_built"] = True
+                    jstate["updated_at"] = datetime.now().isoformat(timespec="seconds")
+                    _save_state(state_path, state)
 
             t_sectors = job.get("traffic_sectors") or []
             if job.get("rebuild_traffic") and not jstate.get("traffic_built") and t_sectors:

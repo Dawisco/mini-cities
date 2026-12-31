@@ -1426,9 +1426,19 @@
       const el = marker.getElement();
       if (!el) return;
       const pill = el.querySelector(".tw-station-pill");
-      if (pill) {
-        pill.classList.toggle("is-selected", isSelected);
-      }
+      if (!pill) return;
+      pill.classList.toggle("is-selected", isSelected);
+      const angleDeg = Number.isFinite(item.angleDeg) ? item.angleDeg : 0;
+      pill.style.setProperty("--station-angle", `${angleDeg}deg`);
+      const dots = pill.querySelectorAll(".tw-station-dot");
+      dots.forEach((dot, idx) => {
+        const ln = dot.getAttribute("data-line") || (item.lines && item.lines[idx]) || "";
+        const color =
+          (item.lineColorMap && item.lineColorMap[ln]) ||
+          (item.lineColors && item.lineColors[idx]) ||
+          "#38bdf8";
+        dot.style.backgroundColor = color;
+      });
     });
   }
 
@@ -1458,6 +1468,163 @@
 
   function boxesOverlap(a, b) {
     return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  }
+
+  function getStationPillBox(st, sx, sy, pad) {
+    const dotsW = Math.max(1, st.lines.length) * 8.5;
+    const ugW = st.underground ? 17 : 0;
+    const w = measureLabelWidthPx(st.shortName, '600 11px "Inter", sans-serif') + dotsW + ugW + 20;
+    const h = 22;
+    const angleDeg = Number.isFinite(st.angleDeg) ? st.angleDeg : 0;
+    let boxW = w;
+    let boxH = h;
+    if (angleDeg) {
+      const rad = (angleDeg * Math.PI) / 180;
+      const c = Math.abs(Math.cos(rad));
+      const s = Math.abs(Math.sin(rad));
+      boxW = w * c + h * s;
+      boxH = w * s + h * c;
+    }
+    const p = typeof pad === "number" ? pad : 3;
+    return [sx - boxW * 0.5 - p, sy - boxH * 0.5 - p, sx + boxW * 0.5 + p, sy + boxH * 0.5 + p];
+  }
+
+  function foldStationAngleDeg(deg) {
+    return ((((deg + 90) % 180) + 180) % 180) - 90;
+  }
+
+  function sampleProjectedPolyline(poly, s) {
+    const { pts, cum, total } = poly;
+    if (s <= 0) return pts[0];
+    if (s >= total) return pts[pts.length - 1];
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= s) lo = mid;
+      else hi = mid;
+    }
+    const segLen = cum[lo + 1] - cum[lo];
+    const t = segLen > 0 ? (s - cum[lo]) / segLen : 0;
+    return [
+      pts[lo][0] + (pts[lo + 1][0] - pts[lo][0]) * t,
+      pts[lo][1] + (pts[lo + 1][1] - pts[lo][1]) * t
+    ];
+  }
+
+  function computeStationAngles(stations, routesData, projector) {
+    if (!Array.isArray(stations) || !stations.length) return;
+    stations.forEach((st) => {
+      st.angleDeg = 0;
+    });
+    const shapeSets = routesData && routesData.shapes && routesData.shapes.rail;
+    if (!shapeSets || !projector) return;
+
+    let pxPerM = 3.464;
+    if (typeof projector.relToCanvas === "function") {
+      const p0 = projector.relToCanvas(0, 0, 0);
+      const p1 = projector.relToCanvas(1000, 0, 0);
+      const d = Math.hypot(p1.px - p0.px, p1.py - p0.py) / 1000;
+      if (Number.isFinite(d) && d > 0) pxPerM = d;
+    }
+    const maxDistancePx = 250 * pxPerM;
+    const halfWindowPx = 150 * pxPerM;
+
+    const projectedByLine = new Map();
+    Object.keys(shapeSets).forEach((lineKey) => {
+      const rawPolys = shapeSets[lineKey];
+      if (!Array.isArray(rawPolys)) return;
+      const polys = [];
+      for (let pIdx = 0; pIdx < rawPolys.length; pIdx++) {
+        const rawPoly = rawPolys[pIdx];
+        if (!Array.isArray(rawPoly) || rawPoly.length < 2) continue;
+        const pts = [];
+        for (let i = 0; i < rawPoly.length; i++) {
+          const pair = rawPoly[i];
+          if (!Array.isArray(pair) || pair.length < 2) continue;
+          const pr = projector.projectLatLon(pair[0], pair[1]);
+          if (!pr || !Number.isFinite(pr.px) || !Number.isFinite(pr.py)) continue;
+          pts.push([pr.px, pr.py]);
+        }
+        if (pts.length < 2) continue;
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        }
+        polys.push({ pts, cum, total: cum[cum.length - 1] });
+      }
+      if (polys.length) projectedByLine.set(String(lineKey).toUpperCase(), polys);
+    });
+
+    const explicitHorizontal = new Set(["FIVE POINTS"]);
+    stations.forEach((st) => {
+      if (explicitHorizontal.has(normalizeMatchName(st.name))) {
+        st.angleDeg = 0;
+        return;
+      }
+      const angles = [];
+      (st.lines || []).forEach((ln) => {
+        const polys = projectedByLine.get(String(ln).toUpperCase());
+        if (!polys) return;
+        let best = null;
+        for (let p = 0; p < polys.length; p++) {
+          const poly = polys[p];
+          const pts = poly.pts;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const ax = pts[i][0];
+            const ay = pts[i][1];
+            const bx = pts[i + 1][0];
+            const by = pts[i + 1][1];
+            const vx = bx - ax;
+            const vy = by - ay;
+            const wx = st.px - ax;
+            const wy = st.py - ay;
+            const l2 = vx * vx + vy * vy;
+            const t = l2 > 0 ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / l2)) : 0;
+            const qx = ax + vx * t;
+            const qy = ay + vy * t;
+            const dist = Math.hypot(st.px - qx, st.py - qy);
+            if (!best || dist < best.dist) {
+              best = { dist, poly, s: poly.cum[i] + (poly.cum[i + 1] - poly.cum[i]) * t };
+            }
+          }
+        }
+        if (!best || best.dist > maxDistancePx) return;
+        const a = sampleProjectedPolyline(best.poly, best.s - halfWindowPx);
+        const b = sampleProjectedPolyline(best.poly, best.s + halfWindowPx);
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        if (Math.hypot(dx, dy) < 1e-3) return;
+        angles.push(foldStationAngleDeg((Math.atan2(dy, dx) * 180) / Math.PI));
+      });
+      if (!angles.length) {
+        st.angleDeg = 0;
+        return;
+      }
+      let hasConflict = false;
+      for (let i = 0; i < angles.length && !hasConflict; i++) {
+        for (let j = i + 1; j < angles.length; j++) {
+          if (Math.abs(foldStationAngleDeg(angles[i] - angles[j])) > 30) {
+            hasConflict = true;
+            break;
+          }
+        }
+      }
+      if (hasConflict) {
+        st.angleDeg = 0;
+        return;
+      }
+      let sinSum = 0;
+      let cosSum = 0;
+      angles.forEach((a) => {
+        const doubledRad = (a * Math.PI) / 90;
+        sinSum += Math.sin(doubledRad);
+        cosSum += Math.cos(doubledRad);
+      });
+      let avg = foldStationAngleDeg((Math.atan2(sinSum, cosSum) * 90) / Math.PI);
+      if (avg <= -60) avg += 180;
+      st.angleDeg = Math.round(avg * 10) / 10;
+    });
   }
 
   function normalizeMatchName(raw) {
@@ -1530,10 +1697,8 @@
       if (st) {
         const sx = st.px * scaleZ;
         const sy = st.py * scaleZ;
-        const dotsW = Math.max(1, st.lines.length) * 8.5;
-        const ugW = st.underground ? 17 : 0;
-        const w = measureLabelWidthPx(st.shortName, '600 11px "Inter", sans-serif') + dotsW + ugW + 20;
-        tryPlaceBox([sx - w * 0.5 - 3, sy - 14, sx + w * 0.5 + 3, sy + 14], true);
+        const box = getStationPillBox(st, sx, sy, 3);
+        tryPlaceBox(box, true);
         desiredStations.set(st.id, st);
         pointAnchors.push({ px: st.px, py: st.py, norm: normalizeMatchName(st.name) });
       }
@@ -1612,11 +1777,7 @@
         const st = stCandidates[i];
         const sx = st.px * scaleZ;
         const sy = st.py * scaleZ;
-        const dotsW = Math.max(1, st.lines.length) * 8.5;
-        const ugW = st.underground ? 17 : 0;
-        const w = measureLabelWidthPx(st.shortName, '600 11px "Inter", sans-serif') + dotsW + ugW + 20;
-        const h = 22;
-        const box = [sx - w * 0.5 - 3, sy - h * 0.5 - 3, sx + w * 0.5 + 3, sy + h * 0.5 + 3];
+        const box = getStationPillBox(st, sx, sy, 3);
         if (!tryPlaceBox(box, false)) continue;
         desiredStations.set(st.id, st);
         pointAnchors.push({ px: st.px, py: st.py, norm: normalizeMatchName(st.name) });
@@ -1688,7 +1849,10 @@
     syncMarkerGroup(state.railStationMarkers, desiredStations, (st) => {
       const isSelected = activeId === st.id;
       const dotsHtml = st.lines
-        .map((ln, idx) => `<span class="tw-station-dot" style="background:${escapeHtml(st.lineColors[idx] || "#38bdf8")}"></span>`)
+        .map((ln) => {
+          const lineName = ln ? `${ln.charAt(0)}${ln.slice(1).toLowerCase()} Line` : "Line";
+          return `<span class="tw-station-dot" data-line="${escapeHtml(ln)}" title="${escapeHtml(lineName)}"></span>`;
+        })
         .join("");
       const ugHtml = st.underground ? `<span class="tw-station-ug" title="Underground station">U</span>` : "";
       const icon = L.divIcon({
@@ -3325,6 +3489,7 @@
           }
         }
       });
+      computeStationAngles(stationArr, routesData, state.geoProjector);
       state.railStations = stationArr;
     }
 

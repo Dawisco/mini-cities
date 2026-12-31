@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -61,19 +62,22 @@ class TestCleanUrlsAndSeo(unittest.TestCase):
 
     def test_frontend_root_absolute_paths_and_dynamic_about(self) -> None:
         html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('content="6.2"', html)
+        ver_match = re.search(r'<meta name="minicities-asset-version" content="([^"]+)">', html)
+        self.assertIsNotNone(ver_match, "Missing minicities-asset-version meta tag")
+        ver = ver_match.group(1)
+        self.assertIn(f'content="{ver}"', html)
         self.assertIn('id="about-live-feeds"', html)
         self.assertIn("Loading map…", html)
         for asset in (
-            'href="/style.css?v=6.2"',
-            'href="/favicon.png?v=6.2"',
-            'href="/apple-touch-icon.png?v=6.2"',
-            'src="/geo.js?v=6.2"',
-            'src="/traffic.js?v=6.2"',
-            'src="/transit.js?v=6.2"',
-            'src="/aircraft.js?v=6.2"',
-            'src="/weather.js?v=6.2"',
-            'src="/app.js?v=6.2"',
+            f'href="/style.css?v={ver}"',
+            f'href="/favicon.png?v={ver}"',
+            f'href="/apple-touch-icon.png?v={ver}"',
+            f'src="/geo.js?v={ver}"',
+            f'src="/traffic.js?v={ver}"',
+            f'src="/transit.js?v={ver}"',
+            f'src="/aircraft.js?v={ver}"',
+            f'src="/weather.js?v={ver}"',
+            f'src="/app.js?v={ver}"',
         ):
             self.assertIn(asset, html, f"Expected root-absolute asset {asset}")
 

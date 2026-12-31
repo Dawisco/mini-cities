@@ -838,8 +838,8 @@
         })
       : Promise.all([
           fetchJson(`${baseUrl}/traffic.json?v=${tv}`),
-          fetchJson(`sprites/vehicles_meta.json?v=${v}`),
-          loadImage(`sprites/vehicles_sheet.png?v=${v}`)
+          fetchJson(`/sprites/vehicles_meta.json?v=${v}`),
+          loadImage(`/sprites/vehicles_sheet.png?v=${v}`)
         ]).then(async ([tData, sMeta, sheetImg]) => {
           const depthImg = await loadImage(`${baseUrl}/${tData.depth_map}?v=${tv}`);
           return {

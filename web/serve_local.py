@@ -21,7 +21,7 @@ TILES_ROOT = (PROJECT_ROOT / "output" / "tiles").resolve()
 if str(WEB_ROOT) not in sys.path:
     sys.path.insert(0, str(WEB_ROOT))
 
-from live_feeds import handle_api_request  # noqa: E402
+from live_feeds import CITIES, handle_api_request  # noqa: E402
 
 CSP_HEADER = (
     "default-src 'self'; "
@@ -207,10 +207,31 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
 
+    def _handle_clean_city_route(self, send_body: bool) -> bool:
+        split = urlsplit(self.path)
+        raw_path = split.path
+        if not raw_path.startswith("/") or raw_path == "/":
+            return False
+        stripped = raw_path.strip("/")
+        if "/" in stripped or stripped.lower() not in CITIES:
+            return False
+        city_slug = stripped.lower()
+        if raw_path.endswith("/"):
+            location = f"/{city_slug}" + (f"?{split.query}" if split.query else "")
+            self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        self._serve_file_with_range(WEB_ROOT / "index.html", send_body=send_body)
+        return True
+
     def do_HEAD(self) -> None:
         split = urlsplit(self.path)
         if split.path == "/api" or split.path.startswith("/api/"):
             self.send_error(HTTPStatus.METHOD_NOT_ALLOWED, "Method not allowed")
+            return
+        if self._handle_clean_city_route(send_body=False):
             return
         target = Path(self.translate_path(self.path))
         if target.name == "__forbidden__":
@@ -231,6 +252,8 @@ class MiniCitiesHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if self._handle_clean_city_route(send_body=True):
             return
 
         target = Path(self.translate_path(self.path))

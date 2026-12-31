@@ -1368,8 +1368,8 @@
           shapesData
         ])
       : Promise.all([
-          fetchJson(`sprites/vehicles_meta.json?v=${v}`, FETCH_TIMEOUT_MS, lifecycleSignal),
-          loadImage(`sprites/vehicles_sheet.png?v=${v}`),
+          fetchJson(`/sprites/vehicles_meta.json?v=${v}`, FETCH_TIMEOUT_MS, lifecycleSignal),
+          loadImage(`/sprites/vehicles_sheet.png?v=${v}`),
           fetchJson(`${baseUrl}/traffic.json?v=${tv}`, FETCH_TIMEOUT_MS, lifecycleSignal).catch(() => null),
           shapesPromise
         ]).then(async ([sMeta, sheetImg, tData, shapesData]) => {

@@ -96,6 +96,7 @@ def build_city_manifests(
 
     brand = str(reg.get("brand") or "Mini Cities").strip()
     default_city = str(reg.get("default_city") or "").strip()
+    site_origin = str(reg.get("site_origin") or "https://minicities.net").strip().rstrip("/")
     tiles_origin = str(reg.get("tiles_origin") or "https://tiles.minicities.net").strip().rstrip("/")
     nws_user_agent = str(
         reg.get("nws_user_agent") or "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
@@ -127,6 +128,9 @@ def build_city_manifests(
         title = str(entry.get("title") or f"{brand}: {name}").strip()
         area_label = str(entry.get("area_label") or name).strip()
         about_description = str(entry.get("about_description") or "").strip()
+        og_description = str(entry.get("og_description") or about_description).strip()
+        og_image = str(entry.get("og_image") or f"{site_origin}/og-preview.jpg").strip()
+        og_image_alt = str(entry.get("og_image_alt") or f"{title} — Interactive Isometric City Map").strip()
 
         center_lat_lon = _validate_pair(entry.get("center_lat_lon"), f"{cid}.center_lat_lon")
         api_center = (
@@ -206,12 +210,24 @@ def build_city_manifests(
         elif raw_transit is not None:
             raise ValueError(f"City {cid!r} transit must be a mapping or null, got {type(raw_transit).__name__}")
 
+        raw_live_feeds = entry.get("live_feeds_label")
+        if raw_live_feeds is not None and str(raw_live_feeds).strip():
+            live_feeds_label = str(raw_live_feeds).strip()
+        elif web_transit and web_transit.get("enabled"):
+            live_feeds_label = f"{web_transit['feedLabel']} · NOAA / NWS Weather"
+        else:
+            live_feeds_label = "NOAA / NWS Weather"
+
         web_city: dict[str, Any] = {
             "id": cid,
             "name": name,
             "title": title,
             "areaLabel": area_label,
             "aboutDescription": about_description,
+            "ogDescription": og_description,
+            "ogImage": og_image,
+            "ogImageAlt": og_image_alt,
+            "liveFeedsLabel": live_feeds_label,
             "flagshipIds": flagship_ids,
             "status": status,
         }
@@ -232,6 +248,10 @@ def build_city_manifests(
             "title": title,
             "areaLabel": area_label,
             "aboutDescription": about_description,
+            "ogDescription": og_description,
+            "ogImage": og_image,
+            "ogImageAlt": og_image_alt,
+            "liveFeedsLabel": live_feeds_label,
             "status": status,
             "center": api_center,
             "bbox": bbox,
@@ -251,6 +271,7 @@ def build_city_manifests(
         "version": 1,
         "brand": brand,
         "defaultCity": default_city,
+        "siteOrigin": site_origin,
         "tilesOrigin": tiles_origin,
         "nwsUserAgent": nws_user_agent,
         "cities": worker_cities_map,

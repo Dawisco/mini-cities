@@ -1,5 +1,6 @@
 brand: "Mini Cities"
 default_city: "atlanta"
+site_origin: "https://minicities.net"
 tiles_origin: "https://tiles.minicities.net"
 nws_user_agent: "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
 
@@ -9,6 +10,10 @@ cities:
     title: "Mini Cities: Atlanta"
     area_label: "Atlanta Inside the Perimeter"
     about_description: "An interactive isometric 3D city map of Atlanta Inside the Perimeter rendered in Blender from open GIS geometry, LiDAR terrain, and aerial imagery."
+    og_description: "Explore an illustrated isometric 3D map of Atlanta Inside the Perimeter with live MARTA buses and trains, animated traffic, and real-time NWS weather."
+    og_image: "https://minicities.net/og-preview.jpg"
+    og_image_alt: "Illustrated isometric 3D map of Atlanta showing Mercedes-Benz Stadium, Centennial Olympic Park, and the Peachtree skyline"
+    live_feeds_label: "MARTA GTFS-RT & Rail · NOAA / NWS Weather"
     status: "ready"
     project_config: "projects/atlanta_itp/itp.yaml"
     landmarks_file: "projects/atlanta_itp/landmarks.json"
@@ -44,10 +49,31 @@ cities:
     title: "Mini Cities: Pensacola"
     area_label: "Downtown Pensacola"
     about_description: "An interactive isometric 3D city map of Pensacola, Florida rendered in Blender from open GIS geometry, coastal terrain, and aerial imagery."
+    og_description: "Explore an illustrated isometric 3D coastal map of Pensacola, Florida rendered from open GIS geometry, LiDAR terrain, and aerial imagery."
+    og_image: "https://minicities.net/og-preview.jpg"
+    og_image_alt: "Mini Cities: Pensacola — illustrated isometric 3D coastal city map preview"
+    live_feeds_label: "NOAA / NWS Weather"
     status: "coming_soon"
     badge: "Coming soon"
     center_lat_lon: [30.4133, -87.2169]
     bbox: [30.34, -87.35, 30.52, -87.08]
     ground_msl_m: 10
+    default_aircraft_radius_nm: 15
+    transit: null
+
+  - id: "chattanooga"
+    name: "Chattanooga"
+    title: "Mini Cities: Chattanooga"
+    area_label: "Downtown Chattanooga & Riverfront"
+    about_description: "An interactive isometric 3D city map of Chattanooga, Tennessee rendered in Blender from open GIS geometry, mountain-ridge LiDAR terrain, and aerial imagery."
+    og_description: "Explore an illustrated isometric 3D map of Chattanooga and the Tennessee River gorge rendered from open GIS geometry, LiDAR terrain, and aerial imagery."
+    og_image: "https://minicities.net/og-preview.jpg"
+    og_image_alt: "Mini Cities: Chattanooga — illustrated isometric 3D city map preview"
+    live_feeds_label: "NOAA / NWS Weather"
+    status: "coming_soon"
+    badge: "Coming soon"
+    center_lat_lon: [35.0456, -85.3097]
+    bbox: [34.98, -85.39, 35.12, -85.20]
+    ground_msl_m: 206
     default_aircraft_radius_nm: 15
     transit: null

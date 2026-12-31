@@ -64,7 +64,10 @@ const DEFAULT_NWS_UA = String(
   (cityManifest && cityManifest.nwsUserAgent) ||
     "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
 );
-const DEFAULT_SITE_ORIGIN = "https://minicities.net";
+const DEFAULT_SITE_ORIGIN = String(
+  (cityManifest && cityManifest.siteOrigin) || "https://minicities.net"
+).replace(/\/+$/, "");
+const DEFAULT_CITY_ID = String((cityManifest && cityManifest.defaultCity) || "atlanta");
 const CACHE_BASE = "https://cache.minicities.internal";
 
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
@@ -1595,12 +1598,163 @@ async function handleWeather(ctx, env, cityId) {
   return [200, payload];
 }
 
+function resolveCityPageRoute(url, env) {
+  const siteOrigin = (env && env.SITE_ORIGIN ? String(env.SITE_ORIGIN) : DEFAULT_SITE_ORIGIN)
+    .trim()
+    .replace(/\/+$/, "");
+  const rawPath = url.pathname || "/";
+  if (rawPath === "/") {
+    const qCity = (url.searchParams.get("city") || "").trim().toLowerCase();
+    const chosenId = qCity && getCityConfig(qCity) ? qCity : DEFAULT_CITY_ID;
+    const city = getCityConfig(chosenId);
+    if (!city) return null;
+    return {
+      city,
+      cityId: chosenId,
+      isRoot: true,
+      needsTrailingSlashRedirect: false,
+      canonicalUrl:
+        qCity && qCity !== DEFAULT_CITY_ID
+          ? `${siteOrigin}/${encodeURIComponent(chosenId)}`
+          : `${siteOrigin}/`,
+    };
+  }
+  const m = /^\/([a-z0-9-]{1,32})(\/?)$/i.exec(rawPath);
+  if (!m) return null;
+  const slug = m[1].toLowerCase();
+  const city = getCityConfig(slug);
+  if (!city) return null;
+  return {
+    city,
+    cityId: slug,
+    isRoot: false,
+    needsTrailingSlashRedirect: m[2] === "/",
+    canonicalUrl: `${siteOrigin}/${encodeURIComponent(slug)}`,
+  };
+}
+
+async function renderCityHtml(request, env, routeInfo) {
+  const indexUrl = new URL("/index.html", request.url);
+  const assetReq = new Request(indexUrl.toString(), {
+    method: request.method,
+    headers: request.headers,
+  });
+  const baseResp = await env.ASSETS.fetch(assetReq);
+  if (!baseResp.ok || request.method === "HEAD" || typeof HTMLRewriter === "undefined") {
+    const headers = new Headers(baseResp.headers);
+    headers.set("Cache-Control", "no-cache");
+    return new Response(baseResp.body, {
+      status: baseResp.status,
+      statusText: baseResp.statusText,
+      headers,
+    });
+  }
+
+  const city = routeInfo.city;
+  const siteOrigin = (env && env.SITE_ORIGIN ? String(env.SITE_ORIGIN) : DEFAULT_SITE_ORIGIN)
+    .trim()
+    .replace(/\/+$/, "");
+  const pageTitle = `${city.title} — Interactive Isometric City Map`;
+  const desc = String(city.ogDescription || city.aboutDescription || "");
+  const ogImg = String(city.ogImage || `${siteOrigin}/og-preview.jpg`);
+  const ogAlt = String(city.ogImageAlt || pageTitle);
+  const canonical = routeInfo.canonicalUrl;
+  const liveFeedsLabel = String(city.liveFeedsLabel || "NOAA / NWS Weather");
+
+  const rewriter = new HTMLRewriter()
+    .on("title", {
+      element(el) {
+        el.setInnerContent(pageTitle);
+      },
+    })
+    .on('meta[name="description"]', {
+      element(el) {
+        el.setAttribute("content", desc);
+      },
+    })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.setAttribute("href", canonical);
+      },
+    })
+    .on('meta[property="og:url"]', {
+      element(el) {
+        el.setAttribute("content", canonical);
+      },
+    })
+    .on('meta[property="og:title"], meta[name="twitter:title"]', {
+      element(el) {
+        el.setAttribute("content", pageTitle);
+      },
+    })
+    .on('meta[property="og:description"], meta[name="twitter:description"]', {
+      element(el) {
+        el.setAttribute("content", desc);
+      },
+    })
+    .on('meta[property="og:image"], meta[name="twitter:image"]', {
+      element(el) {
+        el.setAttribute("content", ogImg);
+      },
+    })
+    .on('meta[property="og:image:alt"], meta[name="twitter:image:alt"]', {
+      element(el) {
+        el.setAttribute("content", ogAlt);
+      },
+    })
+    .on("#city-title-label", {
+      element(el) {
+        el.setInnerContent(city.title);
+      },
+    })
+    .on("#status-text", {
+      element(el) {
+        el.setInnerContent(`Loading ${city.name}…`);
+      },
+    })
+    .on("#about-title", {
+      element(el) {
+        el.setInnerContent(city.title);
+      },
+    })
+    .on("#about-body", {
+      element(el) {
+        el.setInnerContent(String(city.aboutDescription || desc));
+      },
+    })
+    .on("#about-live-feeds", {
+      element(el) {
+        el.setInnerContent(liveFeedsLabel);
+      },
+    });
+
+  const rewritten = rewriter.transform(baseResp);
+  const headers = new Headers(rewritten.headers);
+  headers.set("Cache-Control", "no-cache");
+  headers.set("Vary", "Accept-Encoding");
+  return new Response(rewritten.body, {
+    status: rewritten.status,
+    statusText: rewritten.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     if (!path.startsWith("/api/") && path !== "/api") {
+      if (request.method === "GET" || request.method === "HEAD") {
+        const routeInfo = resolveCityPageRoute(url, env);
+        if (routeInfo) {
+          if (routeInfo.needsTrailingSlashRedirect) {
+            const dest = new URL(`/${encodeURIComponent(routeInfo.cityId)}${url.search}`, url.origin);
+            return Response.redirect(dest.toString(), 301);
+          }
+          return await renderCityHtml(request, env, routeInfo);
+        }
+      }
       return env.ASSETS.fetch(request);
     }
 

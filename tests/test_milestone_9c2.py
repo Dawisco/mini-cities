@@ -48,23 +48,24 @@ class TestHotSwappableLifecycle(unittest.TestCase):
             self.assertIn("externalSignal", src, f"Missing externalSignal wiring in fetchJson of {rel}")
             self.assertIn("if (destroyed) return;", src, f"Missing post-catch destroyed guard in {rel}")
 
-    def test_index_html_asset_version_bumped_to_6_1(self) -> None:
+    def test_index_html_asset_versions_consistent(self) -> None:
         html = (REPO_ROOT / "web" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('<meta name="minicities-asset-version" content="6.1">', html)
+        m = re.search(r'<meta name="minicities-asset-version" content="([^"]+)">', html)
+        self.assertIsNotNone(m, "Missing minicities-asset-version meta tag in web/index.html")
+        ver = m.group(1)
         for asset in (
-            "style.css?v=6.1",
-            "geo.js?v=6.1",
-            "traffic.js?v=6.1",
-            "transit.js?v=6.1",
-            "aircraft.js?v=6.1",
-            "weather.js?v=6.1",
-            "app.js?v=6.1",
-            "favicon.png?v=6.1",
-            "apple-touch-icon.png?v=6.1",
-            "og-preview.jpg?v=6.1",
+            f"style.css?v={ver}",
+            f"geo.js?v={ver}",
+            f"traffic.js?v={ver}",
+            f"transit.js?v={ver}",
+            f"aircraft.js?v={ver}",
+            f"weather.js?v={ver}",
+            f"app.js?v={ver}",
+            f"favicon.png?v={ver}",
+            f"apple-touch-icon.png?v={ver}",
+            f"og-preview.jpg?v={ver}",
         ):
             self.assertIn(asset, html, f"Expected versioned asset {asset} in web/index.html")
-        self.assertNotIn("?v=6.0", html)
 
 
 if __name__ == "__main__":

@@ -184,6 +184,7 @@
     compassCopy: document.getElementById("compass-copy"),
     aboutTitle: document.getElementById("about-title"),
     aboutBody: document.getElementById("about-body"),
+    aboutLiveFeeds: document.getElementById("about-live-feeds"),
     aboutBldgCount: document.getElementById("about-bldg-count"),
     aboutTileStats: document.getElementById("about-tile-stats"),
     modalAbout: document.getElementById("modal-about"),
@@ -280,8 +281,8 @@
     const signal = opts && opts.signal ? opts.signal : undefined;
     const fetchOpts = signal ? { immutable: versionedAssets, signal } : { immutable: versionedAssets };
     let destroyed = false;
-    const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`, signal ? { signal } : undefined);
-    const spriteSheet = loadImage(`sprites/vehicles_sheet.png?v=${assetVer}`);
+    const spriteMeta = fetchJson(`/sprites/vehicles_meta.json?v=${assetVer}`, signal ? { signal } : undefined);
+    const spriteSheet = loadImage(`/sprites/vehicles_sheet.png?v=${assetVer}`);
 
     const loadedSectors = new Map();
     const pendingSectors = new Set();
@@ -870,6 +871,10 @@
 
   function parseInitialUrlState() {
     const params = new URLSearchParams(window.location.search);
+    const pathMatch = /^\/([a-z0-9-]{1,32})\/?$/i.exec(window.location.pathname || "");
+    const pathCityId = pathMatch ? pathMatch[1].toLowerCase() : null;
+    const queryCityRaw = params.get("city");
+    const queryCityId = queryCityRaw ? queryCityRaw.trim().toLowerCase() : null;
     const atRaw = params.get("at");
     let hashId = null;
     if (window.location.hash && window.location.hash.length > 1) {
@@ -887,11 +892,23 @@
       }
     }
     return {
-      cityId: params.get("city"),
+      cityId: pathCityId || queryCityId,
+      fromPath: Boolean(pathCityId),
       styleId: params.get("style"),
       at,
       hashId
     };
+  }
+
+  function applyCleanCityPath(url, cityId) {
+    const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
+    const hasCityPath = /^\/([a-z0-9-]{1,32})\/?$/i.test(url.pathname || "");
+    if (cityId && (cityId !== defaultCity || hasCityPath)) {
+      url.pathname = `/${encodeURIComponent(cityId)}`;
+    } else {
+      url.pathname = "/";
+    }
+    url.searchParams.delete("city");
   }
 
   function syncUrlState() {
@@ -904,12 +921,7 @@
     const z = Number(state.map.getZoom().toFixed(2));
     const url = new URL(window.location.href);
     url.searchParams.set("at", `${px},${py},${z}`);
-    const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
-    if (state.activeCity && state.activeCity.id !== defaultCity) {
-      url.searchParams.set("city", state.activeCity.id);
-    } else {
-      url.searchParams.delete("city");
-    }
+    applyCleanCityPath(url, state.activeCity ? state.activeCity.id : "");
     const defaultStyle = state.stylesData && state.stylesData.defaultStyle;
     if (state.activeStyleId && state.activeStyleId !== defaultStyle) {
       url.searchParams.set("style", state.activeStyleId);
@@ -3130,7 +3142,7 @@
     try {
       [cityMeta, highwaysData, transitStaticData] = await Promise.all([
         fetchJson(`${base}/city_meta.json`, baseFetchOpts),
-        fetchJson(`data/${encodeURIComponent(targetCity.id)}_highways.json?v=${assetVer}`, baseFetchOpts).catch(() => null),
+        fetchJson(`/data/${encodeURIComponent(targetCity.id)}_highways.json?v=${assetVer}`, baseFetchOpts).catch(() => null),
         transitStaticUrl ? fetchJson(transitStaticUrl, baseFetchOpts).catch(() => null) : Promise.resolve(null)
       ]);
     } catch (err) {
@@ -3355,6 +3367,14 @@
     dom.aboutTitle.textContent = cityMeta.title || state.activeCity.title;
     if (dom.aboutBody && state.activeCity.aboutDescription) {
       dom.aboutBody.textContent = state.activeCity.aboutDescription;
+    }
+    if (dom.aboutLiveFeeds) {
+      const liveFeedsText =
+        state.activeCity.liveFeedsLabel ||
+        (state.activeCity.transit && state.activeCity.transit.enabled !== false && state.activeCity.transit.feedLabel
+          ? `${state.activeCity.transit.feedLabel} · NOAA / NWS Weather`
+          : "NOAA / NWS Weather");
+      dom.aboutLiveFeeds.textContent = liveFeedsText;
     }
     document.title = `${cityMeta.title || state.activeCity.title} — Interactive Isometric Map`;
 
@@ -3726,12 +3746,8 @@
     state.isSwitchingCity = false;
     if (opts.pushHistory) {
       const nextUrl = new URL(window.location.href);
-      const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
-      if (state.activeCity.id !== defaultCity) {
-        nextUrl.searchParams.set("city", state.activeCity.id);
-      } else {
-        nextUrl.searchParams.delete("city");
-      }
+      nextUrl.pathname = `/${encodeURIComponent(state.activeCity.id)}`;
+      nextUrl.searchParams.delete("city");
       nextUrl.searchParams.delete("at");
       nextUrl.searchParams.delete("style");
       nextUrl.hash = "";
@@ -3767,13 +3783,16 @@
     applyTheme(safeStorageGet("minicities_theme", "dark"));
     const initialUrl = parseInitialUrlState();
 
-    state.citiesConfig = await fetchJson("cities.json");
+    state.citiesConfig = await fetchJson("/cities.json");
     registerAppApi();
 
     const allCities = Array.isArray(state.citiesConfig && state.citiesConfig.cities)
       ? state.citiesConfig.cities
       : [];
     const readyCities = allCities.filter((c) => c && c.status === "ready");
+    const requestedMeta = initialUrl.cityId
+      ? allCities.find((c) => c && c.id === initialUrl.cityId) || null
+      : null;
     const initialCity =
       readyCities.find((c) => c.id === initialUrl.cityId) ||
       readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
@@ -3782,12 +3801,16 @@
       throw new Error("No ready cities configured in cities.json");
     }
 
+    const fellBackFromComingSoon = Boolean(requestedMeta && requestedMeta.status !== "ready");
     await loadCity(initialCity.id, {
-      at: initialUrl.at,
-      styleId: initialUrl.styleId,
-      hashId: initialUrl.hashId,
-      replaceHistory: false
+      at: fellBackFromComingSoon ? null : initialUrl.at,
+      styleId: fellBackFromComingSoon ? null : initialUrl.styleId,
+      hashId: fellBackFromComingSoon ? null : initialUrl.hashId,
+      replaceHistory: fellBackFromComingSoon || Boolean(new URLSearchParams(window.location.search).get("city"))
     });
+    if (fellBackFromComingSoon) {
+      showToast(`${requestedMeta.name} is coming soon — showing ${initialCity.name}`);
+    }
   }
 
   init().catch((err) => {

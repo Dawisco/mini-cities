@@ -8,15 +8,24 @@
   const STALE_DROP_MS = 120000;
   const CANVAS_HALO_PX = 260;
 
-  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS, externalSignal = null) {
     let timerId = 0;
     let signal = null;
-    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-      signal = AbortSignal.timeout(timeoutMs);
-    } else if (typeof AbortController !== "undefined") {
+    let onExtAbort = null;
+    if (typeof AbortController !== "undefined") {
       const controller = new AbortController();
       signal = controller.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          onExtAbort = () => controller.abort();
+          externalSignal.addEventListener("abort", onExtAbort, { once: true });
+        }
+      }
       timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+    } else if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
     }
     try {
       const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
@@ -27,6 +36,9 @@
       return await res.json();
     } finally {
       if (timerId) window.clearTimeout(timerId);
+      if (externalSignal && onExtAbort) {
+        externalSignal.removeEventListener("abort", onExtAbort);
+      }
     }
   }
 
@@ -165,6 +177,8 @@
     const renderedSectorBoxes = getRenderedSectorBoxes(cityMeta, 600);
 
     let destroyed = false;
+    const lifecycleAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const lifecycleSignal = lifecycleAbort ? lifecycleAbort.signal : null;
     let isEnabled = Boolean(enabled);
     let isZooming = false;
     let rafId = 0;
@@ -322,7 +336,7 @@
       lastPollAtMs = performance.now();
       const url = `/api/aircraft?city=${encodeURIComponent(cityId)}&radius_nm=${encodeURIComponent(radiusNm)}`;
       try {
-        const payload = await fetchJson(url, FETCH_TIMEOUT_MS);
+        const payload = await fetchJson(url, FETCH_TIMEOUT_MS, lifecycleSignal);
         if (destroyed) return;
         if (!payload || !payload.ok) {
           throw new Error("Upstream aircraft feed returned ok=false");
@@ -382,6 +396,7 @@
           onUpdate(getStats());
         }
       } catch (_) {
+        if (destroyed) return;
         consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
         // Keep last known positions during transient errors; mark offline if none tracked
         if (tracked.size === 0) {
@@ -910,8 +925,11 @@
       getStats,
       destroy() {
         destroyed = true;
+        if (lifecycleAbort) lifecycleAbort.abort();
         stopLoop();
         clearPollTimer();
+        tracked.clear();
+        hitTargets = [];
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

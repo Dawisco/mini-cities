@@ -44,15 +44,24 @@
     });
   }
 
-  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS, externalSignal = null) {
     let timerId = 0;
     let signal = null;
-    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-      signal = AbortSignal.timeout(timeoutMs);
-    } else if (typeof AbortController !== "undefined") {
+    let onExtAbort = null;
+    if (typeof AbortController !== "undefined") {
       const controller = new AbortController();
       signal = controller.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          onExtAbort = () => controller.abort();
+          externalSignal.addEventListener("abort", onExtAbort, { once: true });
+        }
+      }
       timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+    } else if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
     }
     try {
       const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
@@ -63,6 +72,9 @@
       return await res.json();
     } finally {
       if (timerId) window.clearTimeout(timerId);
+      if (externalSignal && onExtAbort) {
+        externalSignal.removeEventListener("abort", onExtAbort);
+      }
     }
   }
 
@@ -218,6 +230,8 @@
     const clipBoxes = getRenderedSectorBoxes(cityMeta, 0);
 
     let destroyed = false;
+    const lifecycleAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const lifecycleSignal = lifecycleAbort ? lifecycleAbort.signal : null;
     let isEnabled = Boolean(enabled);
     let isZooming = false;
     let rafId = 0;
@@ -574,7 +588,7 @@
       const demoParam = params.get("demo_rail") === "1" ? "&demo_rail=1" : "";
       const url = `/api/transit?city=${encodeURIComponent(cityId)}${demoParam}`;
       try {
-        const payload = await fetchJson(url, FETCH_TIMEOUT_MS);
+        const payload = await fetchJson(url, FETCH_TIMEOUT_MS, lifecycleSignal);
         if (destroyed) return;
         if (!payload || !payload.ok) {
           throw new Error("Upstream transit feed returned ok=false");
@@ -653,6 +667,7 @@
           onArrivals(lastRailArrivals, lastPayloadMeta);
         }
       } catch (_) {
+        if (destroyed) return;
         consecutiveErrors = Math.min(consecutiveErrors + 1, 5);
         if (!hasEverLoaded && consecutiveErrors >= 5) {
           isEnabled = false;
@@ -1329,12 +1344,14 @@
         ? fetchJson(
             `${String(tileBaseUrl || baseUrl || "").replace(/\/+$/, "")}/${tc.staticFile
               .trim()
-              .replace(/^\/+/, "")}?v=${v}`
+              .replace(/^\/+/, "")}?v=${v}`,
+            FETCH_TIMEOUT_MS,
+            lifecycleSignal
           )
             .then((d) => (d && d.shapes ? d.shapes : null))
             .catch(() => null)
         : shapesUrl
-        ? fetchJson(`${shapesUrl}?v=${v}`).catch(() => null)
+        ? fetchJson(`${shapesUrl}?v=${v}`, FETCH_TIMEOUT_MS, lifecycleSignal).catch(() => null)
         : Promise.resolve(null);
 
     const loadAssetsPromise = sharedAssets
@@ -1351,9 +1368,9 @@
           shapesData
         ])
       : Promise.all([
-          fetchJson(`sprites/vehicles_meta.json?v=${v}`),
+          fetchJson(`sprites/vehicles_meta.json?v=${v}`, FETCH_TIMEOUT_MS, lifecycleSignal),
           loadImage(`sprites/vehicles_sheet.png?v=${v}`),
-          fetchJson(`${baseUrl}/traffic.json?v=${tv}`).catch(() => null),
+          fetchJson(`${baseUrl}/traffic.json?v=${tv}`, FETCH_TIMEOUT_MS, lifecycleSignal).catch(() => null),
           shapesPromise
         ]).then(async ([sMeta, sheetImg, tData, shapesData]) => {
           let depthObj = null;
@@ -1514,8 +1531,14 @@
       getStats,
       destroy() {
         destroyed = true;
+        if (lifecycleAbort) lifecycleAbort.abort();
         stopLoop();
         clearPollTimer();
+        tracked.clear();
+        hitTargets.length = 0;
+        drawList.length = 0;
+        projectedShapesCache.clear();
+        railTrackCache.clear();
         map.off("zoomstart", onZoomStart);
         map.off("zoomend", onZoomEnd);
         map.off("move", onMoveOrResize);

@@ -33,15 +33,24 @@
     NNW: 337.5
   };
 
-  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  async function fetchJson(url, timeoutMs = FETCH_TIMEOUT_MS, externalSignal = null) {
     let timerId = 0;
     let signal = null;
-    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-      signal = AbortSignal.timeout(timeoutMs);
-    } else if (typeof AbortController !== "undefined") {
+    let onExtAbort = null;
+    if (typeof AbortController !== "undefined") {
       const controller = new AbortController();
       signal = controller.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          onExtAbort = () => controller.abort();
+          externalSignal.addEventListener("abort", onExtAbort, { once: true });
+        }
+      }
       timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+    } else if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      signal = AbortSignal.timeout(timeoutMs);
     }
     try {
       const opts = signal ? { cache: "no-cache", signal } : { cache: "no-cache" };
@@ -52,6 +61,9 @@
       return await res.json();
     } finally {
       if (timerId) window.clearTimeout(timerId);
+      if (externalSignal && onExtAbort) {
+        externalSignal.removeEventListener("abort", onExtAbort);
+      }
     }
   }
 
@@ -137,6 +149,8 @@
     const urlTimeOverride = (urlParams.get("time") || "").trim().toLowerCase();
 
     let destroyed = false;
+    const lifecycleAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const lifecycleSignal = lifecycleAbort ? lifecycleAbort.signal : null;
     let timeMode = ["day", "dusk", "night", "live"].includes(urlTimeOverride)
       ? urlTimeOverride
       : initialTimeMode;
@@ -476,11 +490,12 @@
       if (destroyed || pollInFlight) return;
       pollInFlight = true;
       try {
-        const payload = await fetchJson(`/api/weather?city=${encodeURIComponent(cityId)}`, FETCH_TIMEOUT_MS);
+        const payload = await fetchJson(`/api/weather?city=${encodeURIComponent(cityId)}`, FETCH_TIMEOUT_MS, lifecycleSignal);
         if (destroyed || !payload || !payload.ok) return;
         liveWeather = payload;
         notifyUpdate();
       } catch (_) {
+        if (destroyed) return;
         // Keep last known weather state on transient fetch error
       } finally {
         pollInFlight = false;
@@ -572,9 +587,16 @@
       getState,
       destroy() {
         destroyed = true;
+        if (lifecycleAbort) lifecycleAbort.abort();
         stopLoop();
-        if (pollTimer) window.clearInterval(pollTimer);
-        if (daylightTimer) window.clearInterval(daylightTimer);
+        if (pollTimer) {
+          window.clearInterval(pollTimer);
+          pollTimer = 0;
+        }
+        if (daylightTimer) {
+          window.clearInterval(daylightTimer);
+          daylightTimer = 0;
+        }
         map.off("resize", onResize);
         window.removeEventListener("resize", onResize);
         document.removeEventListener("visibilitychange", onVisibilityChange);

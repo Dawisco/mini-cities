@@ -46,6 +46,27 @@
     activeCity: null,
     activeBaseUrl: "",
     activeAssetsBaseUrl: "",
+    cityLoadSeq: 0,
+    cityAbortController: null,
+    isSwitchingCity: false,
+    uiEventsBound: false,
+    userLayerPrefs: {
+      landmarks: true,
+      parks: true,
+      neighborhoods: true,
+      highways: true,
+      traffic: true,
+      transit: true,
+      railStations: true,
+      aircraft: false,
+      majorRoads: false,
+      buildingLabels: true,
+      allBuildings: false
+    },
+    lastAtmosphere: {
+      timeMode: "day",
+      weatherMode: "clear"
+    },
     cityMeta: null,
     stylesData: null,
     activeStyleId: "ligne_claire",
@@ -204,7 +225,11 @@
 
   async function fetchJson(url, opts) {
     const cacheMode = opts && opts.immutable ? "default" : "no-cache";
-    const res = await fetch(url, { cache: cacheMode });
+    const fetchOpts = { cache: cacheMode };
+    if (opts && opts.signal) {
+      fetchOpts.signal = opts.signal;
+    }
+    const res = await fetch(url, fetchOpts);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} loading ${url}`);
     }
@@ -252,8 +277,10 @@
     const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || assetVer);
     const versionedAssets = Boolean(opts && opts.versionedAssets);
     const verSuffix = versionedAssets ? "" : `?v=${tileVer}`;
-    const fetchOpts = { immutable: versionedAssets };
-    const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`);
+    const signal = opts && opts.signal ? opts.signal : undefined;
+    const fetchOpts = signal ? { immutable: versionedAssets, signal } : { immutable: versionedAssets };
+    let destroyed = false;
+    const spriteMeta = fetchJson(`sprites/vehicles_meta.json?v=${assetVer}`, signal ? { signal } : undefined);
     const spriteSheet = loadImage(`sprites/vehicles_sheet.png?v=${assetVer}`);
 
     const loadedSectors = new Map();
@@ -275,6 +302,7 @@
     let loadQueue = [];
 
     function notifyChange() {
+      if (destroyed) return;
       listeners.forEach((cb) => {
         try { cb(); } catch (_) {}
       });
@@ -295,6 +323,7 @@
     }
 
     function pumpLoadQueue() {
+      if (destroyed) return;
       while (pendingSectors.size < MAX_CONCURRENT_LOADS && loadQueue.length > 0) {
         const nextSec = loadQueue.shift();
         if (
@@ -312,14 +341,14 @@
 
     async function loadSectorEntry(secMeta) {
       const sid = secMeta.id;
-      if (loadedSectors.has(sid) || pendingSectors.has(sid)) return;
+      if (destroyed || loadedSectors.has(sid) || pendingSectors.has(sid)) return;
       pendingSectors.add(sid);
       try {
         const [tData, depthImg] = await Promise.all([
           fetchJson(`${assetsBase}/${secMeta.traffic_file}${verSuffix}`, fetchOpts),
           loadImage(`${assetsBase}/${secMeta.depth_map}${verSuffix}`)
         ]);
-        if (!desiredSectorIds.has(sid)) return;
+        if (destroyed || !desiredSectorIds.has(sid)) return;
         const dRes = Number(tData.depth_res || secMeta.depth_res);
         const dMin = Number(tData.depth_min_m ?? secMeta.depth_min_m);
         const dMax = Number(tData.depth_max_m ?? secMeta.depth_max_m);
@@ -345,14 +374,17 @@
         evictIfNeeded(desiredSectorIds);
         notifyChange();
       } catch (_) {
-        failedSectors.set(sid, performance.now() + FAILURE_COOLDOWN_MS);
+        if (!destroyed) {
+          failedSectors.set(sid, performance.now() + FAILURE_COOLDOWN_MS);
+        }
       } finally {
         pendingSectors.delete(sid);
-        pumpLoadQueue();
+        if (!destroyed) pumpLoadQueue();
       }
     }
 
     function updateViewport(bx0, by0, bx1, by1, zoom) {
+      if (destroyed) return;
       lastBounds = [bx0, by0, bx1, by1];
       if (typeof zoom === "number" && Number.isFinite(zoom)) {
         lastZoom = zoom;
@@ -430,6 +462,7 @@
 
     const manifest = fetchJson(`${assetsBase}/traffic_manifest.json${verSuffix}`, fetchOpts)
       .then((m) => {
+        if (destroyed) return null;
         if (m && m.mode === "sectored" && m.sectors) {
           manifestObj = m;
           if (lastBounds) {
@@ -442,14 +475,15 @@
       .catch(() => null);
 
     const trafficData = manifest.then((m) => {
-      if (m) return null;
+      if (destroyed || m) return null;
       return fetchJson(`${assetsBase}/traffic.json${verSuffix}`, fetchOpts).catch(() => null);
     });
 
     const depth = trafficData.then(async (tData) => {
-      if (!tData || !tData.depth_map) return null;
+      if (destroyed || !tData || !tData.depth_map) return null;
       try {
         const depthImg = await loadImage(`${assetsBase}/${tData.depth_map}${verSuffix}`);
+        if (destroyed) return null;
         legacyDepthObj = {
           meta: {
             canvas_px: tData.canvas_px,
@@ -487,6 +521,17 @@
       },
       getManifestSync() {
         return manifestObj;
+      },
+      destroy() {
+        destroyed = true;
+        listeners.clear();
+        loadedSectors.clear();
+        pendingSectors.clear();
+        failedSectors.clear();
+        desiredSectorIds = new Set();
+        loadQueue = [];
+        manifestObj = null;
+        legacyDepthObj = null;
       }
     };
   }
@@ -539,6 +584,8 @@
 
   async function syncPlaceShardsForViewport() {
     if (!state.placesSharded || !state.sectorShardsIndex || !state.activeCity) return;
+    const loadSeq = state.cityLoadSeq;
+    const signal = state.cityAbortController ? state.cityAbortController.signal : undefined;
     const vp = getViewportPixelBounds();
     if (!vp) return;
     const [bx0, by0, bx1, by1] = vp;
@@ -546,7 +593,7 @@
     const versionedAssets = Boolean(state.activeAssetsBaseUrl && state.activeAssetsBaseUrl !== state.activeBaseUrl);
     const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
     const shardSuffix = versionedAssets ? "" : `?v=${tileVer}`;
-    const shardFetchOpts = { immutable: versionedAssets };
+    const shardFetchOpts = signal ? { immutable: versionedAssets, signal } : { immutable: versionedAssets };
     const PLACE_SHARD_COOLDOWN_MS = 30000;
     const visibleIds = new Set();
     const now = performance.now();
@@ -568,6 +615,7 @@
       loads.push(
         fetchJson(`${assetsBase}/${meta.file}${shardSuffix}`, shardFetchOpts)
           .then((data) => {
+            if (loadSeq !== state.cityLoadSeq) return false;
             state.failedPlaceShards.delete(meta.id);
             state.loadedPlaceShards.set(meta.id, {
               id: meta.id,
@@ -584,18 +632,25 @@
             return true;
           })
           .catch(() => {
+            if (loadSeq !== state.cityLoadSeq) return false;
             state.failedPlaceShards.set(meta.id, performance.now() + PLACE_SHARD_COOLDOWN_MS);
             return false;
           })
-          .finally(() => state.pendingPlaceShards.delete(meta.id))
+          .finally(() => {
+            if (loadSeq === state.cityLoadSeq) {
+              state.pendingPlaceShards.delete(meta.id);
+            }
+          })
       );
     });
 
     let changed = false;
     if (loads.length > 0) {
       const results = await Promise.all(loads);
+      if (loadSeq !== state.cityLoadSeq) return;
       changed = results.some(Boolean);
     }
+    if (loadSeq !== state.cityLoadSeq) return;
     if (state.loadedPlaceShards.size > 8) {
       const dropList = [...state.loadedPlaceShards.entries()]
         .filter(([id]) => !visibleIds.has(id))
@@ -621,14 +676,17 @@
     if (state.searchIndexPromise) {
       return state.searchIndexPromise;
     }
+    const loadSeq = state.cityLoadSeq;
+    const signal = state.cityAbortController ? state.cityAbortController.signal : undefined;
     const assetsBase = state.activeAssetsBaseUrl || state.activeBaseUrl || (state.activeCity && state.activeCity.baseUrl) || "";
     const versionedAssets = Boolean(state.activeAssetsBaseUrl && state.activeAssetsBaseUrl !== state.activeBaseUrl);
     const tileVer = encodeURIComponent((state.cityMeta && state.cityMeta.tiles_version) || getAssetVersion());
     const suffix = versionedAssets ? "" : `?v=${tileVer}`;
-    const opts = { immutable: versionedAssets };
+    const opts = signal ? { immutable: versionedAssets, signal } : { immutable: versionedAssets };
 
     state.searchIndexPromise = fetchJson(`${assetsBase}/${state.searchIndexFile}${suffix}`, opts)
       .then((payload) => {
+        if (loadSeq !== state.cityLoadSeq) return false;
         const items = payload && Array.isArray(payload.items) ? payload.items : [];
         const roads = [];
         const buildings = [];
@@ -685,11 +743,14 @@
         return true;
       })
       .catch(() => {
+        if (loadSeq !== state.cityLoadSeq) return false;
         state.searchIndexFailed = true;
         return false;
       })
       .finally(() => {
-        state.searchIndexPromise = null;
+        if (loadSeq === state.cityLoadSeq) {
+          state.searchIndexPromise = null;
+        }
       });
     return state.searchIndexPromise;
   }
@@ -838,7 +899,7 @@
       window.clearTimeout(state.urlSyncTimer);
       state.urlSyncTimer = null;
     }
-    if (!state.map || !state.cityMeta) return;
+    if (state.isSwitchingCity || !state.map || !state.cityMeta) return;
     const [px, py] = latLngToPx(state.map.getCenter());
     const z = Number(state.map.getZoom().toFixed(2));
     const url = new URL(window.location.href);
@@ -960,6 +1021,8 @@
     if (styleEntry.pmtilesPath && window.pmtiles && typeof window.pmtiles.PMTiles === "function") {
       const archiveUrl = `${base}/${styleEntry.pmtilesPath}`;
       const archive = new window.pmtiles.PMTiles(archiveUrl);
+      let layerDestroyed = false;
+      const activeObjUrls = new Set();
 
       const SectorAwarePMTilesLayer = L.TileLayer.extend({
         createTile(coords, done) {
@@ -970,7 +1033,7 @@
           tile._pmCanceled = false;
 
           const z = this._getZoomForUrl();
-          if (!tileInBoundsAndSectors(coords, z)) {
+          if (layerDestroyed || !tileInBoundsAndSectors(coords, z)) {
             tile.onload = () => done(null, tile);
             tile.onerror = () => done(null, tile);
             tile.src = emptyTileUrl;
@@ -980,7 +1043,7 @@
           archive
             .getZxy(z, coords.x, coords.y)
             .then((res) => {
-              if (tile._pmCanceled) return;
+              if (tile._pmCanceled || layerDestroyed) return;
               if (!res || !res.data || res.data.byteLength === 0) {
                 tile.onload = () => done(null, tile);
                 tile.onerror = () => done(null, tile);
@@ -989,9 +1052,11 @@
               }
               const blob = new Blob([res.data], { type: "image/jpeg" });
               const objUrl = URL.createObjectURL(blob);
+              activeObjUrls.add(objUrl);
               tile._pmObjUrl = objUrl;
               const cleanup = () => {
                 if (tile._pmObjUrl) {
+                  activeObjUrls.delete(tile._pmObjUrl);
                   URL.revokeObjectURL(tile._pmObjUrl);
                   tile._pmObjUrl = null;
                 }
@@ -1009,7 +1074,7 @@
               tile.src = objUrl;
             })
             .catch(() => {
-              if (tile._pmCanceled) return;
+              if (tile._pmCanceled || layerDestroyed) return;
               tile.onload = () => done(null, tile);
               tile.onerror = () => done(null, tile);
               tile.src = emptyTileUrl;
@@ -1033,10 +1098,18 @@
         if (evt && evt.tile) {
           evt.tile._pmCanceled = true;
           if (evt.tile._pmObjUrl) {
+            activeObjUrls.delete(evt.tile._pmObjUrl);
             URL.revokeObjectURL(evt.tile._pmObjUrl);
             evt.tile._pmObjUrl = null;
           }
         }
+      });
+      layer.on("remove", () => {
+        layerDestroyed = true;
+        activeObjUrls.forEach((u) => {
+          try { URL.revokeObjectURL(u); } catch (_) {}
+        });
+        activeObjUrls.clear();
       });
       return layer;
     }
@@ -1096,12 +1169,12 @@
     dom.cityList.querySelectorAll("[data-city-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-city-id");
-        if (id && state.activeCity && id !== state.activeCity.id) {
-          const url = new URL(window.location.href);
-          url.searchParams.set("city", id);
-          window.location.href = url.toString();
-        } else {
-          closeAllPopovers(null);
+        closeAllPopovers(null);
+        if (id && (!state.activeCity || id !== state.activeCity.id)) {
+          loadCity(id, { pushHistory: true }).catch((err) => {
+            console.error(err);
+            showToast(`Could not switch to ${id}`);
+          });
         }
       });
     });
@@ -2207,6 +2280,23 @@
             ? { id: first.b.id, name: first.b.name, sx: Math.round(first.sx), sy: Math.round(first.sy) }
             : null
         };
+      },
+      destroy() {
+        closeTooltip();
+        visibleHits = [];
+        visibleLabelCount = 0;
+        clearCanvas();
+        map.off("zoomstart", onZoomStart);
+        map.off("zoomend", onZoomEnd);
+        map.off("move", onMoveOrResize);
+        map.off("viewreset", onMoveOrResize);
+        map.off("resize", onMoveOrResize);
+        map.off("mousemove", onMouseMove);
+        map.off("mouseout", onMouseOut);
+        map.off("click", onMapClick);
+        if (canvas.parentNode) {
+          canvas.parentNode.removeChild(canvas);
+        }
       }
     };
 
@@ -2447,6 +2537,7 @@
   }
 
   function panFromMinimapEvent(evt) {
+    if (!state.map || !state.cityMeta) return;
     const rect = dom.minimapCard.getBoundingClientRect();
     const relX = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
     const relY = Math.max(0, Math.min(1, (evt.clientY - rect.top) / rect.height));
@@ -2462,6 +2553,7 @@
   }
 
   function resetView() {
+    if (!state.map || !state.activeCity) return;
     const center = state.activeCity.defaultCenterPx || getCanvasCenterPx();
     const z = getDefaultZoom();
     state.map.setView(pxToLatLng(center[0], center[1]), z, { animate: true, duration: 0.45 });
@@ -2479,6 +2571,9 @@
   }
 
   function bindUiEvents() {
+    if (state.uiEventsBound) return;
+    state.uiEventsBound = true;
+
     document.getElementById("btn-city").addEventListener("click", () => togglePopover("panel-city"));
     document.querySelectorAll(".nav-btn[data-panel]").forEach((btn) => {
       btn.addEventListener("click", () => togglePopover(btn.getAttribute("data-panel")));
@@ -2500,8 +2595,12 @@
     });
 
     dom.btnTheme.addEventListener("click", toggleTheme);
-    document.getElementById("btn-zoom-in").addEventListener("click", () => state.map.zoomIn());
-    document.getElementById("btn-zoom-out").addEventListener("click", () => state.map.zoomOut());
+    document.getElementById("btn-zoom-in").addEventListener("click", () => {
+      if (state.map) state.map.zoomIn();
+    });
+    document.getElementById("btn-zoom-out").addEventListener("click", () => {
+      if (state.map) state.map.zoomOut();
+    });
     document.getElementById("btn-reset-view").addEventListener("click", () => {
       resetView();
       closeAllPopovers(null);
@@ -2526,7 +2625,7 @@
 
     dom.selectedClose.addEventListener("click", () => selectItem(null));
     dom.selectedCenter.addEventListener("click", () => {
-      if (state.selectedItem) {
+      if (state.map && state.selectedItem) {
         const [cx, cy] = getCanvasCenterPx();
         const px = typeof state.selectedItem.px === "number" ? state.selectedItem.px : (state.selectedItem.label_point ? state.selectedItem.label_point[0] : cx);
         const py = typeof state.selectedItem.py === "number" ? state.selectedItem.py : (state.selectedItem.label_point ? state.selectedItem.label_point[1] : cy);
@@ -2626,27 +2725,32 @@
 
     dom.toggleLandmarks.addEventListener("change", () => {
       state.showLandmarks = dom.toggleLandmarks.checked;
+      state.userLayerPrefs.landmarks = state.showLandmarks;
       updateMapLabelLayout();
     });
     dom.toggleParks.addEventListener("change", () => {
       state.showParks = dom.toggleParks.checked;
+      state.userLayerPrefs.parks = state.showParks;
       updateMapLabelLayout();
     });
     if (dom.toggleNeighborhoods) {
       dom.toggleNeighborhoods.addEventListener("change", () => {
         state.showNeighborhoods = dom.toggleNeighborhoods.checked;
+        state.userLayerPrefs.neighborhoods = state.showNeighborhoods;
         updateMapLabelLayout();
       });
     }
     if (dom.toggleHighways) {
       dom.toggleHighways.addEventListener("change", () => {
         state.showHighways = dom.toggleHighways.checked;
+        state.userLayerPrefs.highways = state.showHighways;
         updateMapLabelLayout();
       });
     }
     if (dom.toggleTraffic) {
       dom.toggleTraffic.addEventListener("change", () => {
         state.showTraffic = dom.toggleTraffic.checked;
+        state.userLayerPrefs.traffic = state.showTraffic;
         if (state.trafficController) {
           state.trafficController.setEnabled(state.showTraffic);
         }
@@ -2655,6 +2759,7 @@
     if (dom.toggleTransit) {
       dom.toggleTransit.addEventListener("change", () => {
         state.showTransit = dom.toggleTransit.checked;
+        state.userLayerPrefs.transit = state.showTransit;
         if (state.transitController) {
           state.transitController.setEnabled(state.showTransit);
         }
@@ -2663,12 +2768,14 @@
     if (dom.toggleRailStations) {
       dom.toggleRailStations.addEventListener("change", () => {
         state.showRailStations = dom.toggleRailStations.checked;
+        state.userLayerPrefs.railStations = state.showRailStations;
         updateMapLabelLayout();
       });
     }
     if (dom.toggleAircraft) {
       dom.toggleAircraft.addEventListener("change", () => {
         state.showAircraft = dom.toggleAircraft.checked;
+        state.userLayerPrefs.aircraft = state.showAircraft;
         if (dom.aircraftCount) {
           dom.aircraftCount.textContent = state.showAircraft
             ? "Connecting to live ADS-B…"
@@ -2681,11 +2788,13 @@
     }
     dom.toggleRoads.addEventListener("change", () => {
       state.showMajorRoads = dom.toggleRoads.checked;
+      state.userLayerPrefs.majorRoads = state.showMajorRoads;
       toggleMajorRoadsLayer();
     });
     if (dom.toggleBuildingLabels) {
       dom.toggleBuildingLabels.addEventListener("change", () => {
         state.showBuildingLabels = dom.toggleBuildingLabels.checked;
+        state.userLayerPrefs.buildingLabels = state.showBuildingLabels;
         if (state.buildingsController) {
           state.buildingsController.setShowLabels(state.showBuildingLabels);
         }
@@ -2693,6 +2802,7 @@
     }
     dom.toggleBuildings.addEventListener("change", () => {
       state.showAllBuildings = dom.toggleBuildings.checked;
+      state.userLayerPrefs.allBuildings = state.showAllBuildings;
       toggleAllBuildingsLayer();
     });
 
@@ -2726,9 +2836,26 @@
         evt.preventDefault();
         togglePopover("panel-search");
       } else if (evt.key === "+" || evt.key === "=") {
-        state.map.zoomIn();
+        if (state.map) state.map.zoomIn();
       } else if (evt.key === "-") {
-        state.map.zoomOut();
+        if (state.map) state.map.zoomOut();
+      }
+    });
+
+    window.addEventListener("popstate", () => {
+      if (!state.citiesConfig) return;
+      const nextUrl = parseInitialUrlState();
+      const targetId = nextUrl.cityId || state.citiesConfig.defaultCity;
+      if (!state.activeCity || targetId !== state.activeCity.id) {
+        loadCity(targetId, {
+          at: nextUrl.at,
+          styleId: nextUrl.styleId,
+          hashId: nextUrl.hashId,
+          replaceHistory: true
+        }).catch((err) => {
+          console.error(err);
+          showToast("Could not restore city view");
+        });
       }
     });
   }
@@ -2761,26 +2888,232 @@
     return true;
   }
 
-  async function init() {
-    applyTheme(safeStorageGet("minicities_theme", "dark"));
-    const initialUrl = parseInitialUrlState();
+  function restoreLayerTogglesFromPrefs() {
+    const p = state.userLayerPrefs;
+    const sync = (el, key) => {
+      if (!el) return;
+      el.disabled = false;
+      el.checked = Boolean(p[key]);
+    };
+    sync(dom.toggleLandmarks, "landmarks");
+    sync(dom.toggleParks, "parks");
+    sync(dom.toggleNeighborhoods, "neighborhoods");
+    sync(dom.toggleHighways, "highways");
+    sync(dom.toggleTraffic, "traffic");
+    sync(dom.toggleTransit, "transit");
+    sync(dom.toggleRailStations, "railStations");
+    sync(dom.toggleAircraft, "aircraft");
+    sync(dom.toggleRoads, "majorRoads");
+    sync(dom.toggleBuildingLabels, "buildingLabels");
+    sync(dom.toggleBuildings, "allBuildings");
 
-    state.citiesConfig = await fetchJson("cities.json");
+    state.showLandmarks = Boolean(p.landmarks);
+    state.showParks = Boolean(p.parks);
+    state.showNeighborhoods = Boolean(p.neighborhoods);
+    state.showHighways = Boolean(p.highways);
+    state.showTraffic = Boolean(p.traffic);
+    state.showTransit = Boolean(p.transit);
+    state.showRailStations = Boolean(p.railStations);
+    state.showAircraft = Boolean(p.aircraft);
+    state.showMajorRoads = Boolean(p.majorRoads);
+    state.showBuildingLabels = Boolean(p.buildingLabels);
+    state.showAllBuildings = Boolean(p.allBuildings);
+  }
+
+  function teardownCity() {
+    if (state.weatherController && typeof state.weatherController.getState === "function") {
+      try {
+        const ws = state.weatherController.getState();
+        if (ws && ws.timeMode && ws.weatherMode) {
+          state.lastAtmosphere = { timeMode: ws.timeMode, weatherMode: ws.weatherMode };
+        }
+      } catch (_) {}
+    }
+
+    state.cityLoadSeq += 1;
+    if (state.cityAbortController) {
+      try { state.cityAbortController.abort(); } catch (_) {}
+      state.cityAbortController = null;
+    }
+
+    if (state.urlSyncTimer) {
+      window.clearTimeout(state.urlSyncTimer);
+      state.urlSyncTimer = null;
+    }
+    if (state.searchTimer) {
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = null;
+    }
+
+    const destroyCtrl = (ctrl) => {
+      if (ctrl && typeof ctrl.destroy === "function") {
+        try { ctrl.destroy(); } catch (_) {}
+      }
+    };
+    destroyCtrl(state.weatherController);
+    state.weatherController = null;
+    destroyCtrl(state.aircraftController);
+    state.aircraftController = null;
+    destroyCtrl(state.transitController);
+    state.transitController = null;
+    destroyCtrl(state.trafficController);
+    state.trafficController = null;
+    destroyCtrl(state.buildingsController);
+    state.buildingsController = null;
+    destroyCtrl(state.sharedMotion);
+    state.sharedMotion = null;
+
+    if (state.map) {
+      if (state.tileLayer) {
+        try { state.map.removeLayer(state.tileLayer); } catch (_) {}
+      }
+      if (state.roadsLayer) {
+        try { state.map.removeLayer(state.roadsLayer); } catch (_) {}
+      }
+      [
+        state.landmarkMarkers,
+        state.neighborhoodMarkers,
+        state.railStationMarkers,
+        state.highwayMarkers
+      ].forEach((mMap) => {
+        mMap.forEach((entry) => {
+          try { state.map.removeLayer(entry.marker); } catch (_) {}
+        });
+        mMap.clear();
+      });
+      try { state.map.remove(); } catch (_) {}
+      state.map = null;
+    } else {
+      state.landmarkMarkers.clear();
+      state.neighborhoodMarkers.clear();
+      state.railStationMarkers.clear();
+      state.highwayMarkers.clear();
+    }
+
+    state.activeCity = null;
+    state.activeBaseUrl = "";
+    state.activeAssetsBaseUrl = "";
+    state.cityMeta = null;
+    state.stylesData = null;
+    state.geoProjector = null;
+    state.tileLayer = null;
+    state.roadsLayer = null;
+    state.roadsRenderer = null;
+    state.selectedItem = null;
+    state.places = [];
+    state.cityFlagshipIds.clear();
+    state.hasExplicitFlagships = false;
+    state.neighborhoods = [];
+    state.highways = [];
+    state.highwayRoutes = [];
+    state.railStations = [];
+    state.railLineCount = 0;
+    state.stationSuppressedPlaceIds.clear();
+    state.buildings = [];
+    state.majorRoads = [];
+    state.placesSharded = false;
+    state.sectorShardsIndex = null;
+    state.searchIndexFile = null;
+    state.globalSearchRoads = null;
+    state.globalSearchBuildings = null;
+    state.searchIndexPromise = null;
+    state.searchIndexFailed = false;
+    state.buildingsTotal = 0;
+    state.majorRoadsTotal = 0;
+    state.loadedPlaceShards.clear();
+    state.pendingPlaceShards.clear();
+    state.failedPlaceShards.clear();
+    state.pendingHashId = null;
+    state.placedOverlayBoxes = [];
+    state.visiblePointAnchors = [];
+    state.lastSearchResults = [];
+    state.placesFilter = "all";
+    state.placesQuery = "";
+    state.minimapDragging = false;
+    state.isSwitchingCity = false;
+
+    if (dom.selectedCard) dom.selectedCard.hidden = true;
+    if (dom.selectedCategory) {
+      dom.selectedCategory.style.background = "";
+      dom.selectedCategory.style.color = "";
+    }
+    closeAllPopovers(null);
+    if (dom.modalAbout) dom.modalAbout.hidden = true;
+    if (dom.searchInput) dom.searchInput.value = "";
+    if (dom.placesFilterInput) dom.placesFilterInput.value = "";
+    document.querySelectorAll("#panel-places .seg-tab[data-filter]").forEach((t) => {
+      t.classList.toggle("active", t.getAttribute("data-filter") === "all");
+    });
+    if (dom.weatherPill) dom.weatherPill.hidden = true;
+    if (dom.weatherSummary) dom.weatherSummary.textContent = "Fetching live NWS conditions…";
+    if (dom.minimapImg) dom.minimapImg.removeAttribute("src");
+  }
+
+  function registerAppApi() {
+    window.MiniCitiesApp = {
+      getProjector: () => state.geoProjector,
+      getActiveCityId: () => (state.activeCity ? state.activeCity.id : null),
+      loadCity: (cityId, opts) => loadCity(cityId, opts),
+      teardownCity: () => teardownCity(),
+      getLifecycleStats: () => ({
+        cityId: state.activeCity ? state.activeCity.id : null,
+        loadSeq: state.cityLoadSeq,
+        isSwitchingCity: state.isSwitchingCity,
+        hasMap: Boolean(state.map),
+        controllers: {
+          buildings: Boolean(state.buildingsController),
+          traffic: Boolean(state.trafficController),
+          transit: Boolean(state.transitController),
+          aircraft: Boolean(state.aircraftController),
+          weather: Boolean(state.weatherController),
+          sharedMotion: Boolean(state.sharedMotion)
+        },
+        markers: {
+          landmarks: state.landmarkMarkers.size,
+          neighborhoods: state.neighborhoodMarkers.size,
+          railStations: state.railStationMarkers.size,
+          highways: state.highwayMarkers.size
+        }
+      })
+    };
+  }
+
+  async function loadCity(cityId, options) {
+    const opts = options || {};
     const allCities = Array.isArray(state.citiesConfig && state.citiesConfig.cities)
       ? state.citiesConfig.cities
       : [];
     const readyCities = allCities.filter((c) => c && c.status === "ready");
-    state.activeCity =
-      readyCities.find((c) => c.id === initialUrl.cityId) ||
-      readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
-      readyCities[0];
-    if (!state.activeCity) {
+    if (!readyCities.length) {
       throw new Error("No ready cities configured in cities.json");
     }
 
-    const base = resolveTileBaseUrl(state.activeCity);
-    state.activeBaseUrl = base;
-    const initTransitCfg = state.activeCity && state.activeCity.transit;
+    let targetCity = null;
+    if (cityId) {
+      targetCity = readyCities.find((c) => c.id === cityId) || null;
+      if (!targetCity) {
+        showToast(`City "${cityId}" is not available`);
+        return false;
+      }
+    } else {
+      targetCity =
+        readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
+        readyCities[0];
+    }
+
+    teardownCity();
+    state.isSwitchingCity = true;
+    const loadSeq = state.cityLoadSeq;
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.cityAbortController = abortCtrl;
+    const signal = abortCtrl ? abortCtrl.signal : undefined;
+    const baseFetchOpts = signal ? { signal } : undefined;
+
+    dom.statusText.textContent = `Loading ${targetCity.name}…`;
+    restoreLayerTogglesFromPrefs();
+
+    const base = resolveTileBaseUrl(targetCity);
+    const initTransitCfg = targetCity && targetCity.transit;
     const initTransitEnabled = Boolean(initTransitCfg && typeof initTransitCfg === "object" && initTransitCfg.enabled !== false);
     const assetVer = encodeURIComponent(getAssetVersion());
     const transitStaticUrl = initTransitEnabled
@@ -2791,24 +3124,46 @@
               : null))
       : null;
 
-    const [cityMeta, highwaysData, transitStaticData] = await Promise.all([
-      fetchJson(`${base}/city_meta.json`),
-      fetchJson(`data/${encodeURIComponent(state.activeCity.id)}_highways.json?v=${assetVer}`).catch(() => null),
-      transitStaticUrl ? fetchJson(transitStaticUrl).catch(() => null) : Promise.resolve(null)
-    ]);
+    let cityMeta;
+    let highwaysData;
+    let transitStaticData;
+    try {
+      [cityMeta, highwaysData, transitStaticData] = await Promise.all([
+        fetchJson(`${base}/city_meta.json`, baseFetchOpts),
+        fetchJson(`data/${encodeURIComponent(targetCity.id)}_highways.json?v=${assetVer}`, baseFetchOpts).catch(() => null),
+        transitStaticUrl ? fetchJson(transitStaticUrl, baseFetchOpts).catch(() => null) : Promise.resolve(null)
+      ]);
+    } catch (err) {
+      if (loadSeq !== state.cityLoadSeq || (signal && signal.aborted)) return false;
+      state.isSwitchingCity = false;
+      throw err;
+    }
+    if (loadSeq !== state.cityLoadSeq) return false;
     const routesData = transitStaticData;
 
     const assetsBase = resolveAssetsBaseUrl(base, cityMeta);
-    state.activeAssetsBaseUrl = assetsBase;
     const versionedAssets = assetsBase !== base;
     const tileVer = encodeURIComponent((cityMeta && cityMeta.tiles_version) || getAssetVersion());
     const manifestSuffix = versionedAssets ? "" : `?v=${tileVer}`;
-    const manifestFetchOpts = { immutable: versionedAssets };
-    const [stylesData, placesData] = await Promise.all([
-      fetchJson(`${assetsBase}/styles.json${manifestSuffix}`, manifestFetchOpts),
-      fetchJson(`${assetsBase}/places.json${manifestSuffix}`, manifestFetchOpts)
-    ]);
+    const manifestFetchOpts = signal ? { immutable: versionedAssets, signal } : { immutable: versionedAssets };
 
+    let stylesData;
+    let placesData;
+    try {
+      [stylesData, placesData] = await Promise.all([
+        fetchJson(`${assetsBase}/styles.json${manifestSuffix}`, manifestFetchOpts),
+        fetchJson(`${assetsBase}/places.json${manifestSuffix}`, manifestFetchOpts)
+      ]);
+    } catch (err) {
+      if (loadSeq !== state.cityLoadSeq || (signal && signal.aborted)) return false;
+      state.isSwitchingCity = false;
+      throw err;
+    }
+    if (loadSeq !== state.cityLoadSeq) return false;
+
+    state.activeCity = targetCity;
+    state.activeBaseUrl = base;
+    state.activeAssetsBaseUrl = assetsBase;
     state.cityMeta = cityMeta;
     state.geoProjector = window.MiniCitiesGeo ? window.MiniCitiesGeo.createProjector(cityMeta) : null;
     if (highwaysData && Array.isArray(highwaysData.shields) && state.geoProjector) {
@@ -2830,9 +3185,6 @@
       state.highways = [];
       state.highwayRoutes = [];
     }
-    window.MiniCitiesApp = {
-      getProjector: () => state.geoProjector
-    };
     state.stylesData = stylesData;
     state.places = placesData.landmarks || [];
     state.cityFlagshipIds = new Set(
@@ -2990,12 +3342,13 @@
 
     const availableStyles = Array.isArray(stylesData && stylesData.styles) ? stylesData.styles : [];
     if (!availableStyles.length) {
+      state.isSwitchingCity = false;
       throw new Error("No map styles configured in styles.json");
     }
     const validStyles = new Set(availableStyles.map((s) => s.id));
     state.activeStyleId =
-      initialUrl.styleId && validStyles.has(initialUrl.styleId)
-        ? initialUrl.styleId
+      opts.styleId && validStyles.has(opts.styleId)
+        ? opts.styleId
         : stylesData.defaultStyle || availableStyles[0].id;
 
     dom.cityTitleLabel.textContent = cityMeta.title || state.activeCity.title;
@@ -3045,6 +3398,7 @@
     if (cityMeta.camera_orientation) {
       dom.compassCopy.textContent = `${cityMeta.camera_orientation}. North points up-left (45°).`;
     }
+    dom.minimapImg.alt = `${state.activeCity.name} overview minimap`;
     dom.minimapImg.src = `${assetsBase}/minimap.png${manifestSuffix}`;
 
     const maxZ = cityMeta.max_zoom;
@@ -3084,10 +3438,10 @@
     const initialMinZoom = computeCoverMinZoom();
     map.setMinZoom(initialMinZoom);
 
-    const startCenter = initialUrl.at
+    const startCenter = opts.at
       ? [
-          Math.max(0, Math.min(canvasPx, initialUrl.at.px)),
-          Math.max(0, Math.min(canvasPx, initialUrl.at.py))
+          Math.max(0, Math.min(canvasPx, opts.at.px)),
+          Math.max(0, Math.min(canvasPx, opts.at.py))
         ]
       : state.activeCity.defaultCenterPx || getCanvasCenterPx();
     const rbSpan = Math.max(rb[2] - rb[0], rb[3] - rb[1]);
@@ -3095,14 +3449,15 @@
       initialMinZoom,
       Math.min(maxZ, maxZ - Math.max(1, Math.round(Math.log2(Math.max(1, rbSpan / 2048))) - 1))
     );
-    const startZoom = initialUrl.at
-      ? Math.max(initialMinZoom, Math.min(maxZ, initialUrl.at.z))
+    const startZoom = opts.at
+      ? Math.max(initialMinZoom, Math.min(maxZ, opts.at.z))
       : (typeof state.activeCity.defaultZoom === "number"
           ? Math.max(initialMinZoom, state.activeCity.defaultZoom)
           : autoStartZoom);
 
     map.setView(pxToLatLng(startCenter[0], startCenter[1]), startZoom);
     map.on("resize", () => {
+      if (loadSeq !== state.cityLoadSeq || state.map !== map) return;
       const nextMinZ = computeCoverMinZoom();
       map.setMinZoom(nextMinZ);
       if (map.getZoom() < nextMinZ) {
@@ -3122,7 +3477,7 @@
       (window.MiniCitiesTraffic && dom.toggleTraffic) ||
       (transitEnabledForCity && window.MiniCitiesTransit && dom.toggleTransit && state.geoProjector);
     const sharedAssets = needMotionAssets
-      ? createSharedMotionAssets(assetsBase, cityMeta, { versionedAssets })
+      ? createSharedMotionAssets(assetsBase, cityMeta, { versionedAssets, signal })
       : null;
     state.sharedMotion = sharedAssets;
     if (sharedAssets) {
@@ -3150,6 +3505,7 @@
         enabled: state.showTraffic,
         minZoom: sharedAssets ? sharedAssets.minSectorZoom : undefined,
         onReady(stats) {
+          if (loadSeq !== state.cityLoadSeq) return;
           state.showTraffic = stats.enabled;
           dom.toggleTraffic.checked = stats.enabled;
           if (dom.trafficCount) {
@@ -3163,6 +3519,7 @@
           }
         },
         onUnavailable() {
+          if (loadSeq !== state.cityLoadSeq) return;
           state.showTraffic = false;
           dom.toggleTraffic.checked = false;
           dom.toggleTraffic.disabled = true;
@@ -3197,7 +3554,7 @@
         sharedAssets,
         enabled: state.showTransit,
         onUpdate(stats) {
-          if (!dom.transitCount) return;
+          if (loadSeq !== state.cityLoadSeq || !dom.transitCount) return;
           const parts = [];
           if (stats.busCount > 0) parts.push(`${stats.busCount} bus${stats.busCount === 1 ? "" : "es"}`);
           if (stats.streetcarCount > 0) parts.push(`${stats.streetcarCount} streetcar`);
@@ -3212,13 +3569,16 @@
           dom.transitCount.textContent = `${summary}${railNote}${staleNote}`;
         },
         onArrivals() {
+          if (loadSeq !== state.cityLoadSeq) return;
           refreshSelectedStationCard();
         },
         onSelect(item) {
+          if (loadSeq !== state.cityLoadSeq) return;
           closeAllPopovers(null);
           selectItem(item, { pan: false });
         },
         onUnavailable() {
+          if (loadSeq !== state.cityLoadSeq) return;
           state.showTransit = false;
           dom.toggleTransit.checked = false;
           dom.toggleTransit.disabled = true;
@@ -3243,7 +3603,7 @@
         radiusNm: 15,
         enabled: state.showAircraft,
         onUpdate(stats) {
-          if (!dom.aircraftCount || !state.showAircraft) return;
+          if (loadSeq !== state.cityLoadSeq || !dom.aircraftCount || !state.showAircraft) return;
           if (stats.unavailable && stats.metroCount === 0) {
             dom.aircraftCount.textContent = "Live ADS-B unavailable right now";
             return;
@@ -3256,10 +3616,12 @@
           dom.aircraftCount.textContent = `${overTxt} · ${metroTxt}${staleNote}`;
         },
         onSelect(item) {
+          if (loadSeq !== state.cityLoadSeq) return;
           closeAllPopovers(null);
           selectItem(item, { pan: false });
         },
         onUnavailable() {
+          if (loadSeq !== state.cityLoadSeq) return;
           state.showAircraft = false;
           dom.toggleAircraft.checked = false;
           dom.toggleAircraft.disabled = true;
@@ -3284,9 +3646,10 @@
         map,
         cityId: state.activeCity.id,
         cityCenter: Array.isArray(state.activeCity.centerLatLon) ? state.activeCity.centerLatLon : null,
-        initialTimeMode: "day",
-        initialWeatherMode: "clear",
+        initialTimeMode: state.lastAtmosphere.timeMode || "day",
+        initialWeatherMode: state.lastAtmosphere.weatherMode || "clear",
         onUpdate(wState) {
+          if (loadSeq !== state.cityLoadSeq) return;
           document.querySelectorAll("#panel-style .seg-tab[data-time]").forEach((t) => {
             t.classList.toggle("active", t.getAttribute("data-time") === wState.timeMode);
           });
@@ -3333,6 +3696,7 @@
 
     map.on("click", () => closeAllPopovers(null));
     map.on("zoomend", () => {
+      if (loadSeq !== state.cityLoadSeq || state.map !== map) return;
       updateZoomReadout();
       updateMapLabelLayout();
       updateMinimapViewport();
@@ -3342,6 +3706,7 @@
       scheduleUrlSync();
     });
     map.on("moveend", () => {
+      if (loadSeq !== state.cityLoadSeq || state.map !== map) return;
       updateMinimapViewport();
       const vp = getViewportPixelBounds();
       if (vp && state.sharedMotion) state.sharedMotion.updateViewport(vp[0], vp[1], vp[2], vp[3], map.getZoom());
@@ -3358,12 +3723,33 @@
     updateMapLabelLayout();
     updateMinimapViewport();
 
-    if (initialUrl.hashId) {
-      const resolved = resolveInitialHash(initialUrl.hashId, !initialUrl.at);
+    state.isSwitchingCity = false;
+    if (opts.pushHistory) {
+      const nextUrl = new URL(window.location.href);
+      const defaultCity = state.citiesConfig && state.citiesConfig.defaultCity;
+      if (state.activeCity.id !== defaultCity) {
+        nextUrl.searchParams.set("city", state.activeCity.id);
+      } else {
+        nextUrl.searchParams.delete("city");
+      }
+      nextUrl.searchParams.delete("at");
+      nextUrl.searchParams.delete("style");
+      nextUrl.hash = "";
+      try {
+        window.history.pushState({ cityId: state.activeCity.id }, "", nextUrl.toString());
+      } catch (_) {}
+      syncUrlState();
+    } else if (opts.replaceHistory) {
+      syncUrlState();
+    }
+
+    if (opts.hashId) {
+      const resolved = resolveInitialHash(opts.hashId, !opts.at);
       if (!resolved && state.placesSharded) {
-        state.pendingHashId = initialUrl.hashId;
-        state.pendingHashPan = !initialUrl.at;
+        state.pendingHashId = opts.hashId;
+        state.pendingHashPan = !opts.at;
         ensureGlobalSearchIndex().then((loaded) => {
+          if (loadSeq !== state.cityLoadSeq) return;
           if (loaded && state.pendingHashId) {
             const hid = state.pendingHashId;
             const pan = state.pendingHashPan;
@@ -3374,6 +3760,34 @@
         });
       }
     }
+    return true;
+  }
+
+  async function init() {
+    applyTheme(safeStorageGet("minicities_theme", "dark"));
+    const initialUrl = parseInitialUrlState();
+
+    state.citiesConfig = await fetchJson("cities.json");
+    registerAppApi();
+
+    const allCities = Array.isArray(state.citiesConfig && state.citiesConfig.cities)
+      ? state.citiesConfig.cities
+      : [];
+    const readyCities = allCities.filter((c) => c && c.status === "ready");
+    const initialCity =
+      readyCities.find((c) => c.id === initialUrl.cityId) ||
+      readyCities.find((c) => c.id === state.citiesConfig.defaultCity) ||
+      readyCities[0];
+    if (!initialCity) {
+      throw new Error("No ready cities configured in cities.json");
+    }
+
+    await loadCity(initialCity.id, {
+      at: initialUrl.at,
+      styleId: initialUrl.styleId,
+      hashId: initialUrl.hashId,
+      replaceHistory: false
+    });
   }
 
   init().catch((err) => {

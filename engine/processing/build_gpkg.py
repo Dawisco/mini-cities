@@ -45,6 +45,9 @@ PARK_KEEP_CLASSES = {
     "recreation_ground",
 }
 
+# Overture `infrastructure` (subtype == "airport") classes kept for the `airfield` layer.
+AIRFIELD_CLASSES = {"runway", "taxiway", "taxilane", "apron", "helipad", "airport"}
+
 PEDESTRIAN_CLASSES = {
     "footway",
     "sidewalk",
@@ -300,6 +303,43 @@ def _enrich_building_heights(
     return out
 
 
+def build_airfield_layer(
+    infrastructure: gpd.GeoDataFrame,
+    buffered_bbox: tuple[float, float, float, float] | None = None,
+) -> gpd.GeoDataFrame:
+    """Filter Overture `infrastructure` down to airport surfaces (runways, taxiways, aprons...).
+
+    Input is an already-normalized EPSG:4326 frame (see ``_normalize_gdf``). Returns an empty
+    frame when the sector has no airfield features. Lines keep their geometry (width is applied
+    later in the renderer); polygons (aprons, helipads, airport boundary) are kept as-is.
+    """
+    empty = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs="EPSG:4326")
+    if infrastructure is None or len(infrastructure) == 0:
+        return empty
+    sub_s = (
+        infrastructure["subtype"].fillna("").astype(str).str.lower()
+        if "subtype" in infrastructure.columns
+        else pd.Series("", index=infrastructure.index)
+    )
+    cls_s = (
+        infrastructure["class"].fillna("").astype(str).str.lower()
+        if "class" in infrastructure.columns
+        else pd.Series("", index=infrastructure.index)
+    )
+    gtype = infrastructure.geometry.geom_type
+    keep = (sub_s == "airport") & cls_s.isin(AIRFIELD_CLASSES) & gtype.isin(
+        ["LineString", "MultiLineString", "Polygon", "MultiPolygon"]
+    )
+    out = infrastructure[keep].copy()
+    if len(out) == 0:
+        return empty
+    if buffered_bbox is not None:
+        clip_box = gpd.GeoDataFrame({"geometry": [box(*buffered_bbox)]}, crs="EPSG:4326")
+        out = gpd.clip(out, clip_box)
+        out = out[out.geometry.notna() & ~out.geometry.is_empty].copy()
+    return out.reset_index(drop=True)
+
+
 def run_processing(cfg: dict) -> dict:
     """Build normalized GeoPackage, copy/stat DEM, and output benchmark stats."""
     t0 = time.perf_counter()
@@ -395,6 +435,13 @@ def run_processing(cfg: dict) -> dict:
     p_src, p_lic, p_ts = _meta_for(f"{project_id}_overture_place", "CDLA-Permissive-2.0")
     places = _normalize_gdf(_read_ov("place"), p_src, p_lic, p_ts)
 
+    # 4b. Airfield (runways, taxiways, aprons) from Overture infrastructure, if fetched
+    i_src, i_lic, i_ts = _meta_for(f"{project_id}_overture_infrastructure", "ODbL-1.0")
+    airfield = build_airfield_layer(
+        _normalize_gdf(_read_ov("infrastructure"), i_src, i_lic, i_ts),
+        buffered_bbox,
+    )
+
     # 5. Pilot boundary layer
     pilot_boundary = gpd.GeoDataFrame(
         {
@@ -422,6 +469,7 @@ def run_processing(cfg: dict) -> dict:
         ("parks_land", parks_land),
         ("water", water),
         ("places", places),
+        ("airfield", airfield),
         ("pilot_boundary", pilot_boundary),
     ]
 

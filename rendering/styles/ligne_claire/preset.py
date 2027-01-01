@@ -10,6 +10,7 @@ from mathutils import Vector
 STYLE_OPTIONS = {
     "tree_style": "lush_cluster",
     "add_street_life": True,
+    "add_baked_street_vehicles": False,
     "add_rooftop_life": True,
     "ink_trees_and_props": False,
     "bevel_buildings": 0.0,
@@ -743,6 +744,17 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "pier_wood": _make_cel_mat("lc_pier_wood", "#9E7852", grain_strength=0.06),
         "bus_body": _make_cel_mat("lc_bus_body", "#4F7CA8", grain_strength=0.02),
         "bus_stripe": _make_cel_mat("lc_bus_stripe", "#D8B064", grain_strength=0.02),
+        "sports_turf": _make_cel_park_mat("lc_sports_turf", "#3F9B48", "#48A650"),
+        "sports_turf_dark": _make_cel_park_mat("lc_sports_turf_dark", "#34853E", "#3B9245"),
+        "sports_clay": _make_cel_roof_mat("lc_sports_clay", "#C88E5E", "#BC8253"),
+        "sports_clay_dark": _make_cel_roof_mat("lc_sports_clay_dark", "#AE7245", "#A2673B"),
+        "sports_track": _make_cel_roof_mat("lc_sports_track", "#B8523F", "#AA4937"),
+        "sports_court_blue": _make_cel_roof_mat("lc_sports_court_blue", "#3F73A8", "#356695"),
+        "sports_court_green": _make_cel_roof_mat("lc_sports_court_green", "#4B8F6A", "#41815E"),
+        "sports_court_red": _make_cel_roof_mat("lc_sports_court_red", "#B85749", "#A84C3F"),
+        "sports_sand": _make_cel_roof_mat("lc_sports_sand", "#E4D2A6", "#D9C493"),
+        "sports_line": _make_cel_mat("lc_sports_line", "#FBF5E8", grain_strength=0.02),
+        "sports_net": _make_cel_mat("lc_sports_net", "#2E3742", grain_strength=0.02),
     }
 
 

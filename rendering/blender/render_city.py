@@ -28,6 +28,7 @@ from mesh_props import (
     _build_street_life,
     _build_trees,
 )
+from mesh_sports import build_sports_surfaces
 from mesh_terrain import _build_batched_polys, _build_networks, _build_terrain, _build_tris_mesh
 from rendering.common.camera import (
     DEPTH_MAX_M,
@@ -224,6 +225,7 @@ def build_full_scene(
     _build_batched_polys("Parks", scene_data.get("parks", []), scene_data["terrain_grid"], 0.16, mats["park"])
     _build_batched_polys("Preserves", scene_data.get("preserves", []), scene_data["terrain_grid"], 0.15, mats.get("preserve", mats["park"]))
     _build_batched_polys("Cemeteries", scene_data.get("cemeteries", []), scene_data["terrain_grid"], 0.17, mats.get("cemetery_lawn", mats.get("preserve", mats["park"])))
+    sports_tri_cnt = build_sports_surfaces(scene_data, mats)
     _build_batched_polys("Plazas", scene_data.get("plazas", []), scene_data["terrain_grid"], 0.40, mats.get("plaza", mats["sidewalk"]))
     _build_batched_polys("Water", scene_data.get("water", []), scene_data["terrain_grid"], 0.45, mats["water"])
     _build_tris_mesh("Parking_Lots", scene_data.get("parking_lots_tris", []), 0.50, mats.get("parking_lot", mats["road_local"]))
@@ -261,6 +263,7 @@ def build_full_scene(
             mats,
             ink_collection=prop_ink_coll,
             street_life_collection=street_life_coll,
+            include_baked_street_vehicles=bool(opts.get("add_baked_street_vehicles", False)),
         )
 
     tree_cnt = _build_trees(
@@ -273,7 +276,7 @@ def build_full_scene(
     return {
         "ink_collection": ink_coll,
         "street_life_collection": street_life_coll,
-        "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt},
+        "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt},
     }
 
 
@@ -299,6 +302,7 @@ def main() -> None:
         b_cnt = built["counts"]["buildings"]
         bp_cnt = built["counts"]["building_parts"]
         tree_cnt = built["counts"]["trees"]
+        sports_tri_cnt = built["counts"]["sports_tris"]
         cam_obj, full_scale = _setup_locked_ortho_camera(scene, scene_data)
 
         if args.save_blend:
@@ -354,7 +358,7 @@ def main() -> None:
             "blender_version": bpy.app.version_string,
             "engine": scene.render.engine,
             "style": args.style,
-            "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt},
+            "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt},
             "camera": {
                 "type": "ORTHO",
                 "full_ortho_scale": round(full_scale, 2),

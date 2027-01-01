@@ -642,6 +642,24 @@ def export_scene(
         )
         return out_path
 
+    airfield_union = net_res.get("airfield_union")
+    if airfield_union is not None and not airfield_union.is_empty and "impervious_rows" in terrain_grid:
+        af_poly = airfield_union
+        if af_poly.geom_type not in ("Polygon", "MultiPolygon"):
+            af_parts = [g for g in getattr(af_poly, "geoms", []) if g.geom_type in ("Polygon", "MultiPolygon")]
+            af_poly = unary_union(af_parts) if af_parts else None
+        if af_poly is not None and not af_poly.is_empty:
+            in_af = contains_xy(af_poly, gxx.ravel(), gyy.ravel()).reshape(ny_g, nx_g)
+            if np.any(in_af):
+                imp = np.asarray(terrain_grid["impervious_rows"], dtype=float).copy()
+                imp[in_af] = 1.0
+                terrain_grid["impervious_rows"] = [[round(float(v), 2) for v in row] for row in imp]
+                for key in ("woodland_rows", "warm_earth_rows"):
+                    if key in terrain_grid:
+                        arr = np.asarray(terrain_grid[key], dtype=float).copy()
+                        arr[in_af] = 0.0
+                        terrain_grid[key] = [[round(float(v), 2) for v in row] for row in arr]
+
     trees_out, tree_mode = export_trees(
         bminx=bminx,
         bminy=bminy,
@@ -663,6 +681,8 @@ def export_scene(
         water_union=net_res["water_union"],
         park_union=net_res["park_union"],
         roads_gdf=net_res["roads_gdf"],
+        airfield_union=net_res.get("airfield_union"),
+        playing_surface_union=net_res.get("playing_surface_union"),
     )
 
     buildings_out = bldg_res["buildings"]
@@ -809,6 +829,8 @@ def export_scene(
         "parked_cars": parked_cars_out,
         "water": water_out,
         "trees": trees_out,
+        "airfield_layers": net_res.get("airfield_layers") or {},
+        "sports_layers": net_res.get("sports_layers") or {},
     }
 
     out_path = out_path_override or resolve_path(f"rendering/geometry/{project_id}_scene.json")
@@ -821,7 +843,9 @@ def export_scene(
         f"{len(roads_tris)} road tris, {len(sidewalks_tris)} sidewalk tris, "
         f"{len(parking_lots_tris)} lot tris, {len(parked_cars_out)} parked cars, "
         f"{len(plazas_out)} plazas ({len(plaza_props_out)} props), "
-        f"{roof_prop_total} roof props, {len(trees_out)} trees ({tree_mode})"
+        f"{roof_prop_total} roof props, {len(trees_out)} trees ({tree_mode}), "
+        f"{net_res.get('airfield_count', 0)} airfield ({net_res.get('airfield_by_class', {})}), "
+        f"{net_res.get('sports_count', 0)} sports ({net_res.get('sports_by_kind', {})})"
     )
     print(
         f"Detail pass metrics -> lidar_height_upgraded={lidar_height_upgraded}, "

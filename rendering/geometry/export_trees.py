@@ -34,6 +34,8 @@ def export_trees(
     water_union,
     park_union,
     roads_gdf: gpd.GeoDataFrame,
+    playing_surface_union=None,
+    airfield_union=None,
 ) -> tuple[list[list[float]], str]:
     """Export deterministic tree instances [x, y, z, scale, variant] and return mode name."""
     naip_bands = True if naip_available else None
@@ -50,6 +52,10 @@ def export_trees(
         if ped_union is not None and ped_union.contains(pt):
             return False
         if water_union is not None and water_union.contains(pt):
+            return False
+        if playing_surface_union is not None and playing_surface_union.contains(pt):
+            return False
+        if airfield_union is not None and airfield_union.contains(pt):
             return False
         return True
 
@@ -78,7 +84,7 @@ def export_trees(
 
         if len(cxs) > 0:
             clear_mask = np.ones(len(cxs), dtype=bool)
-            for blocker in (bldg_union, road_union, ped_union, water_union):
+            for blocker in (bldg_union, road_union, ped_union, water_union, playing_surface_union, airfield_union):
                 if blocker is not None:
                     clear_mask &= ~contains_xy(blocker, cxs, cys)
             cxs, cys, chm_v = cxs[clear_mask], cys[clear_mask], chm_v[clear_mask]

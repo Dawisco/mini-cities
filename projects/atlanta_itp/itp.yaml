@@ -75,6 +75,7 @@ overture:
     - segment
     - land_use
     - land_cover
+    - infrastructure
     - water
     - place
 

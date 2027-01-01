@@ -139,8 +139,15 @@ def _build_street_life(
     mats: dict,
     ink_collection: bpy.types.Collection | None = None,
     street_life_collection: bpy.types.Collection | None = None,
+    include_baked_street_vehicles: bool = False,
 ) -> int:
-    """Add crosswalks, moving/parked vehicles, sidewalk streetlamps, and plaza patios."""
+    """Add crosswalks, optional baked street vehicles, sidewalk streetlamps, and plaza patios.
+
+    Live cars (web/traffic.js) and live MARTA buses (web/transit.js) own street
+    traffic; baking road cars or resting streetcars into the tile PNGs causes
+    them to remain parked under the animated traffic layer. Parking-lot cars
+    remain supported separately via ``parked_cars``.
+    """
     roads = [r for r in scene_data.get("roads", []) if r.get("group") == "road_major"]
     tram_lines = scene_data.get("tram_lines") or []
     parked_cars = scene_data.get("parked_cars") or []
@@ -268,7 +275,7 @@ def _build_street_life(
                 lamp_step += 1
                 d_l += 26.0
 
-        if total_len >= 26.0:
+        if include_baked_street_vehicles and total_len >= 26.0:
             d = 14.0 + (r_idx % 3) * 8.0
             step_idx = 0
             while d <= total_len - 12.0:
@@ -300,7 +307,7 @@ def _build_street_life(
     # Streetcars resting along tram lines
     bm_trams = bmesh.new()
     tram_pts_placed: list[tuple[float, float]] = []
-    for t_rec in tram_lines:
+    for t_rec in (tram_lines if include_baked_street_vehicles else []):
         t_coords = t_rec.get("coords") or []
         if len(t_coords) < 2:
             continue

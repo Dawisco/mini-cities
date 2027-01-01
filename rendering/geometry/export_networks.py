@@ -13,6 +13,8 @@ from shapely import constrained_delaunay_triangles, contains_xy, dwithin, points
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import nearest_points, unary_union
 
+from rendering.geometry.export_airfield import build_airfield_layers
+from rendering.geometry.export_sports import build_sports_layers
 from rendering.geometry.geom_helpers import (
     _clean_ring,
     _clean_str,
@@ -549,6 +551,10 @@ def export_networks(
             "parked_cars": [],
             "water": water_out,
             "trees": [],
+            "sports_layers": {},
+            "sports_count": 0,
+            "airfield_layers": {},
+            "airfield_count": 0,
         }
         return {"traffic_only_scene": scene_data}
 
@@ -635,13 +641,18 @@ def export_networks(
         elevated_rail_tris.extend(ertris)
 
     # Export parks & plazas after roads/sidewalks so paved networks cut cleanly out of green park meshes
-    parks_land_gdf = _read("parks_land", clip_geoms=True)
+    parks_land_raw = _read("parks_land", clip_geoms=False)
+    parks_land_gdf = parks_land_raw.copy()
+    if len(parks_land_gdf) > 0 and active_poly is not None:
+        parks_land_gdf["geometry"] = parks_land_gdf.geometry.intersection(active_poly)
+        parks_land_gdf = parks_land_gdf[~parks_land_gdf.geometry.is_empty].copy()
     if len(parks_land_gdf) > 0:
         pl_sub = parks_land_gdf["subtype"].astype(str).str.lower() if "subtype" in parks_land_gdf.columns else ""
         pl_cls = parks_land_gdf["class"].astype(str).str.lower() if "class" in parks_land_gdf.columns else ""
         is_plaza_mask = (pl_sub == "pedestrian") | (pl_cls.isin(["plaza", "pedestrian"]))
-        plazas_gdf = parks_land_gdf[is_plaza_mask]
-        green_parks_gdf = parks_land_gdf[~is_plaza_mask]
+        is_sports_mask = pl_cls.isin(["pitch", "track"])
+        plazas_gdf = parks_land_gdf[is_plaza_mask & (~is_sports_mask)]
+        green_parks_gdf = parks_land_gdf[~is_plaza_mask & (~is_sports_mask)]
         gp_sub = green_parks_gdf["subtype"].astype(str).str.lower() if "subtype" in green_parks_gdf.columns else ""
         gp_cls = green_parks_gdf["class"].astype(str).str.lower() if "class" in green_parks_gdf.columns else ""
         is_cemetery_mask = (gp_sub == "cemetery") | (gp_cls.isin(["cemetery", "grave_yard"]))
@@ -699,6 +710,59 @@ def export_networks(
     ped_union = unary_union(surface_ped_geoms).buffer(1.8, quad_segs=3) if surface_ped_geoms else None
     park_union = unary_union(park_polys_raw) if park_polys_raw else None
     plaza_union = unary_union(plaza_polys_raw) if plaza_polys_raw else None
+
+    # 9C.6 Procedural sports fields, courts, tracks (read unclipped so OBBs match across cells)
+    sports_sub_parts: list = []
+    if non_cem_subtract is not None and not non_cem_subtract.is_empty:
+        sports_sub_parts.append(non_cem_subtract)
+    if bldg_base_union is not None and not bldg_base_union.is_empty:
+        sports_sub_parts.append(bldg_base_union.buffer(0.15, quad_segs=2))
+    sports_subtract = unary_union(sports_sub_parts) if sports_sub_parts else None
+    if len(parks_land_raw) > 0 and "class" in parks_land_raw.columns:
+        sports_gdf = parks_land_raw[
+            parks_land_raw["class"].astype(str).str.lower().isin(["pitch", "track"])
+        ].copy()
+    else:
+        sports_gdf = parks_land_raw.iloc[0:0].copy()
+    sports_res = build_sports_layers(
+        sports_gdf,
+        crs_metric=crs_metric,
+        active_poly=active_poly,
+        subtract_geom=sports_subtract,
+        sample_z_rel=sample_z_rel,
+        cx=cx,
+        cy=cy,
+        poly_to_3d_tris=_poly_to_3d_tris,
+    )
+    sports_layers = sports_res["sports_layers"]
+    playing_surface_union = sports_res["playing_surface_union"]
+    sports_count = sports_res["sports_count"]
+    sports_by_kind = sports_res["sports_by_kind"]
+
+    # Airfield pavement & runway markings from Overture infrastructure (runway/taxiway/apron)
+    airfield_gdf = _read("airfield", clip_geoms=False)
+    airfield_sub_parts: list = []
+    if bldg_base_union is not None and not bldg_base_union.is_empty:
+        airfield_sub_parts.append(bldg_base_union.buffer(0.15, quad_segs=2))
+    if water_union is not None and not water_union.is_empty:
+        airfield_sub_parts.append(water_union)
+    if roads_poly is not None and not roads_poly.is_empty:
+        airfield_sub_parts.append(roads_poly)
+    airfield_subtract = unary_union(airfield_sub_parts) if airfield_sub_parts else None
+    airfield_res = build_airfield_layers(
+        airfield_gdf,
+        active_poly=active_poly,
+        crs_metric=crs_metric,
+        subtract_geom=airfield_subtract,
+        sample_z_rel=sample_z_rel,
+        cx=cx,
+        cy=cy,
+        poly_to_3d_tris=_poly_to_3d_tris,
+    )
+    airfield_layers = airfield_res["airfield_layers"]
+    airfield_union = airfield_res["airfield_union"]
+    airfield_count = airfield_res["airfield_count"]
+    airfield_by_class = airfield_res["airfield_by_class"]
 
     # Concrete bridge piers under elevated highway decks & rail viaducts (clear of surface streets & water)
     bridge_piers_out: list[list[float]] = []
@@ -1027,4 +1091,12 @@ def export_networks(
         "water_union": water_union,
         "park_union": park_union,
         "roads_gdf": roads_gdf,
+        "sports_layers": sports_layers,
+        "playing_surface_union": playing_surface_union,
+        "sports_count": sports_count,
+        "sports_by_kind": sports_by_kind,
+        "airfield_layers": airfield_layers,
+        "airfield_union": airfield_union,
+        "airfield_count": airfield_count,
+        "airfield_by_class": airfield_by_class,
     }

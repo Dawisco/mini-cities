@@ -6,20 +6,20 @@ import bpy
 
 from mesh_terrain import _build_tris_mesh
 
-# Z offsets sit above parks (0.16) / cemeteries (0.17) and below plazas (0.40).
-# Ordered lowest to highest so overlapping overlays (lines, nets) render cleanly.
+# Z offsets sit cleanly above parks (0.16) / cemeteries (0.17) and below plazas (0.40) / sidewalks (0.55).
+# Ordered lowest to highest so overlapping overlays (lines, nets) render cleanly without bleed-through.
 _SPORTS_LAYER_ORDER: tuple[tuple[str, float, str], ...] = (
-    ("sports_track", 0.185, "park"),
-    ("sports_court_blue", 0.190, "park"),
-    ("sports_court_green", 0.190, "park"),
-    ("sports_court_red", 0.190, "park"),
-    ("sports_sand", 0.190, "park"),
-    ("sports_turf", 0.192, "park"),
-    ("sports_turf_dark", 0.196, "park"),
-    ("sports_clay", 0.198, "park"),
-    ("sports_clay_dark", 0.202, "park"),
-    ("sports_line", 0.214, "park"),
-    ("sports_net", 0.216, "park"),
+    ("sports_track", 0.300, "park"),
+    ("sports_court_blue", 0.310, "park"),
+    ("sports_court_red", 0.311, "park"),
+    ("sports_court_green", 0.312, "park"),
+    ("sports_sand", 0.310, "park"),
+    ("sports_turf", 0.315, "park"),
+    ("sports_turf_dark", 0.325, "park"),
+    ("sports_clay", 0.332, "park"),
+    ("sports_clay_dark", 0.340, "park"),
+    ("sports_line", 0.360, "park"),
+    ("sports_net", 0.370, "park"),
 )
 
 

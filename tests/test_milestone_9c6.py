@@ -19,11 +19,16 @@ if str(REPO_ROOT) not in sys.path:
 
 from rendering.geometry.export_sports import (
     _gen_baseball,
+    _gen_baseball_oriented,
+    _gen_basketball,
     _gen_beachvolleyball,
+    _gen_football,
+    _gen_soccer,
     _gen_tennis,
     _gen_track,
     build_sports_layers,
     classify_sport,
+    compute_baseball_frame,
     compute_obb,
     parse_overture_tags,
 )
@@ -118,9 +123,113 @@ class TestMilestone9C6(unittest.TestCase):
         bv = _gen_beachvolleyball(20.0, 12.0)
         self.assertTrue({"sports_sand", "sports_line", "sports_net"} <= set(bv))
 
+    def test_baseball_home_plate_orientation_wedges_and_chamfer(self):
+        # Quarter-circle baseball wedge with home plate at (0,0) rotated to 4 headings
+        arc_pts = [(0.0, 0.0)] + [
+            (75.0 * math.cos(math.radians(a)), 75.0 * math.sin(math.radians(a)))
+            for a in range(0, 91, 10)
+        ]
+        base_wedge = Polygon(arc_pts)
+        for deg in (0, 62, 145, -110):
+            rot_wedge = translate(rotate(base_wedge, deg, origin=(0.0, 0.0)), 500.0, 800.0)
+            hx, hy, theta_cf, cf_d, lf_d, rf_d = compute_baseball_frame(rot_wedge)
+            expected_hx, expected_hy = 500.0, 800.0
+            self.assertLess(math.hypot(hx - expected_hx, hy - expected_hy), 2.5, f"deg={deg}")
+            expected_cf = math.radians(deg + 45.0)
+            ang_diff = abs(math.atan2(math.sin(theta_cf - expected_cf), math.cos(theta_cf - expected_cf)))
+            self.assertLess(math.degrees(ang_diff), 8.0, f"deg={deg}")
+            self.assertGreater(cf_d, 60.0)
+            self.assertGreater(lf_d, 55.0)
+            self.assertGreater(rf_d, 55.0)
+
+        # Chamfered backstop similar to Piedmont Park baseball field
+        piedmont_like = Polygon([
+            (38.0, 21.5), (21.5, -42.6), (6.2, -38.4), (-10.9, -29.7),
+            (-23.0, -16.6), (-27.3, 4.2), (-26.2, 24.3), (-20.6, 41.5), (31.6, 29.0),
+        ])
+        hx, hy, theta_cf, cf_d, _lf, _rf = compute_baseball_frame(piedmont_like)
+        # Home plate lies near the chamfered corner (34.8, 25.25), facing toward (-23, -16) (~ -145°)
+        self.assertLess(math.hypot(hx - 34.8, hy - 25.25), 5.0)
+        to_cf = math.atan2(-16.0 - hy, -23.0 - hx)
+        ang_diff = abs(math.atan2(math.sin(theta_cf - to_cf), math.cos(theta_cf - to_cf)))
+        self.assertLess(math.degrees(ang_diff), 25.0)
+
+        bb_or = _gen_baseball_oriented(cf_d, 55.0, 60.0, softball=False)
+        self.assertTrue({"sports_clay", "sports_clay_dark", "sports_line"} <= set(bb_or))
+
+    def test_regulation_sizes_capped_inside_oversized_pads(self):
+        # Tennis single oversized pad stays capped at regulation 23.77 × 10.97 m
+        t_one = _gen_tennis(27.0, 14.0)
+        tb = t_one["sports_line"][0].bounds
+        self.assertLessEqual(tb[2] - tb[0], 24.3)
+        self.assertLessEqual(tb[3] - tb[1], 11.5)
+
+        # Basketball pad oversized (34 × 20 m) keeps regulation 28.65 × 15.24 m lines
+        b_one = _gen_basketball(34.0, 20.0)
+        bb = b_one["sports_line"][0].bounds
+        self.assertLessEqual(bb[2] - bb[0], 29.3)
+        self.assertLessEqual(bb[3] - bb[1], 15.8)
+
+        # Beach volleyball (Piedmont's 30.8 × 24.4 m pit) tiles 2 regulation 16×8 m courts
+        bv_big = _gen_beachvolleyball(30.8, 24.4)
+        self.assertEqual(len(bv_big["sports_net"][0].geoms), 2)
+
+        # Soccer oversized meadow caps at FIFA 105 × 68 m
+        sc_big = _gen_soccer(140.0, 95.0)
+        sb = sc_big["sports_line"][0].bounds
+        self.assertLessEqual(sb[2] - sb[0], 106.0)
+        self.assertLessEqual(sb[3] - sb[1], 69.0)
+
+        # American football oversized pad caps at regulation 109.73 × 48.77 m
+        fb_big = _gen_football(130.0, 70.0)
+        fb = fb_big["sports_line"][0].bounds
+        self.assertLessEqual(fb[2] - fb[0], 110.8)
+        self.assertLessEqual(fb[3] - fb[1], 49.6)
+
+    def test_mesh_sports_z_offsets_prevent_bleed_through(self):
+        # Verify Z offsets stay safely above parks (0.16) / cemeteries (0.17) and below plazas (0.40)
+        src = (REPO_ROOT / "rendering" / "blender" / "mesh_sports.py").read_text(encoding="utf-8")
+        import re
+        pairs = {m.group(1): float(m.group(2)) for m in re.finditer(r'\("(sports_[^"]+)",\s*([0-9.]+),', src)}
+        self.assertGreaterEqual(len(pairs), 10)
+        for v in pairs.values():
+            self.assertGreaterEqual(v, 0.30)
+            self.assertLess(v, 0.40)
+        # Court fill colors must have distinct Z offsets so overlapping pads never Z-fight
+        self.assertEqual(
+            len({pairs["sports_court_blue"], pairs["sports_court_red"], pairs["sports_court_green"]}),
+            3,
+        )
+
+    def test_pickleball_overlapping_tennis_skips_green_fill(self):
+        tennis = box(0.0, 0.0, 23.77, 10.97)
+        pickle = box(2.0, 2.0, 15.41, 8.10)  # Fully inside tennis pad
+        gdf = gpd.GeoDataFrame(
+            [
+                {"class": "pitch", "source_tags": "[\"['sport' 'tennis']\"]", "geometry": tennis},
+                {"class": "pitch", "source_tags": "[\"['sport' 'pickleball']\"]", "geometry": pickle},
+            ],
+            crs="EPSG:32616",
+        )
+        res = build_sports_layers(
+            gdf,
+            crs_metric="EPSG:32616",
+            active_poly=box(-5.0, -5.0, 30.0, 20.0),
+            subtract_geom=None,
+            sample_z_rel=_zero_z,
+            cx=0.0,
+            cy=0.0,
+            poly_to_3d_tris=_poly_to_3d_tris,
+        )
+        layers = res["sports_layers"]
+        self.assertIn("sports_court_blue", layers)
+        self.assertNotIn("sports_court_green", layers)
+        self.assertIn("sports_line", layers)
+        self.assertIn("sports_net", layers)
+
     def test_tennis_single_and_multicourt_tiling(self):
         one = _gen_tennis(24.0, 11.0)
-        multi = _gen_tennis(40.0, 20.0)
+        multi = _gen_tennis(40.0, 28.0)  # Realistic 2-court fenced tennis pad
         big = _gen_tennis(118.0, 67.0)
         for d in (one, multi, big):
             self.assertIn("sports_line", d)

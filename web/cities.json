@@ -1,6 +1,38 @@
 {
   "brand": "Mini Cities",
   "defaultCity": "atlanta",
+  "recentUpdates": [
+    {
+      "date": "Jan 2027",
+      "title": "Ambient Map Life & Easter Eggs",
+      "summary": "Added subtle animated map life \u2014 wandering cemetery ghosts, park pond ducks, kites, wheeling birds, fountain shimmer, BeltLine cyclists & joggers, and rare hot-air balloons."
+    },
+    {
+      "date": "Jan 2027",
+      "title": "Airfields & Runway Detail",
+      "summary": "Upgraded ATL, PDK, and FTY with crisp runways, rounded taxiways, aprons, and painted markings."
+    },
+    {
+      "date": "Jan 2027",
+      "title": "Sports Fields, Parks & Cleaner Streets",
+      "summary": "Added soccer pitches, baseball diamonds, tennis and basketball courts, and running tracks; matched park fountains to real locations and removed static baked road cars."
+    },
+    {
+      "date": "Dec 2026",
+      "title": "MARTA Rail Stations & Track-Aligned Labels",
+      "summary": "Added all 38 MARTA rail stations with line-color dots, track-aligned pills, and live arrival cards."
+    },
+    {
+      "date": "Dec 2026",
+      "title": "City-Wide Search & Auto Building Labels",
+      "summary": "Expanded search across 6,300+ named buildings and major roads, plus smart zoom-in building labels and overview collision cleanup."
+    },
+    {
+      "date": "Dec 2026",
+      "title": "Full ITP Coverage & Iconic Landmarks",
+      "summary": "Completed seamless rectangular Atlanta coverage (1.6M+ buildings) with custom-modeled landmarks including Bank of America Plaza, the Westin, Fox Theatre, and King & Queen Towers."
+    }
+  ],
   "cities": [
     {
       "id": "atlanta",

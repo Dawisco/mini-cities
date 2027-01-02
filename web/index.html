@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="minicities-asset-version" content="6.3">
+  <meta name="minicities-asset-version" content="6.4">
   <title>Mini Cities: Atlanta — Interactive Isometric City Map</title>
   <meta name="description" content="Explore an illustrated isometric 3D map of Atlanta Inside the Perimeter with live MARTA buses and trains, animated traffic, and real-time NWS weather.">
   <link rel="canonical" href="https://minicities.net/">
   <meta name="theme-color" content="#0f172a">
-  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=6.3">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6.3">
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=6.4">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6.4">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Mini Cities">
   <meta property="og:url" content="https://minicities.net/">
   <meta property="og:title" content="Mini Cities: Atlanta — Interactive Isometric City Map">
   <meta property="og:description" content="Explore an illustrated isometric 3D map of Atlanta Inside the Perimeter with live MARTA buses and trains, animated traffic, and real-time NWS weather.">
-  <meta property="og:image" content="https://minicities.net/og-preview.jpg?v=6.3">
+  <meta property="og:image" content="https://minicities.net/og-preview.jpg?v=6.4">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -23,10 +23,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Mini Cities: Atlanta — Interactive Isometric City Map">
   <meta name="twitter:description" content="Explore an illustrated isometric 3D map of Atlanta Inside the Perimeter with live MARTA buses and trains, animated traffic, and real-time NWS weather.">
-  <meta name="twitter:image" content="https://minicities.net/og-preview.jpg?v=6.3">
+  <meta name="twitter:image" content="https://minicities.net/og-preview.jpg?v=6.4">
   <meta name="twitter:image:alt" content="Illustrated isometric 3D map of Downtown Atlanta showing Mercedes-Benz Stadium, Centennial Olympic Park, and the Peachtree skyline">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="/style.css?v=6.3">
+  <link rel="stylesheet" href="/style.css?v=6.4">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -141,9 +141,13 @@
             </div>
             <div class="atmo-row">
               <span class="atmo-label">Weather</span>
-              <div class="segmented-tabs" role="group" aria-label="Weather overlay">
+              <div class="segmented-tabs atmo-weather-tabs" role="group" aria-label="Weather overlay">
                 <button class="seg-tab" type="button" data-weather="live">Live</button>
                 <button class="seg-tab active" type="button" data-weather="clear">Clear</button>
+                <button class="seg-tab" type="button" data-weather-preview="rain">Rain</button>
+                <button class="seg-tab" type="button" data-weather-preview="storm">Storm</button>
+                <button class="seg-tab" type="button" data-weather-preview="fog">Fog</button>
+                <button class="seg-tab" type="button" data-weather-preview="snow">Snow</button>
               </div>
             </div>
             <div id="weather-summary" class="atmo-weather-meta">Fetching live NWS conditions…</div>
@@ -214,6 +218,13 @@
             </label>
             <label class="toggle-row">
               <span>
+                <strong>Ambient Life</strong>
+                <small id="ambient-count">Ghosts, ducks, kites &amp; trail life</small>
+              </span>
+              <input id="toggle-ambient" type="checkbox" checked>
+            </label>
+            <label class="toggle-row">
+              <span>
                 <strong>Major Roads</strong>
                 <small id="major-roads-count">Highways &amp; major arteries</small>
               </span>
@@ -248,6 +259,7 @@
           <h2 id="selected-title" class="selected-title"></h2>
           <div id="selected-meta" class="selected-meta"></div>
           <p id="selected-desc" class="selected-desc"></p>
+          <div id="selected-links" class="selected-links" hidden></div>
           <div class="selected-actions">
             <button id="selected-center" class="action-pill" type="button">Center View</button>
             <button id="selected-copy" class="action-pill action-pill-secondary" type="button">Copy Link</button>
@@ -274,6 +286,12 @@
         <button id="btn-fullscreen" class="tool-btn" type="button" title="Toggle fullscreen" aria-label="Toggle fullscreen">
           <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <button id="btn-postcard" class="tool-btn" type="button" title="Save Postcard PNG" aria-label="Save Postcard PNG">
+          <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.8a1.6 1.6 0 0 1 1.6-1.6h2l1.1-1.6h3.6l1.1 1.6h2a1.6 1.6 0 0 1 1.6 1.6v7.1a1.6 1.6 0 0 1-1.6 1.6H5.1a1.6 1.6 0 0 1-1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10.2" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button id="btn-hide-hud" class="tool-btn" type="button" title="Hide HUD (H)" aria-label="Hide HUD">
+          <svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
         <button id="btn-compass" class="tool-btn compass-btn" type="button" title="Compass &amp; Reset View" aria-label="Compass orientation and reset view" aria-expanded="false" aria-controls="panel-compass">
           <span class="compass-dial" aria-hidden="true">
             <span class="compass-arrow">▲</span>
@@ -299,10 +317,15 @@
         <span class="status-sep" aria-hidden="true">&middot;</span>
         <span id="zoom-badge" class="zoom-badge">z2</span>
       </div>
-      <button id="weather-pill" class="weather-pill glass-panel" type="button" hidden title="Open Style &amp; Atmosphere controls">
-        <span id="weather-pill-text"></span>
+      <button id="weather-pill" class="weather-pill glass-panel" type="button" title="Open Style &amp; Atmosphere controls">
+        <span id="weather-pill-text">☀ Day · Clear</span>
       </button>
     </div>
+
+    <!-- Floating restore pill shown only when HUD is hidden (9B.2) -->
+    <button id="btn-show-hud" class="show-hud-pill glass-panel" type="button" hidden aria-label="Show HUD">
+      Show HUD <kbd>H</kbd>
+    </button>
 
     <!-- Bottom-right tracking minimap + attribution -->
     <div class="hud-bottom-right">
@@ -355,9 +378,15 @@
           </div>
           <div class="about-item">
             <span class="about-label">Keyboard Shortcuts</span>
-            <span class="about-val"><kbd>/</kbd> Search &middot; <kbd>+</kbd>/<kbd>-</kbd> Zoom &middot; <kbd>Esc</kbd> Close</span>
+            <span class="about-val"><kbd>/</kbd> Search &middot; <kbd>H</kbd> Hide HUD &middot; <kbd>+</kbd>/<kbd>-</kbd> Zoom &middot; <kbd>Esc</kbd> Close</span>
           </div>
         </div>
+        <section id="about-updates" class="about-updates" hidden aria-label="Recent updates">
+          <div class="about-updates-head">
+            <span class="about-label">Recent Updates</span>
+          </div>
+          <ul id="about-updates-list" class="about-updates-list"></ul>
+        </section>
         <div class="about-footer">
           Contact: <a class="about-link" href="mailto:dawisco@dawisco.com">dawisco@dawisco.com</a>
         </div>
@@ -367,11 +396,12 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js" integrity="sha256-NnwZ+JNtHWwbGCCw3uBT95P8KSd2VcPkcfXtTTe18EU=" crossorigin=""></script>
-  <script src="/geo.js?v=6.3"></script>
-  <script src="/traffic.js?v=6.3"></script>
-  <script src="/transit.js?v=6.3"></script>
-  <script src="/aircraft.js?v=6.3"></script>
-  <script src="/weather.js?v=6.3"></script>
-  <script src="/app.js?v=6.3"></script>
+  <script src="/geo.js?v=6.4"></script>
+  <script src="/traffic.js?v=6.4"></script>
+  <script src="/transit.js?v=6.4"></script>
+  <script src="/aircraft.js?v=6.4"></script>
+  <script src="/weather.js?v=6.4"></script>
+  <script src="/ambient.js?v=6.4"></script>
+  <script src="/app.js?v=6.4"></script>
 </body>
 </html>

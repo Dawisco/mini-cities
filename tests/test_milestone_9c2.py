@@ -27,6 +27,7 @@ class TestHotSwappableLifecycle(unittest.TestCase):
             "destroyCtrl(state.buildingsController)",
             "destroyCtrl(state.sharedMotion)",
             "destroyCtrl(state.weatherController)",
+            "destroyCtrl(state.ambientController)",
             "destroyCtrl(state.aircraftController)",
             "destroyCtrl(state.transitController)",
             "destroyCtrl(state.trafficController)",
@@ -41,7 +42,7 @@ class TestHotSwappableLifecycle(unittest.TestCase):
         self.assertNotIn("window.location.href =", render_city_body)
 
     def test_controllers_abort_in_flight_polls_on_destroy(self) -> None:
-        for rel in ("web/transit.js", "web/aircraft.js", "web/weather.js"):
+        for rel in ("web/transit.js", "web/aircraft.js", "web/weather.js", "web/ambient.js"):
             src = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("lifecycleAbort", src, f"Missing lifecycleAbort in {rel}")
             self.assertIn("lifecycleAbort.abort()", src, f"Missing abort() in destroy() of {rel}")
@@ -60,6 +61,7 @@ class TestHotSwappableLifecycle(unittest.TestCase):
             f"transit.js?v={ver}",
             f"aircraft.js?v={ver}",
             f"weather.js?v={ver}",
+            f"ambient.js?v={ver}",
             f"app.js?v={ver}",
             f"favicon.png?v={ver}",
             f"apple-touch-icon.png?v={ver}",

@@ -23,6 +23,12 @@ overlays:
     - pattern: '\bIvan Allen\s+(?:Junior|Jr\.?)\b'
       replacement: "Ivan Allen Jr"
 
+ambient:
+  fountains:
+    - name: "Fountain of Rings"
+      lat: 33.76037
+      lon: -84.39355
+
 render_limits:
   max_total_cars: 1000
   max_parked_cars: 850

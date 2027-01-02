@@ -59,6 +59,7 @@
       transit: true,
       railStations: true,
       aircraft: false,
+      ambient: true,
       majorRoads: false,
       buildingLabels: true,
       allBuildings: false
@@ -118,6 +119,7 @@
     showTransit: true,
     showRailStations: true,
     showAircraft: false,
+    showAmbient: true,
     showMajorRoads: false,
     showBuildingLabels: true,
     showAllBuildings: false,
@@ -126,6 +128,8 @@
     transitController: null,
     aircraftController: null,
     weatherController: null,
+    ambientController: null,
+    hudHidden: false,
     minimapDragging: false,
     toastTimer: null,
     urlSyncTimer: null,
@@ -155,6 +159,8 @@
     toggleRailStations: document.getElementById("toggle-rail-stations"),
     railStationsCount: document.getElementById("rail-stations-count"),
     toggleAircraft: document.getElementById("toggle-aircraft"),
+    toggleAmbient: document.getElementById("toggle-ambient"),
+    ambientCount: document.getElementById("ambient-count"),
     toggleRoads: document.getElementById("toggle-roads"),
     toggleBuildingLabels: document.getElementById("toggle-building-labels"),
     buildingLabelsCount: document.getElementById("building-labels-count"),
@@ -172,9 +178,13 @@
     selectedTitle: document.getElementById("selected-title"),
     selectedMeta: document.getElementById("selected-meta"),
     selectedDesc: document.getElementById("selected-desc"),
+    selectedLinks: document.getElementById("selected-links"),
     selectedClose: document.getElementById("selected-close"),
     selectedCenter: document.getElementById("selected-center"),
     selectedCopy: document.getElementById("selected-copy"),
+    btnPostcard: document.getElementById("btn-postcard"),
+    btnHideHud: document.getElementById("btn-hide-hud"),
+    btnShowHud: document.getElementById("btn-show-hud"),
     statusText: document.getElementById("status-text"),
     zoomBadge: document.getElementById("zoom-badge"),
     minimapCard: document.getElementById("minimap-card"),
@@ -187,6 +197,8 @@
     aboutLiveFeeds: document.getElementById("about-live-feeds"),
     aboutBldgCount: document.getElementById("about-bldg-count"),
     aboutTileStats: document.getElementById("about-tile-stats"),
+    aboutUpdates: document.getElementById("about-updates"),
+    aboutUpdatesList: document.getElementById("about-updates-list"),
     modalAbout: document.getElementById("modal-about"),
     toast: document.getElementById("toast"),
     btnTheme: document.getElementById("btn-theme"),
@@ -807,6 +819,272 @@
     return `${Math.round(meters)} m (${ft} ft)`;
   }
 
+  function formatStoriesEstimate(item) {
+    if (!item) return null;
+    if (typeof item.floors === "number" && Number.isFinite(item.floors) && item.floors >= 1) {
+      const f = Math.round(item.floors);
+      return `${f} ${f === 1 ? "story" : "stories"}`;
+    }
+    const hm = Number(item.height_m);
+    if (!Number.isFinite(hm) || hm < 3.0) return null;
+    const est = Math.max(1, Math.round(hm / 3.4));
+    return `~${est} ${est === 1 ? "story" : "stories"}`;
+  }
+
+  function formatBuildingClassLabel(cls) {
+    if (cls == null) return null;
+    const raw = String(cls).trim().toLowerCase();
+    if (!raw || raw === "building" || raw === "yes" || raw === "structure") {
+      return null;
+    }
+    return raw
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function computeBuildingHeightRank(heightM) {
+    const hm = Number(heightM);
+    if (!Number.isFinite(hm) || hm <= 0) return null;
+    let pool = null;
+    if (state.placesSharded) {
+      if (!Array.isArray(state.globalSearchBuildings) || state.globalSearchBuildings.length === 0) {
+        return null;
+      }
+      pool = state.globalSearchBuildings;
+    } else {
+      pool = state.buildings;
+    }
+    if (!Array.isArray(pool) || pool.length < 5) return null;
+    let taller = 0;
+    let totalWithHeight = 0;
+    for (let i = 0; i < pool.length; i++) {
+      const h = Number(pool[i] && pool[i].height_m);
+      if (!Number.isFinite(h) || h <= 0) continue;
+      totalWithHeight += 1;
+      if (h > hm + 0.05) taller += 1;
+    }
+    if (totalWithHeight < 5) return null;
+    return {
+      rank: taller + 1,
+      total: totalWithHeight
+    };
+  }
+
+  function buildSelectedMetaParts(item) {
+    const isTransit = item.kind === "transit";
+    const isAircraft = item.kind === "aircraft";
+    const isStation = item.kind === "station";
+    const isRoad = item.category === "road" || item.kind === "road";
+    const isPark = item.category === "park";
+    const metaParts = [];
+
+    if ((isTransit || isAircraft) && item.metaLine) {
+      metaParts.push(item.metaLine);
+    } else if (isStation) {
+      if (Array.isArray(item.lines) && item.lines.length) {
+        metaParts.push(`${item.lines.join(" / ")} ${item.lines.length === 1 ? "Line" : "Lines"}`);
+      }
+      metaParts.push(item.underground ? "Underground" : "Surface / Elevated");
+    } else if (isRoad) {
+      const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
+      metaParts.push(roadMeta.label);
+    } else if (item.height_ft) {
+      const stories = formatStoriesEstimate(item);
+      metaParts.push(stories ? `${item.height_ft} ft (${stories})` : `${item.height_ft} ft`);
+    } else if (item.height_m) {
+      const dim = formatMetersFeet(item.height_m);
+      const stories = formatStoriesEstimate(item);
+      if (dim) metaParts.push(stories ? `${dim} · ${stories}` : `Est. height ${dim}`);
+    }
+
+    if (!isRoad && !isTransit && !isAircraft && !isStation && item.class) {
+      const clsLabel = formatBuildingClassLabel(item.class);
+      if (clsLabel) metaParts.push(clsLabel);
+    }
+    if (!isTransit && !isAircraft && !isStation && !isRoad && item.neighborhood) {
+      metaParts.push(String(item.neighborhood).trim());
+    }
+    const rankHeightM = Number(item.height_m) || (item.height_ft ? Number(item.height_ft) / 3.28084 : 0);
+    if (!isTransit && !isAircraft && !isStation && !isRoad && !isPark && rankHeightM > 0) {
+      const rankInfo = computeBuildingHeightRank(rankHeightM);
+      if (rankInfo) {
+        metaParts.push(`#${rankInfo.rank} tallest`);
+      }
+    }
+    return metaParts;
+  }
+
+  function resolveItemReferenceLinks(item) {
+    const links = [];
+    if (!item) return links;
+    if (typeof item.wikipedia === "string" && item.wikipedia.trim()) {
+      const raw = item.wikipedia.trim();
+      let href = "";
+      if (/^https?:\/\//i.test(raw)) {
+        href = raw;
+      } else {
+        const idx = raw.indexOf(":");
+        if (idx > 0 && idx < 6) {
+          const lang = raw.slice(0, idx).toLowerCase();
+          const title = raw.slice(idx + 1).trim().replace(/\s+/g, "_");
+          href = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`;
+        } else {
+          href = `https://en.wikipedia.org/wiki/${encodeURIComponent(raw.replace(/\s+/g, "_"))}`;
+        }
+      }
+      links.push({ label: "Wikipedia ↗", href });
+    }
+    if (typeof item.wikidata === "string" && /^Q\d+$/i.test(item.wikidata.trim())) {
+      const qid = item.wikidata.trim().toUpperCase();
+      links.push({ label: `Wikidata (${qid}) ↗`, href: `https://www.wikidata.org/wiki/${qid}` });
+    }
+    return links;
+  }
+
+  function setHudHidden(hidden) {
+    state.hudHidden = Boolean(hidden);
+    document.documentElement.classList.toggle("hud-hidden", state.hudHidden);
+    if (dom.btnShowHud) {
+      dom.btnShowHud.hidden = !state.hudHidden;
+    }
+    if (state.hudHidden) {
+      closeAllPopovers(null);
+      if (dom.modalAbout) dom.modalAbout.hidden = true;
+    }
+  }
+
+  async function savePostcardPng() {
+    if (!state.map || !state.cityMeta) return;
+    const mapEl = state.map.getContainer();
+    const mapRect = mapEl.getBoundingClientRect();
+    const w = Math.max(1, Math.round(mapRect.width));
+    const h = Math.max(1, Math.round(mapRect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const out = document.createElement("canvas");
+    out.width = Math.round(w * dpr);
+    out.height = Math.round(h * dpr);
+    const ctx = out.getContext("2d");
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // 1. Background fill
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--canvas-bg").trim() || "#1c2026";
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Visible tile images (apply live Dusk/Night/Weather CSS filter)
+    const tilePane = state.map.getPane("tilePane");
+    const tileFilter = tilePane && tilePane.style.filter ? tilePane.style.filter : "none";
+    const tileImgs = tilePane ? tilePane.querySelectorAll("img.leaflet-tile") : [];
+    ctx.save();
+    ctx.filter = tileFilter;
+    let drewAnyTile = false;
+    tileImgs.forEach((img) => {
+      if (!img.complete || img.naturalWidth === 0) return;
+      const r = img.getBoundingClientRect();
+      if (r.right <= mapRect.left || r.left >= mapRect.right || r.bottom <= mapRect.top || r.top >= mapRect.bottom) return;
+      try {
+        ctx.drawImage(img, r.left - mapRect.left, r.top - mapRect.top, r.width, r.height);
+        drewAnyTile = true;
+      } catch (_) {}
+    });
+    ctx.restore();
+
+    // 3. Overlay canvases (traffic, transit, aircraft, buildings, ambient, weather)
+    const canvases = mapEl.querySelectorAll("canvas");
+    canvases.forEach((c) => {
+      if (c === out || c.width === 0 || c.height === 0) return;
+      const r = c.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      try {
+        ctx.drawImage(c, r.left - mapRect.left, r.top - mapRect.top, r.width, r.height);
+      } catch (_) {}
+    });
+
+    // 4. Subtle Dusk/Night mood tint
+    const wState = state.weatherController && typeof state.weatherController.getState === "function"
+      ? state.weatherController.getState()
+      : null;
+    if (wState && wState.resolvedPhase === "dusk") {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, "rgba(88, 28, 135, 0.14)");
+      grad.addColorStop(0.55, "rgba(234, 88, 12, 0.12)");
+      grad.addColorStop(1, "rgba(30, 41, 59, 0.20)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    } else if (wState && wState.resolvedPhase === "night") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.30)";
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 5. Tasteful Ligne Claire Postcard Frame & Caption Strip
+    const barH = 44;
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    ctx.fillStyle = isLight ? "rgba(252, 249, 244, 0.94)" : "rgba(18, 22, 28, 0.90)";
+    ctx.fillRect(0, h - barH, w, barH);
+    ctx.strokeStyle = isLight ? "rgba(25, 32, 42, 0.18)" : "rgba(255, 255, 255, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h - barH + 0.5);
+    ctx.lineTo(w, h - barH + 0.5);
+    ctx.stroke();
+
+    const cityTitle = (state.cityMeta && state.cityMeta.title) || (state.activeCity && state.activeCity.title) || "Mini Cities";
+    const placeSuffix = state.selectedItem && state.selectedItem.name ? ` · ${state.selectedItem.name}` : "";
+    const leftText = `${cityTitle}${placeSuffix}`;
+
+    const [cpx, cpy] = latLngToPx(state.map.getCenter());
+    let coordStr = `z${Number(state.map.getZoom().toFixed(1))}`;
+    if (state.geoProjector && typeof state.geoProjector.canvasToLatLon === "function") {
+      const ll = state.geoProjector.canvasToLatLon(cpx, cpy);
+      if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) {
+        const ns = ll.lat >= 0 ? "N" : "S";
+        const ew = ll.lon >= 0 ? "E" : "W";
+        coordStr = `${Math.abs(ll.lat).toFixed(4)}°${ns}, ${Math.abs(ll.lon).toFixed(4)}°${ew} · z${Number(state.map.getZoom().toFixed(1))}`;
+      }
+    }
+
+    ctx.textBaseline = "middle";
+    ctx.font = '700 13px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = isLight ? "#1b222c" : "#f4f6f8";
+    ctx.textAlign = "left";
+    ctx.fillText(leftText, 16, h - barH * 0.5, Math.max(80, w - 240));
+
+    ctx.font = '500 11px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = isLight ? "#4e5968" : "#a8b2c1";
+    ctx.textAlign = "right";
+    ctx.fillText(`${coordStr} · minicities.net`, w - 16, h - barH * 0.5);
+    ctx.restore();
+
+    if (!drewAnyTile) {
+      showToast("No tiles visible to capture yet");
+      return;
+    }
+    try {
+      out.toBlob((blob) => {
+        if (!blob) {
+          showToast("Could not encode postcard image");
+          return;
+        }
+        const slug = (state.activeCity && state.activeCity.id) || "city";
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `minicities-${slug}-postcard.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast("Postcard PNG saved");
+      }, "image/png");
+    } catch (_) {
+      showToast("Browser blocked snapshot export (CORS)");
+    }
+  }
+
   function safeStorageGet(key, fallback) {
     try {
       const val = window.localStorage.getItem(key);
@@ -1275,6 +1553,10 @@
       dom.selectedCard.hidden = true;
       dom.selectedCategory.style.background = "";
       dom.selectedCategory.style.color = "";
+      if (dom.selectedLinks) {
+        dom.selectedLinks.hidden = true;
+        dom.selectedLinks.innerHTML = "";
+      }
       if (state.transitController) {
         state.transitController.clearSelection();
       }
@@ -1334,30 +1616,41 @@
     }
     dom.selectedTitle.textContent = item.name;
 
-    const metaParts = [];
-    if ((isTransit || isAircraft) && item.metaLine) {
-      metaParts.push(item.metaLine);
-    } else if (isStation) {
-      if (Array.isArray(item.lines) && item.lines.length) {
-        metaParts.push(`${item.lines.join(" / ")} ${item.lines.length === 1 ? "Line" : "Lines"}`);
-      }
-      metaParts.push(item.underground ? "Underground" : "Surface / Elevated");
-    } else if (isRoad) {
-      const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
-      metaParts.push(roadMeta.label);
-    } else if (item.height_ft) {
-      metaParts.push(`${item.height_ft} ft`);
-    } else if (item.height_m) {
-      const dim = formatMetersFeet(item.height_m);
-      if (dim) metaParts.push(`Est. height ${dim}`);
-    }
-    if (!isRoad && !isTransit && !isAircraft && !isStation && item.class) {
-      metaParts.push(item.class);
-    }
-    if (typeof pxVal === "number" && typeof pyVal === "number") {
-      metaParts.push(`${Math.round(pxVal)}, ${Math.round(pyVal)} px`);
-    }
+    const metaParts = buildSelectedMetaParts(item);
     dom.selectedMeta.textContent = metaParts.join(" · ");
+    dom.selectedMeta.hidden = metaParts.length === 0;
+
+    if (
+      state.placesSharded &&
+      !state.globalSearchBuildings &&
+      !isTransit &&
+      !isAircraft &&
+      !isStation &&
+      !isRoad &&
+      !isPark &&
+      (item.height_m || item.height_ft)
+    ) {
+      const loadSeq = state.cityLoadSeq;
+      const selectedId = item.id;
+      ensureGlobalSearchIndex().then((loaded) => {
+        if (!loaded || loadSeq !== state.cityLoadSeq) return;
+        if (!state.selectedItem || state.selectedItem.id !== selectedId || dom.selectedCard.hidden) return;
+        const nextParts = buildSelectedMetaParts(state.selectedItem);
+        dom.selectedMeta.textContent = nextParts.join(" · ");
+        dom.selectedMeta.hidden = nextParts.length === 0;
+      });
+    }
+
+    if (dom.selectedLinks) {
+      const extLinks = resolveItemReferenceLinks(item);
+      dom.selectedLinks.innerHTML = extLinks
+        .map(
+          (l) =>
+            `<a class="selected-ext-link" href="${escapeHtml(l.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)}</a>`
+        )
+        .join("");
+      dom.selectedLinks.hidden = extLinks.length === 0;
+    }
 
     if (isStation) {
       const desc = formatStationCardText(item);
@@ -1366,13 +1659,9 @@
     } else if (item.description) {
       dom.selectedDesc.textContent = item.description;
       dom.selectedDesc.hidden = false;
-    } else if (isRoad) {
-      const roadMeta = ROAD_CLASS_META[item.road_class] || ROAD_CLASS_META.secondary;
-      dom.selectedDesc.textContent = `${roadMeta.label} corridor in ${getAreaLabel()} (Overture Maps transportation network).`;
-      dom.selectedDesc.hidden = false;
     } else {
-      dom.selectedDesc.textContent = `Overture named ${item.class || "structure"} mapped onto the ${getAreaLabel()} terrain canvas.`;
-      dom.selectedDesc.hidden = false;
+      dom.selectedDesc.textContent = "";
+      dom.selectedDesc.hidden = true;
     }
 
     dom.selectedCard.hidden = false;
@@ -2151,7 +2440,9 @@
     }
 
     function draw() {
-      if ((!showDots && !showLabels) || isZooming || !state.cityMeta) {
+      const inspectZoom =
+        state.cityMeta && map.getZoom() >= state.cityMeta.max_zoom - 1.25 && state.buildings.length > 0;
+      if ((!showDots && !showLabels && !inspectZoom) || isZooming || !state.cityMeta) {
         visibleHits = [];
         visibleLabelCount = 0;
         clearCanvas();
@@ -2200,6 +2491,17 @@
         ctx.strokeStyle = "#f4f6f8";
         ctx.lineWidth = 1;
         ctx.stroke();
+      } else if (inspectZoom) {
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (b.px < minPx || b.px > maxPx || b.py < minPy || b.py > maxPy) continue;
+          const sx = originPt.x + b.px * scaleZ;
+          const sy = originPt.y + b.py * scaleZ;
+          const hit = { b, sx, sy, labelBox: null };
+          nextHits.push(hit);
+          if (b.id === hoveredId) hoveredHit = hit;
+          if (b.id === selectedId) selectedHit = hit;
+        }
       }
 
       const drawnLabels = [];
@@ -2320,9 +2622,9 @@
     }
 
     function findClosestHit(containerPt) {
-      if ((!showDots && !showLabels) || !visibleHits.length) return null;
+      if (!visibleHits.length) return null;
       let best = null;
-      let bestDist = 10;
+      let bestDist = showDots ? 10 : 18;
       for (let i = 0; i < visibleHits.length; i++) {
         const h = visibleHits[i];
         const lb = h.labelBox;
@@ -2338,8 +2640,18 @@
       return best;
     }
 
+    function formatHoverTooltipHtml(b) {
+      const parts = [`<strong>${escapeHtml(b.name)}</strong>`];
+      if (b.height_m) {
+        const ft = Math.round(Number(b.height_m) * 3.28084);
+        const st = formatStoriesEstimate(b);
+        parts.push(st ? `${ft} ft · ${st}` : `${ft} ft`);
+      }
+      return parts.join(" · ");
+    }
+
     function onMouseMove(evt) {
-      if ((!showDots && !showLabels) || isZooming || !visibleHits.length) {
+      if (isZooming || !visibleHits.length) {
         if (hoveredId !== null || tooltipOpen) {
           closeTooltip();
           draw();
@@ -2351,16 +2663,11 @@
         const changed = hoveredId !== best.b.id;
         hoveredId = best.b.id;
         setMapCursor(true);
-        if (showDots && !best.labelBox) {
-          tooltip.setContent(escapeHtml(best.b.name));
-          tooltip.setLatLng(pxToLatLng(best.b.px, best.b.py));
-          if (!tooltipOpen) {
-            tooltip.openOn(map);
-            tooltipOpen = true;
-          }
-        } else if (tooltipOpen) {
-          map.closeTooltip(tooltip);
-          tooltipOpen = false;
+        tooltip.setContent(formatHoverTooltipHtml(best.b));
+        tooltip.setLatLng(pxToLatLng(best.b.px, best.b.py));
+        if (!tooltipOpen) {
+          tooltip.openOn(map);
+          tooltipOpen = true;
         }
         if (changed) draw();
       } else if (hoveredId !== null || tooltipOpen || mapCursorActive) {
@@ -2377,7 +2684,7 @@
     }
 
     function onMapClick(evt) {
-      if ((!showDots && !showLabels) || isZooming || !visibleHits.length) return;
+      if (isZooming || !visibleHits.length) return;
       const best = findClosestHit(evt.containerPoint);
       if (best) {
         closeAllPopovers(null);
@@ -2883,14 +3190,48 @@
       });
     });
 
+    if (dom.btnPostcard) {
+      dom.btnPostcard.addEventListener("click", () => {
+        savePostcardPng();
+      });
+    }
+    if (dom.btnHideHud) {
+      dom.btnHideHud.addEventListener("click", () => {
+        setHudHidden(!state.hudHidden);
+      });
+    }
+    if (dom.btnShowHud) {
+      dom.btnShowHud.addEventListener("click", () => {
+        setHudHidden(false);
+      });
+    }
+
     document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((tab) => {
       tab.addEventListener("click", () => {
         const mode = tab.getAttribute("data-weather") || "clear";
         document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((t) => {
           t.classList.toggle("active", t === tab);
         });
+        document.querySelectorAll("#panel-style .seg-tab[data-weather-preview]").forEach((t) => {
+          t.classList.remove("active");
+        });
         if (state.weatherController) {
           state.weatherController.setWeatherMode(mode);
+        }
+      });
+    });
+
+    document.querySelectorAll("#panel-style .seg-tab[data-weather-preview]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const cat = tab.getAttribute("data-weather-preview") || "";
+        document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((t) => {
+          t.classList.remove("active");
+        });
+        document.querySelectorAll("#panel-style .seg-tab[data-weather-preview]").forEach((t) => {
+          t.classList.toggle("active", t === tab);
+        });
+        if (state.weatherController && typeof state.weatherController.setPreviewCategory === "function") {
+          state.weatherController.setPreviewCategory(cat);
         }
       });
     });
@@ -2962,6 +3303,15 @@
         }
       });
     }
+    if (dom.toggleAmbient) {
+      dom.toggleAmbient.addEventListener("change", () => {
+        state.showAmbient = dom.toggleAmbient.checked;
+        state.userLayerPrefs.ambient = state.showAmbient;
+        if (state.ambientController) {
+          state.ambientController.setEnabled(state.showAmbient);
+        }
+      });
+    }
     dom.toggleRoads.addEventListener("change", () => {
       state.showMajorRoads = dom.toggleRoads.checked;
       state.userLayerPrefs.majorRoads = state.showMajorRoads;
@@ -3003,6 +3353,9 @@
       const tag = document.activeElement && document.activeElement.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA";
       if (evt.key === "Escape") {
+        if (state.hudHidden) {
+          setHudHidden(false);
+        }
         dom.modalAbout.hidden = true;
         closeAllPopovers(null);
         return;
@@ -3011,6 +3364,9 @@
       if (evt.key === "/") {
         evt.preventDefault();
         togglePopover("panel-search");
+      } else if (evt.key === "h" || evt.key === "H") {
+        evt.preventDefault();
+        setHudHidden(!state.hudHidden);
       } else if (evt.key === "+" || evt.key === "=") {
         if (state.map) state.map.zoomIn();
       } else if (evt.key === "-") {
@@ -3079,6 +3435,7 @@
     sync(dom.toggleTransit, "transit");
     sync(dom.toggleRailStations, "railStations");
     sync(dom.toggleAircraft, "aircraft");
+    sync(dom.toggleAmbient, "ambient");
     sync(dom.toggleRoads, "majorRoads");
     sync(dom.toggleBuildingLabels, "buildingLabels");
     sync(dom.toggleBuildings, "allBuildings");
@@ -3091,6 +3448,7 @@
     state.showTransit = Boolean(p.transit);
     state.showRailStations = Boolean(p.railStations);
     state.showAircraft = Boolean(p.aircraft);
+    state.showAmbient = p.ambient !== false;
     state.showMajorRoads = Boolean(p.majorRoads);
     state.showBuildingLabels = Boolean(p.buildingLabels);
     state.showAllBuildings = Boolean(p.allBuildings);
@@ -3128,6 +3486,8 @@
     };
     destroyCtrl(state.weatherController);
     state.weatherController = null;
+    destroyCtrl(state.ambientController);
+    state.ambientController = null;
     destroyCtrl(state.aircraftController);
     state.aircraftController = null;
     destroyCtrl(state.transitController);
@@ -3220,7 +3580,8 @@
     document.querySelectorAll("#panel-places .seg-tab[data-filter]").forEach((t) => {
       t.classList.toggle("active", t.getAttribute("data-filter") === "all");
     });
-    if (dom.weatherPill) dom.weatherPill.hidden = true;
+    if (dom.weatherPill) dom.weatherPill.hidden = false;
+    if (dom.weatherPillText) dom.weatherPillText.textContent = "☀ Day · Clear";
     if (dom.weatherSummary) dom.weatherSummary.textContent = "Fetching live NWS conditions…";
     if (dom.minimapImg) dom.minimapImg.removeAttribute("src");
   }
@@ -3242,6 +3603,7 @@
           transit: Boolean(state.transitController),
           aircraft: Boolean(state.aircraftController),
           weather: Boolean(state.weatherController),
+          ambient: Boolean(state.ambientController),
           sharedMotion: Boolean(state.sharedMotion)
         },
         markers: {
@@ -3835,25 +4197,43 @@
         initialWeatherMode: state.lastAtmosphere.weatherMode || "clear",
         onUpdate(wState) {
           if (loadSeq !== state.cityLoadSeq) return;
+          if (state.ambientController && typeof state.ambientController.setAtmosphere === "function") {
+            state.ambientController.setAtmosphere(wState);
+          }
           document.querySelectorAll("#panel-style .seg-tab[data-time]").forEach((t) => {
             t.classList.toggle("active", t.getAttribute("data-time") === wState.timeMode);
           });
           document.querySelectorAll("#panel-style .seg-tab[data-weather]").forEach((t) => {
-            t.classList.toggle("active", t.getAttribute("data-weather") === wState.weatherMode);
+            t.classList.toggle("active", !wState.previewCategory && t.getAttribute("data-weather") === wState.weatherMode);
+          });
+          document.querySelectorAll("#panel-style .seg-tab[data-weather-preview]").forEach((t) => {
+            t.classList.toggle("active", Boolean(wState.previewCategory) && t.getAttribute("data-weather-preview") === wState.previewCategory);
           });
           const live = wState.live;
-          if (!live) return;
-          const tempStr = typeof live.temp_f === "number" ? `${Math.round(live.temp_f)}°F` : "";
-          const windStr = typeof live.wind_mph === "number" ? `${Math.round(live.wind_mph)} mph` : "";
+          const phaseLabel =
+            wState.resolvedPhase === "night"
+              ? "Night"
+              : wState.resolvedPhase === "dusk"
+              ? "Dusk"
+              : "Day";
+          const activeCat = wState.previewCategory || (live && live.category) || "clear";
           const icon =
-            wState.resolvedPhase === "night" && live.category === "clear"
+            wState.resolvedPhase === "night" && activeCat === "clear"
               ? "🌙"
-              : weatherIcon[wState.previewCategory || live.category] || "☀";
+              : wState.resolvedPhase === "dusk" && activeCat === "clear"
+              ? "🌇"
+              : weatherIcon[activeCat] || "☀";
           const condLabel = wState.previewCategory
             ? `${wState.previewCategory.replace("_", " ")} (preview)`
-            : live.condition || "Clear";
+            : live && live.condition
+            ? live.condition
+            : "Clear";
+          const tempStr = live && typeof live.temp_f === "number" ? `${Math.round(live.temp_f)}°F` : "";
+          const windStr = live && typeof live.wind_mph === "number" ? `${Math.round(live.wind_mph)} mph` : "";
 
-          const fullSummaryParts = [live.station || "NWS", tempStr, condLabel];
+          const fullSummaryParts = live
+            ? [live.station || "NWS", tempStr, condLabel]
+            : [phaseLabel, condLabel];
           if (windStr) fullSummaryParts.push(`Wind ${windStr}`);
           const fullSummary = fullSummaryParts.filter(Boolean).join(" · ");
           if (dom.weatherSummary) {
@@ -3870,10 +4250,40 @@
                 pillCond = `${pillCond.slice(0, 17).trimEnd()}…`;
               }
             }
-            const pillParts = [`${icon} ${tempStr}`.trim(), pillCond];
+            const pillParts = tempStr
+              ? [`${icon} ${tempStr}`.trim(), pillCond]
+              : [`${icon} ${phaseLabel}`, pillCond];
             dom.weatherPillText.textContent = pillParts.filter(Boolean).join(" · ");
             dom.weatherPill.title = fullSummary;
             dom.weatherPill.hidden = false;
+          }
+        }
+      });
+    }
+
+    if (window.MiniCitiesAmbient && typeof window.MiniCitiesAmbient.create === "function") {
+      state.ambientController = window.MiniCitiesAmbient.create({
+        map,
+        cityMeta,
+        assetsBase,
+        versionedAssets,
+        enabled: state.showAmbient,
+        initialAtmosphere: state.weatherController && typeof state.weatherController.getState === "function"
+          ? state.weatherController.getState()
+          : null,
+        onUpdate(st) {
+          if (loadSeq !== state.cityLoadSeq || !dom.ambientCount) return;
+          if (!st.available) {
+            state.showAmbient = false;
+            if (dom.toggleAmbient) {
+              dom.toggleAmbient.checked = false;
+              dom.toggleAmbient.disabled = true;
+            }
+            dom.ambientCount.textContent = "Not available for this city";
+          } else if (st.reducedMotion) {
+            dom.ambientCount.textContent = "Paused (reduced motion)";
+          } else {
+            dom.ambientCount.textContent = "Ghosts, ducks, kites & trail life";
           }
         }
       });
@@ -3944,11 +4354,48 @@
     return true;
   }
 
+  function renderAboutUpdates() {
+    if (!dom.aboutUpdates || !dom.aboutUpdatesList) return;
+    const list = state.citiesConfig && Array.isArray(state.citiesConfig.recentUpdates)
+      ? state.citiesConfig.recentUpdates
+      : [];
+    while (dom.aboutUpdatesList.firstChild) {
+      dom.aboutUpdatesList.removeChild(dom.aboutUpdatesList.firstChild);
+    }
+    if (!list.length) {
+      dom.aboutUpdates.hidden = true;
+      return;
+    }
+    list.forEach((entry) => {
+      if (!entry || !entry.title) return;
+      const li = document.createElement("li");
+      li.className = "about-update-item";
+      const top = document.createElement("div");
+      top.className = "about-update-top";
+      const title = document.createElement("span");
+      title.className = "about-update-title";
+      title.textContent = String(entry.title);
+      const dt = document.createElement("span");
+      dt.className = "about-update-date";
+      dt.textContent = String(entry.date || "");
+      top.appendChild(title);
+      top.appendChild(dt);
+      const p = document.createElement("p");
+      p.className = "about-update-summary";
+      p.textContent = String(entry.summary || "");
+      li.appendChild(top);
+      li.appendChild(p);
+      dom.aboutUpdatesList.appendChild(li);
+    });
+    dom.aboutUpdates.hidden = false;
+  }
+
   async function init() {
     applyTheme(safeStorageGet("minicities_theme", "dark"));
     const initialUrl = parseInitialUrlState();
 
     state.citiesConfig = await fetchJson("/cities.json");
+    renderAboutUpdates();
     registerAppApi();
 
     const allCities = Array.isArray(state.citiesConfig && state.citiesConfig.cities)

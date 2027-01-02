@@ -594,7 +594,7 @@ kbd {
 .selected-meta {
   font: 500 11.5px/1.3 var(--font-mono);
   color: var(--text-secondary);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .selected-desc {
@@ -608,6 +608,7 @@ kbd {
 .selected-actions {
   display: flex;
   gap: 8px;
+  margin-top: 2px;
 }
 
 .action-pill {
@@ -1190,6 +1191,69 @@ kbd {
   text-align: center;
 }
 
+.about-updates {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hud-border);
+}
+
+.about-updates-head {
+  margin-bottom: 7px;
+}
+
+.about-updates-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 0 0;
+  max-height: 155px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.about-update-item {
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--hud-border);
+  background: rgba(127, 127, 127, 0.05);
+}
+
+.about-update-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.about-update-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.about-update-date {
+  flex-shrink: 0;
+  font: 700 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.about-update-summary {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.tw-ambient-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 460;
+  pointer-events: none;
+}
+
 .about-link {
   color: var(--text-primary);
   text-decoration: none;
@@ -1422,4 +1486,94 @@ kbd {
 .cat-badge.is-aircraft {
   background: rgba(56, 189, 248, 0.20);
   color: #38bdf8;
+}
+
+/* 9B.1 Selected Card External Links (Wikipedia / Wikidata) */
+.selected-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.selected-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(229, 154, 71, 0.35);
+  text-decoration: none;
+  transition: filter 0.14s ease;
+}
+
+.selected-ext-link:hover {
+  filter: brightness(1.12);
+}
+
+/* 9B.2 Hide HUD / Postcard Snapshot Mode */
+.show-hud-pill {
+  position: fixed;
+  bottom: 14px;
+  left: 14px;
+  z-index: 950;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg);
+  color: var(--text-primary);
+  font: 600 12px/1 var(--font-sans);
+  cursor: pointer;
+  opacity: 0.9;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.show-hud-pill[hidden] {
+  display: none !important;
+}
+
+.show-hud-pill:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.show-hud-pill kbd {
+  font: 600 10px/1 var(--font-mono);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.22);
+}
+
+html.hud-hidden .hud-top-left,
+html.hud-hidden .hud-top-right,
+html.hud-hidden .hud-bottom-left,
+html.hud-hidden .hud-bottom-right,
+html.hud-hidden .modal-backdrop {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html.hud-hidden .show-hud-pill {
+  display: inline-flex !important;
+}
+
+/* 9B.3 Weather Preview Chips */
+.atmo-weather-tabs {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+  max-width: 230px;
+}
+
+.atmo-weather-tabs .seg-tab {
+  padding: 4px 7px;
+  font-size: 11px;
 }

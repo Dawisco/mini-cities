@@ -102,6 +102,21 @@ def build_city_manifests(
         reg.get("nws_user_agent") or "MiniCitiesMap/1.0 (https://minicities.net; dawisco@proton.me)"
     ).strip()
 
+    recent_updates: list[dict[str, str]] = []
+    raw_updates = reg.get("recent_updates")
+    if raw_updates is not None:
+        if not isinstance(raw_updates, list):
+            raise ValueError(f"recent_updates must be a list in {registry_path}")
+        for idx, u in enumerate(raw_updates):
+            if not isinstance(u, dict):
+                raise ValueError(f"recent_updates[{idx}] must be a mapping")
+            u_date = str(u.get("date") or "").strip()
+            u_title = str(u.get("title") or "").strip()
+            u_summary = str(u.get("summary") or "").strip()
+            if not (u_date and u_title and u_summary):
+                raise ValueError(f"recent_updates[{idx}] must define non-empty date, title, and summary")
+            recent_updates.append({"date": u_date, "title": u_title, "summary": u_summary})
+
     raw_cities = reg.get("cities")
     if not isinstance(raw_cities, list) or not raw_cities:
         raise ValueError(f"City registry must contain a non-empty 'cities' list: {registry_path}")
@@ -265,6 +280,7 @@ def build_city_manifests(
     web_payload = {
         "brand": brand,
         "defaultCity": default_city,
+        "recentUpdates": recent_updates,
         "cities": web_cities_list,
     }
     worker_payload = {

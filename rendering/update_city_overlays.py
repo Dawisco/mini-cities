@@ -878,6 +878,14 @@ def update_city_overlays(
     audit_path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_json(audit_path, audit_payload, indent=2)
 
+    ambient_summary: dict[str, Any] | None = None
+    try:
+        from rendering.export_ambient import export_city_ambient
+
+        ambient_summary = export_city_ambient(cfg, city_tiles_root, style=style)
+    except Exception as exc:
+        print(f"Warning: skipped ambient.json export ({exc})")
+
     summary = {
         "landmark_projection_max_err_px": round(max_lm_err, 4),
         "raw_buildings": len(raw_buildings),
@@ -890,6 +898,7 @@ def update_city_overlays(
         "major_roads": len(major_roads_out),
         "neighborhoods": len(neighborhoods_out),
         "search_index_items": len(search_index_payload["items"]),
+        "ambient_summary": ambient_summary,
     }
     print(
         f"Updated overlays in {places_path}: "
@@ -912,6 +921,11 @@ def main() -> None:
         "--search-index-only",
         action="store_true",
         help="Rebuild search_index.json strictly from existing places.json (+ sector shards) without GIS deps",
+    )
+    parser.add_argument(
+        "--ambient-only",
+        action="store_true",
+        help="Rebuild ambient.json only (cemeteries, ponds, parks, fountains, trails, signatures)",
     )
     parser.add_argument(
         "--refresh-landmarks",
@@ -938,6 +952,11 @@ def main() -> None:
 
     cfg = load_config(args.config)
     city_tiles_root = resolve_path(f"output/tiles/{args.city_id}")
+    if args.ambient_only:
+        from rendering.export_ambient import export_city_ambient
+
+        export_city_ambient(cfg, city_tiles_root, style=args.style)
+        return
     update_city_overlays(
         cfg,
         city_tiles_root,

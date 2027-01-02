@@ -70,6 +70,62 @@
     return { easting, northing, zone, isSouth };
   }
 
+  function utmToWgs84(easting, northing, zone, isSouth = false) {
+    const e2 = WGS84_E2;
+    const e4 = e2 * e2;
+    const e6 = e4 * e2;
+    const e1 = (1.0 - Math.sqrt(1.0 - e2)) / (1.0 + Math.sqrt(1.0 - e2));
+    const e1_2 = e1 * e1;
+    const e1_3 = e1_2 * e1;
+    const e1_4 = e1_3 * e1;
+
+    const x = Number(easting) - 500000.0;
+    const y = isSouth ? Number(northing) - 10000000.0 : Number(northing);
+    const lon0 = ((zone - 1) * 6 - 180 + 3) * DEG2RAD;
+
+    const M = y / UTM_K0;
+    const mu = M / (WGS84_A * (1.0 - e2 / 4.0 - (3.0 * e4) / 64.0 - (5.0 * e6) / 256.0));
+    const phi1 =
+      mu +
+      ((3.0 * e1) / 2.0 - (27.0 * e1_3) / 32.0) * Math.sin(2.0 * mu) +
+      ((21.0 * e1_2) / 16.0 - (55.0 * e1_4) / 32.0) * Math.sin(4.0 * mu) +
+      ((151.0 * e1_3) / 96.0) * Math.sin(6.0 * mu) +
+      ((1097.0 * e1_4) / 512.0) * Math.sin(8.0 * mu);
+
+    const sinP = Math.sin(phi1);
+    const cosP = Math.cos(phi1);
+    const tanP = Math.tan(phi1);
+    const N1 = WGS84_A / Math.sqrt(1.0 - e2 * sinP * sinP);
+    const T1 = tanP * tanP;
+    const C1 = WGS84_EP2 * cosP * cosP;
+    const R1 = (WGS84_A * (1.0 - e2)) / Math.pow(1.0 - e2 * sinP * sinP, 1.5);
+    const D = x / (N1 * UTM_K0);
+    const D2 = D * D;
+    const D3 = D2 * D;
+    const D4 = D3 * D;
+    const D5 = D4 * D;
+    const D6 = D5 * D;
+
+    const latRad =
+      phi1 -
+      ((N1 * tanP) / R1) *
+        (D2 / 2.0 -
+          ((5.0 + 3.0 * T1 + 10.0 * C1 - 4.0 * C1 * C1 - 9.0 * WGS84_EP2) * D4) / 24.0 +
+          ((61.0 + 90.0 * T1 + 298.0 * C1 + 45.0 * T1 * T1 - 252.0 * WGS84_EP2 - 3.0 * C1 * C1) * D6) / 720.0);
+
+    const lonRad =
+      lon0 +
+      (D -
+        ((1.0 + 2.0 * T1 + C1) * D3) / 6.0 +
+        ((5.0 - 2.0 * C1 + 28.0 * T1 - 3.0 * C1 * C1 + 8.0 * WGS84_EP2 + 24.0 * T1 * T1) * D5) / 120.0) /
+        cosP;
+
+    return {
+      lat: latRad / DEG2RAD,
+      lon: lonRad / DEG2RAD
+    };
+  }
+
   function bearingDegToWorldRad(bearingDeg) {
     const raw = ((90.0 - Number(bearingDeg)) * DEG2RAD) % (2.0 * Math.PI);
     return raw < 0 ? raw + 2.0 * Math.PI : raw;
@@ -151,6 +207,18 @@
       return camDGlobal - vCell;
     }
 
+    function canvasToLatLon(px, py, zRel = zMeanRel) {
+      const det = dx[0] * dy[1] - dx[1] * dy[0];
+      if (!Number.isFinite(det) || Math.abs(det) < 1e-12) {
+        return null;
+      }
+      const rx = Number(px) - originPx[0] - dz[0] * zRel;
+      const ry = Number(py) - originPx[1] - dz[1] * zRel;
+      const xRel = (rx * dy[1] - ry * dy[0]) / det;
+      const yRel = (dx[0] * ry - dx[1] * rx) / det;
+      return utmToWgs84(originUtm[0] + xRel, originUtm[1] + yRel, zone, isSouth);
+    }
+
     return {
       cityId: cityMeta.city_id || null,
       canvasPx,
@@ -164,6 +232,7 @@
       latLonToRel,
       relToCanvas,
       projectLatLon,
+      canvasToLatLon,
       camDepthForMeta,
       bearingDegToWorldRad
     };

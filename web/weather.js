@@ -584,6 +584,22 @@
         }
         notifyUpdate();
       },
+      setPreviewCategory(cat) {
+        const clean = String(cat || "").trim().toLowerCase();
+        if (!clean || clean === "live") {
+          weatherMode = "live";
+          previewCategory = null;
+        } else if (clean === "clear") {
+          weatherMode = "clear";
+          previewCategory = null;
+        } else if (VALID_CATEGORIES.has(clean)) {
+          weatherMode = "live";
+          previewCategory = clean;
+        } else {
+          return;
+        }
+        notifyUpdate();
+      },
       getState,
       destroy() {
         destroyed = true;

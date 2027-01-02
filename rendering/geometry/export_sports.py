@@ -15,7 +15,7 @@ from collections import Counter
 from typing import Callable
 
 from shapely.affinity import affine_transform
-from shapely.geometry import MultiPolygon, Point, Polygon, box
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
@@ -356,23 +356,164 @@ def _line_w(scale: float) -> float:
     return max(0.34, min(0.60, 0.50 * scale))
 
 
+def _ray_depth_in_poly(poly: Polygon, ox: float, oy: float, theta: float, max_dist: float = 200.0) -> float:
+    """Measure distance from (ox, oy) along heading theta until exiting poly."""
+    ray = LineString([(ox, oy), (ox + math.cos(theta) * max_dist, oy + math.sin(theta) * max_dist)])
+    clipped = poly.intersection(ray)
+    if clipped.is_empty:
+        return 0.0
+    origin_pt = Point(ox, oy)
+    if clipped.geom_type == "LineString":
+        return float(clipped.length)
+    parts = [g for g in getattr(clipped, "geoms", []) if g.geom_type == "LineString" and g.length > 0.1]
+    if not parts:
+        return 0.0
+    # Prefer the segment touching or closest to origin
+    best = min(parts, key=lambda g: g.distance(origin_pt))
+    return float(best.length) if best.distance(origin_pt) <= 8.0 else 0.0
+
+
+def _line_intersection_2d(
+    p1: tuple[float, float],
+    d1: tuple[float, float],
+    p2: tuple[float, float],
+    d2: tuple[float, float],
+) -> tuple[float, float] | None:
+    det = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(det) < 1e-6:
+        return None
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    t = (dx * d2[1] - dy * d2[0]) / det
+    return (p1[0] + d1[0] * t, p1[1] + d1[1] * t)
+
+
+def compute_baseball_frame(poly: Polygon) -> tuple[float, float, float, float, float, float]:
+    """Detect real home-plate corner & centerfield heading for a baseball/softball polygon.
+
+    Returns ``(hx, hy, theta_cf_rad, cf_depth_m, lf_len_m, rf_len_m)`` where ``(hx, hy)`` is
+    the home-plate corner and ``theta_cf_rad`` points along the interior bisector into centerfield.
+    Handles both sharp ~90° corners and short chamfered backstops (<= 16 m).
+    """
+    simp = poly.simplify(2.8, preserve_topology=True)
+    if simp.geom_type != "Polygon" or len(simp.exterior.coords) - 1 < 4:
+        simp = poly.simplify(1.5, preserve_topology=True)
+    verts = list(simp.exterior.coords)[:-1] if simp.geom_type == "Polygon" else []
+    n = len(verts)
+
+    best_score = -1.0
+    best_frame: tuple[float, float, float] | None = None
+
+    def _consider_candidate(
+        vx: float,
+        vy: float,
+        u1: tuple[float, float],
+        l1: float,
+        u2: tuple[float, float],
+        l2: float,
+    ) -> None:
+        nonlocal best_score, best_frame
+        if l1 < 12.0 or l2 < 12.0:
+            return
+        dot = max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1]))
+        ang_deg = math.degrees(math.acos(dot))
+        if not (50.0 <= ang_deg <= 130.0):
+            return
+        bx, by = u1[0] + u2[0], u1[1] + u2[1]
+        bl = math.hypot(bx, by)
+        if bl < 1e-6:
+            return
+        bx, by = bx / bl, by / bl
+        if not poly.buffer(1.0).contains(Point(vx + bx * 6.0, vy + by * 6.0)):
+            return
+        angle_w = math.exp(-(((ang_deg - 90.0) / 24.0) ** 2))
+        score = min(l1, l2) * (l1 + l2) * angle_w
+        if score > best_score:
+            best_score = score
+            best_frame = (float(vx), float(vy), math.atan2(by, bx))
+
+    if n >= 5:
+        edges: list[tuple[tuple[float, float], tuple[float, float], float, tuple[float, float]]] = []
+        for i in range(n):
+            p0 = verts[i]
+            p1 = verts[(i + 1) % n]
+            dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+            ln = math.hypot(dx, dy)
+            unit = (dx / ln, dy / ln) if ln > 1e-6 else (1.0, 0.0)
+            edges.append((p0, p1, ln, unit))
+
+        # 1) Direct vertex corners (edge i ends at v_{i+1}, edge i+1 starts at v_{i+1})
+        for i in range(n):
+            e_prev = edges[i]
+            e_next = edges[(i + 1) % n]
+            vx, vy = e_prev[1]
+            u1 = (-e_prev[3][0], -e_prev[3][1])
+            u2 = e_next[3]
+            _consider_candidate(vx, vy, u1, e_prev[2], u2, e_next[2])
+
+        # 2) Short chamfered backstop between two long straight foul lines (<= 16 m)
+        for i in range(n):
+            e_prev = edges[i]
+            e_cham = edges[(i + 1) % n]
+            e_next = edges[(i + 2) % n]
+            if e_cham[2] > 16.0 or e_prev[2] < 20.0 or e_next[2] < 20.0:
+                continue
+            u1 = (-e_prev[3][0], -e_prev[3][1])
+            u2 = e_next[3]
+            apex = _line_intersection_2d(e_prev[1], u1, e_next[0], u2)
+            if apex is None:
+                continue
+            # Ensure virtual apex is close to the backstop chamfer (not a distant crossing)
+            cham_mid = (0.5 * (e_cham[0][0] + e_cham[1][0]), 0.5 * (e_cham[0][1] + e_cham[1][1]))
+            if math.hypot(apex[0] - cham_mid[0], apex[1] - cham_mid[1]) > 14.0:
+                continue
+            # Anchor at midpoint of the chamfer edge inside the real field so home plate stays inside poly
+            _consider_candidate(cham_mid[0], cham_mid[1], u1, e_prev[2], u2, e_next[2])
+
+    if best_frame is not None:
+        hx, hy, theta_cf = best_frame
+        cf_depth = _ray_depth_in_poly(poly, hx, hy, theta_cf, max_dist=180.0)
+        lf_len = _ray_depth_in_poly(poly, hx, hy, theta_cf + math.pi / 4.0, max_dist=180.0)
+        rf_len = _ray_depth_in_poly(poly, hx, hy, theta_cf - math.pi / 4.0, max_dist=180.0)
+        if cf_depth >= 30.0:
+            lf_out = lf_len if lf_len >= 22.0 else cf_depth * 0.82
+            rf_out = rf_len if rf_len >= 22.0 else cf_depth * 0.82
+            return (hx, hy, round(theta_cf, 6), float(cf_depth), float(lf_out), float(rf_out))
+
+    # Fallback for rectangular / low-vertex polygons
+    ox, oy, L, W, theta = compute_obb(poly)
+    hx = ox - math.cos(theta) * (L * 0.5)
+    hy = oy - math.sin(theta) * (L * 0.5)
+    side = min(L, W) * 0.85
+    return (float(hx), float(hy), float(theta), float(L), float(side), float(side))
+
+
 def _gen_soccer(L: float, W: float) -> dict[str, list]:
     base = box(-L / 2, -W / 2, L / 2, W / 2)
-    inset = min(2.2, L * 0.04, W * 0.06)
-    hl, hw = L / 2 - inset, W / 2 - inset
-    lw = _line_w(min(L / 105.0, W / 68.0))
+    # Cap painted markings to FIFA regulation 105 × 68 m centered inside the turf apron
+    margin_l = min(4.0, max(1.8, L * 0.04))
+    margin_w = min(4.0, max(1.6, W * 0.05))
+    fl = min(105.0, max(24.0, L - 2.0 * margin_l))
+    fw = min(68.0, max(16.0, W - 2.0 * margin_w))
+    # Maintain realistic soccer aspect ratio (1.35 – 1.72) when clamping smaller youth fields
+    if fl / max(fw, 1e-6) > 1.72:
+        fl = fw * 1.72
+    elif fl / max(fw, 1e-6) < 1.35:
+        fw = fl / 1.35
+    hl, hw = fl / 2.0, fw / 2.0
+    lw = _line_w(min(fl / 105.0, fw / 68.0))
     lines = [
         _rect_line(-hl, -hw, hl, hw, lw),
         _stroke((0, -hw), (0, hw), lw),
     ]
-    r_c = min(9.15, hw * 0.55)
+    sc = min(fl / 105.0, fw / 68.0)
+    r_c = min(9.15 * sc, hw * 0.55)
     lines.append(_circle_ring(0, 0, r_c, lw, 28))
     lines.append(Point(0, 0).buffer(max(0.35, min(0.55, lw * 1.1)), resolution=8))
-    pb_d = min(16.5, hl * 0.34)
-    pb_w = min(20.16, hw * 0.62)
-    gb_d = min(5.5, pb_d * 0.42)
-    gb_w = min(9.16, pb_w * 0.46)
-    spot_d = min(11.0, pb_d * 0.68)
+    pb_d = min(16.5 * (fl / 105.0), hl * 0.34)
+    pb_w = min(20.16 * (fw / 68.0), hw * 0.62)
+    gb_d = min(5.5 * (fl / 105.0), pb_d * 0.42)
+    gb_w = min(9.16 * (fw / 68.0), pb_w * 0.46)
+    spot_d = min(11.0 * (fl / 105.0), pb_d * 0.68)
     for s in (-1.0, 1.0):
         x0, x1 = s * hl, s * (hl - pb_d)
         lines.extend([
@@ -391,15 +532,20 @@ def _gen_soccer(L: float, W: float) -> dict[str, list]:
             lines.append(Point(sx, 0.0).buffer(max(0.35, min(0.5, lw)), resolution=8))
             arc = _circle_arc(sx, 0.0, r_c, -52.0 if s < 0 else 128.0, 52.0 if s < 0 else 232.0, lw, 14)
             lines.append(arc.difference(box(min(x0, x1), -99.0, max(x0, x1), 99.0)))
-        lines.append(_stroke((x0, -min(3.66, gb_w)), (x0, min(3.66, gb_w)), lw * 1.5))
+        lines.append(_stroke((x0, -min(3.66 * (fw / 68.0), gb_w)), (x0, min(3.66 * (fw / 68.0), gb_w)), lw * 1.5))
     return {"sports_turf": [base], "sports_line": [unary_union([l for l in lines if not l.is_empty])]}
 
 
 def _gen_football(L: float, W: float) -> dict[str, list]:
     base = box(-L / 2, -W / 2, L / 2, W / 2)
-    ez = min(9.14, L * 0.085, W * 0.22)
-    hl, hw = L / 2.0, W / 2.0
-    lw = _line_w(min(L / 110.0, W / 49.0))
+    # Exact regulation American football field: 109.73 m (120 yd) × 48.77 m (53.33 yd)
+    std_l, std_w = 109.73, 48.77
+    fit_s = min(1.0, (L - min(2.0, L * 0.04)) / std_l, (W - min(2.0, W * 0.06)) / std_w)
+    fl = std_l * max(0.35, fit_s)
+    fw = std_w * max(0.35, fit_s)
+    ez = 9.144 * max(0.35, fit_s)
+    hl, hw = fl / 2.0, fw / 2.0
+    lw = _line_w(min(fl / std_l, fw / std_w))
     hl_bound = hl - ez
     endzones = [box(-hl, -hw, -hl_bound, hw), box(hl_bound, -hw, hl, hw)]
     lines = [
@@ -408,13 +554,13 @@ def _gen_football(L: float, W: float) -> dict[str, list]:
         _stroke((hl_bound, -hw), (hl_bound, hw), lw * 1.25),
     ]
     span = max(2.0 * hl_bound, 1.0)
-    n_yards = max(4, min(19, int(round(span / 4.572))))
+    n_yards = 20  # 5-yard stripes across 100 yards
     for i in range(1, n_yards):
         x = -hl_bound + span * i / n_yards
         lines.append(_stroke((x, -hw), (x, hw), lw * 0.9))
-    hash_off = W / 6.0
-    hash_half = min(0.55, W * 0.012)
-    step = span / max(1, n_yards * 2)
+    hash_off = fw / 6.0
+    hash_half = min(0.55, fw * 0.012)
+    step = span / (n_yards * 2)
     x = -hl_bound + step
     while x < hl_bound - 0.2:
         lines.append(_stroke((x, -hash_off - hash_half), (x, -hash_off + hash_half), lw * 0.85))
@@ -427,43 +573,76 @@ def _gen_football(L: float, W: float) -> dict[str, list]:
     }
 
 
-def _gen_baseball(L: float, W: float, softball: bool = False) -> dict[str, list]:
-    base = box(-L / 2, -W / 2, L / 2, W / 2)
-    home_x = -L / 2 + max(1.5, min(3.0, L * 0.03))
-    max_base = min((L - abs(L / 2 - home_x) - 2.0) * 0.5, W * 0.40) * 1.35
-    std_dist = 18.29 if softball else 27.43
-    base_dist = max(10.0, min(std_dist, max_base * math.sqrt(2.0) * 0.72))
-    clay_r = max(W * (0.46 if softball else 0.52), base_dist * 1.2)
-    clay_r = min(clay_r, L * 0.62, W * 0.72)
-    n = 28
-    pts = [(home_x, 0.0)]
-    for i in range(n + 1):
-        a = math.radians(-52.0 + 104.0 * i / n)
-        pts.append((home_x + clay_r * math.cos(a), clay_r * math.sin(a)))
-    fan = Polygon(pts).intersection(base.buffer(-0.5))
-    home_halo = Point(home_x + min(2.2, L * 0.025), 0.0).buffer(min(6.5, clay_r * 0.22), resolution=14).intersection(base)
-    clay_area = unary_union([fan, home_halo])
-    lw = _line_w(min(L / 100.0, W / 92.0))
+def _gen_baseball_oriented(
+    cf_depth: float,
+    lf_len: float,
+    rf_len: float,
+    softball: bool = False,
+) -> dict[str, list]:
+    """Generate baseball/softball diamond anchored with home-plate corner at (0, 0), +X toward CF."""
+    home_x = min(3.5, max(1.8, cf_depth * 0.04))
+    std_base = 18.29 if softball else 27.43
+    std_mound = 13.10 if softball else 18.44
+    std_fan_r = 18.30 if softball else 28.96
+    max_side = min(lf_len, rf_len)
+    max_base = min(max_side * 0.62, max(12.0, cf_depth - home_x - 8.0) * 0.56)
+    base_dist = max(10.0, min(std_base, max_base))
+    sc = base_dist / std_base
+
     d = base_dist / math.sqrt(2.0)
+    mound_x = home_x + std_mound * sc
+    fan_r = min(std_fan_r * sc, max_side * 0.74, cf_depth * 0.62)
+    fan_r = max(fan_r, base_dist * 1.15)
+
+    # Smooth infield dirt fan centered on pitcher's mound (classic MLB/Little League shape)
+    n = 30
+    fan_pts = [(home_x, 0.0)]
+    for i in range(n + 1):
+        a = math.radians(-48.0 + 96.0 * i / n)
+        fx = home_x + math.cos(a) * (fan_r + 1.0)
+        fy = math.sin(a) * (fan_r + 1.0)
+        fan_pts.append((fx, fy))
+    fan = Polygon(fan_pts)
+    # Round the outfield edge around mound center
+    dirt_arc = Point(mound_x, 0.0).buffer(max(fan_r * 0.86, base_dist * 0.86), resolution=24)
+    home_halo = Point(home_x + 1.0, 0.0).buffer(min(5.2, max(3.0, 4.6 * sc)), resolution=14)
+    wedge_clip = Polygon([
+        (home_x - 4.0, 0.0),
+        (home_x + (fan_r + 14.0) * math.cos(math.radians(-47.0)), (fan_r + 14.0) * math.sin(math.radians(-47.0))),
+        (home_x + fan_r + 18.0, 0.0),
+        (home_x + (fan_r + 14.0) * math.cos(math.radians(47.0)), (fan_r + 14.0) * math.sin(math.radians(47.0))),
+    ])
+    clay_area = unary_union([fan.intersection(dirt_arc), home_halo]).intersection(wedge_clip)
+    mound = Point(mound_x, 0.0).buffer(min(2.8 if not softball else 2.3, max(1.6, 2.74 * sc)), resolution=14).intersection(clay_area)
+
+    lw = _line_w(sc)
     b_pts = [(home_x, 0.0), (home_x + d, -d), (home_x + 2.0 * d, 0.0), (home_x + d, d), (home_x, 0.0)]
     lines = [_stroke(b_pts[i], b_pts[i + 1], lw) for i in range(4)]
-    bs = max(0.45, min(0.65, lw * 1.3))
+    bs = max(0.45, min(0.68, lw * 1.35))
     for bx, by in b_pts[:4]:
         lines.append(box(bx - bs, by - bs, bx + bs, by + bs))
-    mound_x = home_x + d
-    mound = Point(mound_x, 0.0).buffer(min(3.2 if not softball else 2.4, W * 0.045), resolution=14).intersection(clay_area)
+
     return {
-        "sports_turf": [base],
         "sports_clay": [clay_area],
         "sports_clay_dark": [mound],
         "sports_line": [unary_union([l for l in lines if not l.is_empty])],
     }
 
 
+def _gen_baseball(L: float, W: float, softball: bool = False) -> dict[str, list]:
+    base = box(-L / 2, -W / 2, L / 2, W / 2)
+    oriented = _gen_baseball_oriented(L, min(L, W) * 0.85, min(L, W) * 0.85, softball=softball)
+    shift_x = -L / 2.0
+    out: dict[str, list] = {"sports_turf": [base]}
+    for k, plist in oriented.items():
+        out[k] = [affine_transform(g, [1, 0, 0, 1, shift_x, 0.0]).intersection(base) for g in plist]
+    return out
+
+
 def _gen_tennis_court(L: float, W: float, lw: float, pickleball: bool = False) -> tuple[list, Polygon]:
-    hx, hy = L / 2.0 - min(0.7, L * 0.04), W / 2.0 - min(0.5, W * 0.04)
+    hx, hy = L / 2.0, W / 2.0
     if pickleball:
-        svc_x = hx * 0.32
+        svc_x = hx * (2.13 / 6.705)
         lines = [
             _rect_line(-hx, -hy, hx, hy, lw),
             _stroke((0, -hy), (0, hy), lw),
@@ -471,7 +650,7 @@ def _gen_tennis_court(L: float, W: float, lw: float, pickleball: bool = False) -
             _stroke((svc_x, -hy), (svc_x, hy), lw),
             _stroke((-svc_x, 0), (svc_x, 0), lw),
         ]
-        return lines, _stroke((0, -hy - 0.3), (0, hy + 0.3), max(0.36, W * 0.03))
+        return lines, _stroke((0, -hy - 0.35), (0, hy + 0.35), max(0.36, W * 0.03))
     singles_y = hy * (8.23 / 10.97)
     svc_x = hx * (6.40 / 11.885)
     lines = [
@@ -484,7 +663,7 @@ def _gen_tennis_court(L: float, W: float, lw: float, pickleball: bool = False) -
         _stroke((-hx, 0), (-hx + min(0.35, L * 0.02), 0), lw),
         _stroke((hx - min(0.35, L * 0.02), 0), (hx, 0), lw),
     ]
-    net = _stroke((0, -hy - 0.3), (0, hy + 0.3), max(0.40, min(0.55, W * 0.045)))
+    net = _stroke((0, -hy - 0.35), (0, hy + 0.35), max(0.40, min(0.55, W * 0.045)))
     return lines, net
 
 
@@ -498,32 +677,36 @@ def _gen_tennis(L: float, W: float, surface: str = "blue", court_color: str = ""
     elif pickleball:
         mat = "sports_court_green"
 
-    # Tile courts when Overture polygon is a multi-court complex (e.g. 40x20m or 118x67m)
-    court_l = 13.4 if pickleball else 23.77
-    court_w = 6.1 if pickleball else 10.97
-    nx = max(1, int(round(L / (court_l * 1.06))))
-    ny = max(1, int(round(W / (court_w * 1.06))))
-    if L < 32.0 or W < 16.0 or nx * ny <= 1:
+    # Regulation dimensions: lines NEVER stretch past regulation size
+    court_l = 13.41 if pickleball else 23.77
+    court_w = 6.10 if pickleball else 10.97
+    pitch_l = court_l + 6.0  # Baseline run-out spacing between tiled rows
+    pitch_w = court_w + 3.0  # Sideline spacing between tiled courts
+
+    nx = max(1, min(5, int((L + 2.0) // pitch_l)))
+    ny = max(1, min(4, int((W + 1.4) // pitch_w)))
+    if L < court_l * 1.45 and W < court_w * 1.55:
         nx, ny = 1, 1
-    else:
-        # Cap huge complexes to a reasonable grid (<= 5 x 4 = 20 courts)
-        nx = min(5, nx)
-        ny = min(4, ny)
+
     if nx == 1 and ny == 1:
-        lw = max(0.32, min(0.45, L * 0.014, W * 0.030))
-        lines, net = _gen_tennis_court(L, W, lw, pickleball=pickleball)
+        draw_l = min(court_l, max(4.0, L - min(0.8, L * 0.05)))
+        draw_w = min(court_w, max(2.0, W - min(0.6, W * 0.06)))
+        lw = max(0.28, min(0.42, draw_l * 0.015, draw_w * 0.032))
+        lines, net = _gen_tennis_court(draw_l, draw_w, lw, pickleball=pickleball)
         return {mat: [base], "sports_line": [unary_union(lines)], "sports_net": [net]}
 
-    cw = L / nx
-    ch = W / ny
-    lw = max(0.32, min(0.42, cw * 0.014, ch * 0.030))
+    bay_l = L / nx
+    bay_w = W / ny
+    draw_l = min(court_l, max(4.0, bay_l - min(2.4, bay_l * 0.12)))
+    draw_w = min(court_w, max(2.0, bay_w - min(1.8, bay_w * 0.12)))
+    lw = max(0.28, min(0.40, draw_l * 0.015, draw_w * 0.032))
     line_parts = []
     net_parts = []
     for ix in range(nx):
         for iy in range(ny):
-            cx_i = -L / 2.0 + (ix + 0.5) * cw
-            cy_i = -W / 2.0 + (iy + 0.5) * ch
-            pl, net = _gen_tennis_court(cw, ch, lw, pickleball=pickleball)
+            cx_i = -L / 2.0 + (ix + 0.5) * bay_l
+            cy_i = -W / 2.0 + (iy + 0.5) * bay_w
+            pl, net = _gen_tennis_court(draw_l, draw_w, lw, pickleball=pickleball)
             for ln in pl:
                 if not ln.is_empty:
                     line_parts.append(affine_transform(ln, [1, 0, 0, 1, cx_i, cy_i]))
@@ -536,22 +719,20 @@ def _gen_tennis(L: float, W: float, surface: str = "blue", court_color: str = ""
     }
 
 
-def _gen_basketball(L: float, W: float) -> dict[str, list]:
-    base = box(-L / 2, -W / 2, L / 2, W / 2)
-    hx, hy = L / 2.0 - min(1.0, L * 0.05), W / 2.0 - min(1.0, W * 0.07)
-    lw = _line_w(min(L / 28.0, W / 15.0))
-    sx_scale = max(0.5, min(1.0, L / 28.0))
-    sy_scale = max(0.5, min(1.0, W / 15.0))
-    key_d = min(5.8 * sx_scale, hx * 0.42)
-    key_w = min(4.9 * sy_scale, hy * 0.5)
-    ft_r = min(1.8 * min(sx_scale, sy_scale), W * 0.16)
-    arc_r = min(6.75 * sy_scale, W * 0.55)
+def _gen_single_basketball(cl: float, cw: float) -> list:
+    hx, hy = cl / 2.0, cw / 2.0
+    sc = min(cl / 28.65, cw / 15.24)
+    lw = _line_w(sc)
+    key_d = min(5.79 * sc, hx * 0.44)
+    key_w = min(4.88 * sc, hy * 0.58)
+    ft_r = min(1.80 * sc, cw * 0.16)
+    arc_r = min(6.75 * sc, cw * 0.47)
     lines = [
         _rect_line(-hx, -hy, hx, hy, lw),
         _stroke((0, -hy), (0, hy), lw),
-        _circle_ring(0, 0, min(1.8 * min(sx_scale, sy_scale), W * 0.17), lw, 24),
+        _circle_ring(0, 0, min(1.80 * sc, cw * 0.16), lw, 24),
     ]
-    hoop_x = min(1.575, hx * 0.14)
+    hoop_x = min(1.575 * sc, hx * 0.14)
     for s in (-1.0, 1.0):
         x0, x1 = s * hx, s * (hx - key_d)
         lines.extend([
@@ -565,22 +746,72 @@ def _gen_basketball(L: float, W: float) -> dict[str, list]:
         arc = _circle_arc(cx_arc, 0.0, arc_r, a0, a1, lw, 24).intersection(box(-hx, -hy, hx, hy))
         lines.append(arc)
         lines.append(Point(cx_arc, 0.0).buffer(max(0.30, lw * 0.85), resolution=8))
+    return lines
+
+
+def _gen_basketball(L: float, W: float) -> dict[str, list]:
+    base = box(-L / 2, -W / 2, L / 2, W / 2)
+    # Regulation NBA/high-school basketball court: 28.65 × 15.24 m
+    std_l, std_w = 28.65, 15.24
+    nx = 1
+    ny = 1
+    if L >= 62.0:
+        nx = min(3, int((L + 2.0) // (std_l + 3.5)))
+    if W >= 33.5:
+        ny = min(3, int((W + 2.0) // (std_w + 3.0)))
+
+    bay_l = L / nx
+    bay_w = W / ny
+    draw_l = min(std_l, max(8.0, bay_l - min(1.2, bay_l * 0.05)))
+    draw_w = min(std_w, max(4.5, bay_w - min(1.0, bay_w * 0.06)))
+    # Preserve realistic aspect ratio (1.65 – 2.0) on smaller/irregular courts
+    if draw_l / max(draw_w, 1e-6) > 2.0:
+        draw_l = draw_w * 2.0
+    elif draw_l / max(draw_w, 1e-6) < 1.65:
+        draw_w = draw_l / 1.65
+
+    line_parts = []
+    for ix in range(nx):
+        for iy in range(ny):
+            cx_i = -L / 2.0 + (ix + 0.5) * bay_l
+            cy_i = -W / 2.0 + (iy + 0.5) * bay_w
+            for ln in _gen_single_basketball(draw_l, draw_w):
+                if not ln.is_empty:
+                    line_parts.append(affine_transform(ln, [1, 0, 0, 1, cx_i, cy_i]))
     return {
         "sports_court_red": [base],
-        "sports_line": [unary_union([l for l in lines if not l.is_empty])],
+        "sports_line": [unary_union(line_parts)] if line_parts else [],
     }
 
 
 def _gen_beachvolleyball(L: float, W: float) -> dict[str, list]:
     base = box(-L / 2, -W / 2, L / 2, W / 2)
-    cx, cy = L * 0.40, W * 0.36
-    lw = _line_w(min(L / 18.0, W / 11.0))
-    lines = [
-        _rect_line(-cx, -cy, cx, cy, lw),
-        _stroke((0, -cy), (0, cy), lw),
-    ]
-    net = _stroke((0, -cy - 0.4), (0, cy + 0.4), max(0.42, min(0.55, W * 0.05)))
-    return {"sports_sand": [base], "sports_line": [unary_union(lines)], "sports_net": [net]}
+    # Exact regulation beach volleyball court: 16.0 × 8.0 m
+    std_l, std_w = 16.0, 8.0
+    ny = max(1, min(4, int((W + 1.0) // (std_w + 3.0)))) if W >= 19.0 else 1
+    nx = max(1, min(3, int((L + 1.0) // (std_l + 3.5)))) if L >= 36.0 else 1
+    bay_l = L / nx
+    bay_w = W / ny
+    draw_l = min(std_l, max(6.0, bay_l - min(1.6, bay_l * 0.08)))
+    draw_w = min(std_w, max(3.5, bay_w - min(1.2, bay_w * 0.10)))
+    lw = _line_w(min(draw_l / std_l, draw_w / std_w))
+    cx, cy = draw_l / 2.0, draw_w / 2.0
+
+    line_parts = []
+    net_parts = []
+    for ix in range(nx):
+        for iy in range(ny):
+            ox_i = -L / 2.0 + (ix + 0.5) * bay_l
+            oy_i = -W / 2.0 + (iy + 0.5) * bay_w
+            for ln in (_rect_line(-cx, -cy, cx, cy, lw), _stroke((0, -cy), (0, cy), lw)):
+                line_parts.append(affine_transform(ln, [1, 0, 0, 1, ox_i, oy_i]))
+            net = _stroke((0, -cy - 0.4), (0, cy + 0.4), max(0.42, min(0.55, draw_w * 0.06)))
+            net_parts.append(affine_transform(net, [1, 0, 0, 1, ox_i, oy_i]))
+    return {
+        "sports_sand": [base],
+        "sports_line": [unary_union(line_parts)],
+        "sports_net": [unary_union(net_parts)],
+    }
 
 
 def _gen_track(L: float, W: float) -> dict[str, list]:
@@ -674,7 +905,11 @@ def build_sports_layers(
     kind_counts: Counter[str] = Counter()
     sports_count = 0
 
-    for _idx, cls_val, tags, part, kind, opts in iter_valid_sports(sports_gdf):
+    valid_sports = list(iter_valid_sports(sports_gdf))
+    tennis_polys = [part for _idx, _cls, _tags, part, kind, _opts in valid_sports if kind == "tennis"]
+    tennis_union = unary_union(tennis_polys).buffer(0) if tennis_polys else None
+
+    for _idx, cls_val, tags, part, kind, opts in valid_sports:
         if min_area_override is not None and part.area < min_area_override:
             continue
         # Seam optimization: skip polygons whose full OBB misses active cell completely
@@ -702,12 +937,46 @@ def build_sports_layers(
         # Exclude trees on the whole playing surface (track outer hull includes infield)
         play_footprints.append(base_clip.buffer(1.2, quad_segs=2))
 
+        if kind == "baseball":
+            # Detect real home-plate corner & centerfield axis directly from wedge/chamfer geometry
+            hx, hy, theta_cf, cf_depth, lf_len, rf_len = compute_baseball_frame(base_clip)
+            bb_layers = _gen_baseball_oriented(cf_depth, lf_len, rf_len, softball=bool(opts.get("softball")))
+            overlay_clip = base_clip.buffer(-0.4)
+            if overlay_clip.is_empty:
+                overlay_clip = base_clip
+            turf_wg = base_clip.intersection(active_poly) if active_poly is not None else base_clip
+            if not turf_wg.is_empty:
+                layer_geoms.setdefault("sports_turf", []).append(turf_wg)
+            for mat_key, plist in bb_layers.items():
+                for g in plist:
+                    if g is None or g.is_empty:
+                        continue
+                    wg = _to_world(g, hx, hy, theta_cf).intersection(overlay_clip)
+                    if wg is None or wg.is_empty:
+                        continue
+                    if active_poly is not None:
+                        wg = wg.intersection(active_poly)
+                    if wg is None or wg.is_empty:
+                        continue
+                    layer_geoms.setdefault(mat_key, []).append(wg)
+            continue
+
         local_layers = generate_sport_layers(kind, opts, L, W)
         if not local_layers:
             continue
 
+        # Dual-lined tennis/pickleball pad: skip green fill when overlapping a blue tennis court
+        skip_green_fill = (
+            kind == "pickleball"
+            and tennis_union is not None
+            and base_clip.area > 0.0
+            and base_clip.intersection(tennis_union).area >= 0.40 * base_clip.area
+        )
+
         base_keys = {"sports_turf", "sports_sand", "sports_track", "sports_court_blue", "sports_court_green", "sports_court_red"}
         for mat_key, plist in local_layers.items():
+            if skip_green_fill and mat_key == "sports_court_green":
+                continue
             for g in plist:
                 if g is None or g.is_empty:
                     continue
@@ -746,12 +1015,12 @@ def build_sports_layers(
         if mat_key in fill_keys:
             tris = poly_to_3d_tris(
                 u, sample_z_rel, cx, cy,
-                max_seg_m=10.0, max_edge_m=14.0, terrain_tol_m=0.20,
+                max_seg_m=5.0, max_edge_m=7.0, terrain_tol_m=0.06,
             )
         else:
             tris = poly_to_3d_tris(
                 u, sample_z_rel, cx, cy,
-                max_seg_m=5.0, max_edge_m=8.0, terrain_tol_m=0.12,
+                max_seg_m=3.5, max_edge_m=5.5, terrain_tol_m=0.05,
             )
         if tris:
             sports_layers[mat_key] = tris

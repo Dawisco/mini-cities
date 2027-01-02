@@ -723,6 +723,8 @@ def create_materials(tree_rim_ink: bool = False) -> dict[str, object]:
         "road_local": _make_cel_roof_mat("lc_road_local", "#565F70", "#4D5566", ao_strength=0.22, ao_distance=10.0),
         "parking_lot": _make_cel_roof_mat("lc_parking_lot", "#525A6B", "#474F5F", ao_strength=0.22, ao_distance=10.0),
         "road_dash": _make_cel_mat("lc_road_dash", "#FBF5E8", grain_strength=0.02),
+        "airfield_pavement": _make_cel_roof_mat("lc_airfield_pavement", "#687180", "#5C6574", ao_strength=0.18, ao_distance=12.0),
+        "airfield_markings": _make_cel_mat("lc_airfield_markings", "#FBF5E8", grain_strength=0.02),
         "rail": _make_cel_mat("lc_rail", "#333644"),
         "rail_ballast": _make_cel_roof_mat("lc_rail_ballast", "#A89F92", "#968D80", ao_strength=0.22, ao_distance=8.0),
         "rail_tie": _make_cel_mat("lc_rail_tie", "#684C37", grain_strength=0.05),

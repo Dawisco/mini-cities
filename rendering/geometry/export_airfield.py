@@ -197,7 +197,7 @@ def build_airfield_layers(
         gt = geom.geom_type
         if gt in ("LineString", "MultiLineString"):
             width = parse_width_m(tags, cls)
-            buf = geom.buffer(width / 2.0, cap_style=2, join_style=2)  # flat cap, mitre join
+            buf = geom.buffer(width / 2.0, cap_style=2, join_style=1)  # flat cap, round join
             pavement_parts.extend(p for p in iter_parts(buf) if p.area > 0.0)
         elif gt in ("Polygon", "MultiPolygon"):
             pavement_parts.extend(p for p in iter_parts(geom) if p.area > 0.0)

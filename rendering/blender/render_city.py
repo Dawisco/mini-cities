@@ -21,6 +21,7 @@ for _p in (RENDERER_DIR, REPO_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from mesh_airfield import build_airfield_surfaces
 from mesh_buildings import _build_buildings
 from mesh_props import (
     _build_cemetery_features,
@@ -228,6 +229,7 @@ def build_full_scene(
     sports_tri_cnt = build_sports_surfaces(scene_data, mats)
     _build_batched_polys("Plazas", scene_data.get("plazas", []), scene_data["terrain_grid"], 0.40, mats.get("plaza", mats["sidewalk"]))
     _build_batched_polys("Water", scene_data.get("water", []), scene_data["terrain_grid"], 0.45, mats["water"])
+    airfield_tri_cnt = build_airfield_surfaces(scene_data, mats)
     _build_tris_mesh("Parking_Lots", scene_data.get("parking_lots_tris", []), 0.50, mats.get("parking_lot", mats["road_local"]))
     _build_networks(scene_data, mats, ink_collection=ink_coll)
     b_cnt, bp_cnt = _build_buildings(
@@ -276,7 +278,7 @@ def build_full_scene(
     return {
         "ink_collection": ink_coll,
         "street_life_collection": street_life_coll,
-        "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt},
+        "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt, "airfield_tris": airfield_tri_cnt},
     }
 
 
@@ -303,6 +305,7 @@ def main() -> None:
         bp_cnt = built["counts"]["building_parts"]
         tree_cnt = built["counts"]["trees"]
         sports_tri_cnt = built["counts"]["sports_tris"]
+        airfield_tri_cnt = built["counts"]["airfield_tris"]
         cam_obj, full_scale = _setup_locked_ortho_camera(scene, scene_data)
 
         if args.save_blend:
@@ -358,7 +361,7 @@ def main() -> None:
             "blender_version": bpy.app.version_string,
             "engine": scene.render.engine,
             "style": args.style,
-            "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt},
+            "counts": {"buildings": b_cnt, "building_parts": bp_cnt, "trees": tree_cnt, "sports_tris": sports_tri_cnt, "airfield_tris": airfield_tri_cnt},
             "camera": {
                 "type": "ORTHO",
                 "full_ortho_scale": round(full_scale, 2),

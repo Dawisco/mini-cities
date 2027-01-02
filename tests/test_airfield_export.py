@@ -6,7 +6,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -346,6 +346,29 @@ class TestAirfieldExport(unittest.TestCase):
         self.assertEqual(mode, "synthetic_grid")
         trees_no_af, _ = export_trees(**common, airfield_union=None)
         self.assertGreater(len(trees_no_af), 0)
+
+    def test_acute_taxiway_bend_uses_round_join(self):
+        """Acute taxiway bends stay rounded within half-width instead of spiking with mitre joins."""
+        # ~20 degree hairpin bend (default taxiway width is 18.0 m -> half-width 9.0 m)
+        line = LineString([(748000.0, 3751000.0), (748100.0, 3751000.0), (748006.0, 3751034.0)])
+        g = gpd.GeoDataFrame(
+            {"id": ["tw_acute"], "class": ["taxiway"], "geometry": [line]},
+            crs="EPSG:32616",
+        )
+        r = build_airfield_layers(
+            g,
+            None,
+            crs_metric="EPSG:32616",
+            subtract_geom=None,
+            sample_z_rel=_zero_z,
+            cx=748050.0,
+            cy=3751015.0,
+            poly_to_3d_tris=_poly_to_3d_tris,
+        )
+        union = r["airfield_union"]
+        self.assertIsNotNone(union)
+        max_dist = max(line.distance(Point(x, y)) for x, y in union.exterior.coords)
+        self.assertLessEqual(max_dist, 9.1)
 
 
 if __name__ == "__main__":
